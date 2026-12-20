@@ -1,0 +1,232 @@
+/*
+ * Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
+ * - Keep every @import in this top block, above @theme and the rest of the file. Install an
+ *   npm package before @importing its CSS. Never @import a remote URL (web fonts, CDN CSS): the
+ *   build resolves @import from the filesystem. Load those with a <link> in the head() of
+ *   src/routes/__root.tsx and name the family in a --font-* token in @theme inline below.
+ */
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design system definition.
+ *
+ * The design lives in this file: oklch color tokens on the shadcn variables
+ * (--background, --foreground, --primary, --secondary, --muted, --accent, ...) plus
+ * new tokens as needed, font tokens, and custom styles and animations.
+ *
+ * The @theme inline block maps CSS custom properties to Tailwind utility
+ * classes (e.g. --color-primary -> bg-primary, text-primary).
+ *
+ * The :root and .dark blocks define the actual color values using oklch.
+ * All colors MUST use oklch format.
+ *
+ * To add a new semantic color:
+ * 1. Add the variable to :root (light value) and .dark (dark value)
+ * 2. Register it in @theme inline as --color-<name>: var(--<name>)
+ */
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--jm-primary-hover);
+  --color-primary-active: var(--jm-primary-active);
+  --color-success: var(--jm-status-success);
+  --color-warning: var(--jm-status-warning);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-ink: var(--ink);
+  --color-ink-foreground: var(--ink-foreground);
+  --color-ink-muted: var(--ink-muted);
+  --font-display: "IBM Plex Sans", "IBM Plex Sans Devanagari", system-ui, sans-serif;
+}
+
+:root {
+  --jm-bg-cream: oklch(0.9611255763 0.0141472419 74.42526023);
+  --jm-bg-ginger-cream: oklch(0.9391795841 0.0210657240 72.14606602);
+  --jm-bg-almond: oklch(0.9166326937 0.0263511886 71.17843774);
+  --jm-surface: oklch(0.9808228104 0.0078956505 73.74516093);
+  --jm-border-subtle: oklch(0.8787079334 0.0318273547 70.48532768);
+  --jm-primary-maroon: oklch(0.3695508984 0.1112229088 13.38815154);
+  --jm-primary-hover: oklch(0.3140954785 0.0939474665 13.44360930);
+  --jm-primary-active: oklch(0.2694559806 0.0795458740 12.94468596);
+  --jm-text-primary: oklch(0.2357112693 0.0309560418 9.40986567);
+  --jm-text-muted: oklch(0.4758486509 0.0333516090 13.02675663);
+  --jm-status-success: oklch(0.4248943274 0.0668873973 166.16377600);
+  --jm-status-warning: oklch(0.4872356946 0.0845672037 65.75784427);
+  --jm-status-danger: oklch(0.4791633162 0.1512374358 18.88476009);
+
+  --radius: 1rem;
+  --background: var(--jm-bg-cream);
+  --foreground: var(--jm-text-primary);
+  --card: var(--jm-bg-ginger-cream);
+  --card-foreground: var(--jm-text-primary);
+  --popover: var(--jm-surface);
+  --popover-foreground: var(--jm-text-primary);
+  --primary: var(--jm-primary-maroon);
+  --primary-foreground: var(--jm-surface);
+  --secondary: var(--jm-bg-almond);
+  --secondary-foreground: var(--jm-text-primary);
+  --muted: var(--jm-bg-ginger-cream);
+  --muted-foreground: var(--jm-text-muted);
+  --accent: var(--jm-bg-almond);
+  --accent-foreground: var(--jm-text-primary);
+  --destructive: var(--jm-status-danger);
+  --destructive-foreground: var(--jm-surface);
+  --border: var(--jm-border-subtle);
+  --input: var(--jm-border-subtle);
+  --ring: var(--jm-primary-maroon);
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --sidebar: oklch(0.984 0.003 247.858);
+  --sidebar-foreground: oklch(0.129 0.042 264.695);
+  --sidebar-primary: oklch(0.208 0.042 265.755);
+  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
+  --sidebar-accent: oklch(0.968 0.007 247.896);
+  --sidebar-accent-foreground: oklch(0.208 0.042 265.755);
+  --sidebar-border: oklch(0.929 0.013 255.508);
+  --sidebar-ring: oklch(0.704 0.04 256.788);
+  --brand: var(--jm-bg-almond);
+  --brand-foreground: var(--jm-text-primary);
+  --ink: var(--jm-primary-maroon);
+  --ink-foreground: var(--jm-surface);
+  --ink-muted: var(--jm-bg-almond);
+  --theme-font: "IBM Plex Sans", "IBM Plex Sans Devanagari", system-ui, sans-serif;
+}
+
+@keyframes jm-wave {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes jm-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+/* Voice waveform bars and the ripple around the microphone; still for reduced motion. */
+@utility animate-wave {
+  transform-origin: center;
+  animation: jm-wave 1.3s ease-in-out infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@utility animate-ripple {
+  animation: jm-ripple 2.2s ease-out infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@utility shadow-soft {
+  box-shadow:
+    0 1px 2px color-mix(in oklab, var(--foreground) 4%, transparent),
+    0 12px 32px -18px color-mix(in oklab, var(--foreground) 16%, transparent);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.129 0.042 264.695);
+  --foreground: oklch(0.984 0.003 247.858);
+  --card: oklch(0.208 0.042 265.755);
+  --card-foreground: oklch(0.984 0.003 247.858);
+  --popover: oklch(0.208 0.042 265.755);
+  --popover-foreground: oklch(0.984 0.003 247.858);
+  --primary: oklch(0.929 0.013 255.508);
+  --primary-foreground: oklch(0.208 0.042 265.755);
+  --secondary: oklch(0.279 0.041 260.031);
+  --secondary-foreground: oklch(0.984 0.003 247.858);
+  --muted: oklch(0.279 0.041 260.031);
+  --muted-foreground: oklch(0.704 0.04 256.788);
+  --accent: oklch(0.279 0.041 260.031);
+  --accent-foreground: oklch(0.984 0.003 247.858);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-foreground: oklch(0.984 0.003 247.858);
+  --border: color-mix(in oklab, var(--jm-surface) 10%, transparent);
+  --input: color-mix(in oklab, var(--jm-surface) 15%, transparent);
+  --ring: oklch(0.551 0.027 264.364);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: oklch(0.208 0.042 265.755);
+  --sidebar-foreground: oklch(0.984 0.003 247.858);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
+  --sidebar-accent: oklch(0.279 0.041 260.031);
+  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
+  --sidebar-border: color-mix(in oklab, var(--jm-surface) 10%, transparent);
+  --sidebar-ring: oklch(0.551 0.027 264.364);
+  --brand: oklch(0.8336865171 0.0233726676 78.19496396);
+  --brand-foreground: oklch(0.2 0.012 60);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--theme-font);
+  }
+}
