@@ -21,6 +21,8 @@ build/
 .next/
 .expo/
 coverage/
+*.tsbuildinfo
+private_uploads/
 
 # Python / Backend
 __pycache__/

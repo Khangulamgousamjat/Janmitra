@@ -1,0 +1,56 @@
+import { OFFICIAL_GRIEVANCE_STATUSES, OPERATIONAL_ROLES } from "./constants";
+import type { ApiEnvelope, OfficialGrievanceStatus, OperationalRole } from "./types";
+
+const ERROR_COPY_MAP: Record<string, string> = {
+  VALIDATION_ERROR: "Please review the highlighted fields and try again.",
+  UNAUTHORIZED: "Your session has expired. Please sign in again to continue.",
+  FORBIDDEN: "You do not have permission to access this record or action.",
+  NOT_FOUND: "We could not find a matching record for this ID.",
+  CONFLICT: "This record was updated by another user. Reload Latest to see changes.",
+  FILE_TOO_LARGE: "This file exceeds the allowed size limit.",
+  UNSUPPORTED_MEDIA: "Unsupported file format. Upload JPG, PNG, MP4, or PDF only.",
+  POLICY_CONFLICT: "This action conflicts with official category or workflow policy.",
+  RATE_LIMIT: "Too many attempts. Please wait a moment and try again.",
+  TIMEOUT: "The request took too long. Your draft is safe — please retry.",
+  UNAVAILABLE_DEPENDENCY: "A supporting service is temporarily unavailable. Please retry.",
+  MALFORMED_MODEL_OUTPUT: "AI analysis could not be validated. You may continue manually.",
+  UNEXPECTED_INTERNAL_FAILURE: "Something went wrong on our side. Your draft is safe — please retry.",
+};
+
+/** Safe role normalizer — defaults unknown values to least-privileged 'citizen', never admin. */
+export function normalizeRole(raw: unknown): OperationalRole {
+  if (typeof raw === "string" && (OPERATIONAL_ROLES as readonly string[]).includes(raw)) {
+    return raw as OperationalRole;
+  }
+  return "citizen";
+}
+
+export function normalizeGrievanceStatus(raw: unknown): OfficialGrievanceStatus | null {
+  if (
+    typeof raw === "string" &&
+    (OFFICIAL_GRIEVANCE_STATUSES as readonly string[]).includes(raw)
+  ) {
+    return raw as OfficialGrievanceStatus;
+  }
+  return null;
+}
+
+export function sanitizeGrievanceId(raw: string): string {
+  return raw.replace(/\s+/g, "").toUpperCase();
+}
+
+export function normalizeApiError(payload: Partial<ApiEnvelope<unknown>> | null | undefined): {
+  code: string;
+  message: string;
+  correlationId: string | null;
+} {
+  const code = typeof payload?.error_code === "string" ? payload.error_code : "UNEXPECTED_INTERNAL_FAILURE";
+  const mappedMessage =
+    ERROR_COPY_MAP[code] ?? "Something went wrong on our side. Your draft is safe — please retry.";
+  const correlationId =
+    typeof payload?.metadata?.correlation_id === "string"
+      ? payload.metadata.correlation_id
+      : null;
+
+  return { code, message: mappedMessage, correlationId };
+}

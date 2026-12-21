@@ -31,11 +31,12 @@ Citizens submit complaints in **Marathi, Hindi, or English** via text or voice, 
 
 | Area | Status | Location |
 | :--- | :--- | :--- |
-| **Root / Web Specification Suite (`10` docs)** | **Complete & Synced (`v3`)** | Repository root (`JanMitra_AI_*.md`) |
-| **React Native + `@janmitra/shared` Mobile Suite (`10` docs)** | **Complete & Synced (`v3`)** | [`mobile-app/`](./mobile-app) |
-| **Web UI Full Starter (TanStack Start + React 19 + Tailwind + shadcn/ui + Vitest)** | **Run-ready UI Starter** | [`janmitra-project ui + all/`](./janmitra-project%20ui%20+%20all) |
-| **Lightweight Web UI Snapshot (TanStack Router + Vite)** | **Run-ready UI Preview** | [`janmitra only ui/`](./janmitra%20only%20ui) |
-| **FastAPI Backend, LangGraph Workflow, PostgreSQL Migrations & Expo Binary** | **Planned (fully specified in TRD/Schema/PRD)** | Next implementation phase |
+| **Web Specification Suite (`12` docs)** | **Complete & Synced (`v3.4` + Phase 0/1)** | [`web docs/`](./web%20docs) |
+| **React Native + `@janmitra/shared` Mobile Suite (`11` docs)** | **Complete & Synced (`v3.4`)** | [`app docs/`](./app%20docs) |
+| **FastAPI Backend (`Phase 1` Skeleton + Verified Core Tests)** | **Scaffolded & Verified (`ruff`, `pytest` 5/5)** | [`backend/`](./backend) |
+| **Shared TS Contract (`@janmitra/shared`)** | **Scaffolded & Verified (`tsc --noEmit`)** | [`frontend/shared/`](./frontend/shared) |
+| **Next.js Web App (`Phase 1` Skeleton + `apiClient`)** | **Scaffolded & Verified (`vitest` 5/5, `lint`, `next build`)** | [`frontend/web-app/`](./frontend/web-app) |
+| **PostgreSQL Migrations, Auth, Full UI, LangGraph AI & Expo App** | **Next Phases (Planned in build plans)** | `web docs/JanMitra_Web_StepByStep_Build_Plan.md` · `app docs/JanMitra_MobileApp_StepByStep_Build_Plan.md` |
 
 *This README documents strictly what exists in this repository today and what is planned — no simulated backend integrations or unexecuted tests are claimed as complete.*
 
@@ -86,8 +87,9 @@ To keep authentication secure, simple, and free of role-confusion bugs, JanMitra
 | **2** | **`District / Municipal Admin`** (`district_municipal_admin`) | Merges *Officer + Dept Head + City/Taluka + District Admin* via granular permission flags | **No** | Official Email + Password + **Mandatory Email OTP MFA** (`5`-fail / `300s` lockout) |
 | **3** | **`State Admin`** (`state_admin`) | Statewide oversight, escalations, managing District/Municipal accounts in scope | **No** | Official Email + Password + **Mandatory Email OTP MFA** (`5`-fail / `300s` lockout) |
 | **4** | **`Developer Main Admin`** (`developer_main_admin`) | Merges *Super Admin + System/Developer Admin* (governance + infra/AI/Langfuse) | **No** | Official Email + Password + **Mandatory Email OTP MFA** (`5`-fail / `300s` lockout) |
-| — | **`Guest`** *(No Login)* | Submit w/ mobile + email; track **1 grievance by Grievance ID only** | N/A | No account, no OTP, no mobile-number lookup |
+| — | **`Guest`** *(No Login)* | Submit w/ mobile + email + **full media evidence (`10` images, `3` videos, `3` PDFs — no login blockage)**; track **1 grievance by Grievance ID only** | N/A | No account, no OTP, no mobile-number lookup |
 
+- **Public Main Page (`CIT-01` — `APR-048`–`052`):** Faint **24-spoke Ashoka Chakra watermark background** → clean sticky solid header (**visible `Skip`/`A-/A/A+` removed**) w/ **GoI Emblem** + **Government of Maharashtra Seal** + **horizontal JanMitra logo** (`205×51→180×45` desktop) + nav + **4 big color-only theme circles (`#14475A` Peacock Blue DEFAULT · `#6E1F2E` Maroon · `#1A1A1A` Black · `#14233F` Midnight Navy)** + **Language Shutter dropdown (`[🌐 EN ▾]`)** + `Sign In` → **MahaDBT-style scrolling updates ticker** (**self-service editable ONLY by `state_admin` & `developer_main_admin`**) → **full-width Red Fort (Lal Qila) hero banner** w/ centered solid pill search/intake bar → **Official Leadership Banner** (**PM of India — `Shri Narendra Modi`** & **CM of Maharashtra — `Shri Devendra Fadnavis`**) → **Entry Options** (`Citizen Login / Register`, `Submit Without Login` w/ full media evidence enabled, `Track by Grievance ID`, subtle `Staff / Admin Login`) → 2-col Directory + `IN FOCUS` card. **100% mobile-responsive standalone web (`320px+`) + zero-app-update live sync from FastAPI for both Web & Mobile App.** *(Authorised assets required before live launch.)*
 - **Zero public registration** for any administrative role.
 - **One shared Staff/Admin login screen** (no role dropdown, no demo passwords — backend resolves role & permissions automatically).
 - **In-dashboard `"Change My Password"` anytime** across **all 4 login roles** (`Current + New + Confirm`, online-only, Argon2id, audit log, email notice, optional other-session revoke).
@@ -115,41 +117,34 @@ To keep authentication secure, simple, and free of role-confusion bugs, JanMitra
 
 ---
 
-## Quick Start (Workable Commands for Included UI Projects)
+## Quick Start (Active Phase 1 Workspace — `backend/` & `frontend/web-app/`)
 
-**Prerequisites:** Node.js (`18+` recommended) and `npm` (or `bun` for the full starter which ships `bun.lock`).
+**Prerequisites:** Node.js (`v24` verified, use `npm.cmd` on Windows PowerShell if `npm.ps1` is blocked) and Python `3.13` (`py -3` launcher).
 
-### Option 1 — Full Web UI Starter (`janmitra-project ui + all/`)
-Includes **TanStack Start, React 19, TypeScript, Tailwind CSS v4, shadcn/ui (Radix), Recharts, React Hook Form + Zod, ESLint, Prettier, and Vitest**.
+### Backend — FastAPI (`backend/`)
 
-```bash
-git clone https://github.com/Khangulamgousamjat/Janmitra.git
-cd Janmitra/"janmitra-project ui + all"
-npm install
-npm run dev
+```powershell
+cd backend
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-dev.txt
+Copy-Item .env.example .env
+.\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
 ```
 
-Available verified scripts in `janmitra-project ui + all/package.json`:
+### Frontend — Next.js (`frontend/web-app/`)
 
-```bash
-npm run dev         # Start local Vite dev server
-npm run build       # Production build
-npm run build:dev   # Development-mode build
-npm run preview     # Preview built bundle locally
-npm run lint        # Run ESLint
-npm run format      # Format with Prettier
-npm test            # Run Vitest unit tests
+```powershell
+cd frontend/web-app
+npm.cmd install
+Copy-Item .env.example .env.local
+npm.cmd run dev          # http://localhost:3000
+npm.cmd run typecheck    # TypeScript check
+npm.cmd run test         # Vitest unit tests
+npm.cmd run lint         # ESLint check
+npm.cmd run build        # Production build
 ```
 
-### Option 2 — Lightweight UI Preview (`janmitra only ui/`)
-
-```bash
-cd Janmitra/"janmitra only ui"
-npm install
-npm run dev         # Start Vite dev server
-npm run build       # Production build
-npm run preview     # Preview built bundle
-```
+*(Note: Previous prototype preview folders were retired after preserving `favicon.svg`, voice-wave/ripple keyframes, and Ashoka Chakra wheel SVG geometry into `frontend/web-app/` and `web docs/JanMitra Design_System.md`.)*
 
 ---
 
@@ -160,29 +155,13 @@ Janmitra/
 ├── README.md                                   # Project overview & workable quick start
 ├── LICENSE                                     # Repository license
 ├── .gitignore                                  # Protects secrets, node_modules, builds & caches
-├── JanMitra_AI_Complete_Consolidated_PRD.md    # Master PRD (Priorities 1–9, Web + AI + UX + Rules)
-├── JanMitra_AI_TRD.md                          # Technical Requirements Document (FastAPI, LangGraph, APIs)
-├── JanMitra_AI_App_Flow_Documentation.md       # Screen-by-screen journeys & Mermaid diagrams
-├── JanMitra_AI_04_Design_System.md             # Palette, typography, spacing, micro-UX & WCAG 2.2 AA
-├── JanMitra_AI_05_Schema.md                    # Normalized PostgreSQL + pgvector ER schema
-├── JanMitra_AI_06_ImplementationPlan.md        # Stages A–H + HackFusion 15-phase + Mobile M1–M5
-├── JanMitra_AI_07_Tracker.md                   # Honest task, risk & release-gate tracker
-├── JanMitra_AI_08_Rules.md                     # Business logic, security, AI & coding-agent rules
-├── JanMitra_AI_09_ComponentLibrary.md          # Web, Mobile & @janmitra/shared component specs
-├── JanMitra_AI_10_Decisions.md                 # Approved & open decision register (APR-001..046)
-├── mobile-app/                                 # Complete 10-doc React Native (Expo) + Shared suite
-│   ├── JanMitra_AI_Mobile_App_PRD.md
-│   ├── 01_Mobile_TRD.md
-│   ├── 02_Mobile_App_Flow.md
-│   ├── 03_Mobile_Design_System.md
-│   ├── 04_Mobile_Shared_Schema_and_API.md
-│   ├── 05_Mobile_Implementation_Plan.md
-│   ├── 06_Mobile_Tracker.md
-│   ├── 07_Mobile_Rules_and_Security.md
-│   ├── 08_Mobile_Component_Library.md
-│   └── 09_Mobile_Decisions.md
-├── janmitra-project ui + all/                  # Full TanStack Start + shadcn/ui + Vitest web UI starter
-└── janmitra only ui/                           # Lightweight TanStack Router + Vite web UI snapshot
+├── backend/                                    # FastAPI skeleton, envelope, security middleware & tests
+├── frontend/
+│   ├── shared/                                 # @janmitra/shared contracts (zero DOM/RN deps)
+│   └── web-app/                                # Next.js App Router + TypeScript + apiClient (Phase 1)
+├── mock data/                                  # Synthetic HackFusion 4 CSV pack (20/30/800 rows) + guide
+├── web docs/                                   # Complete web specs + Phase 0 freeze + step-by-step build plan
+└── app docs/                                   # Complete mobile app specs + step-by-step build plan
 ```
 
 ---

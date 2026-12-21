@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+/*
+ * JanMitra AI — Phase 1 Base Theme Tokens (APR-044, APR-051)
+ * Solid opaque civic styling — strictly NO glassmorphism / NO backdrop-filter blur.
+ * Default theme: Peacock Blue (#14475A). Full UI components arrive in Phase 3.
+ */
+:root,
+[data-theme="peacock"] {
+  --jm-bg-cream: #fcf8f3;
+  --jm-bg-ginger-cream: #f4e9dc;
+  --jm-bg-almond: #efe1d1;
+  --jm-surface: #ffffff;
+  --jm-border-subtle: #e5d4c1;
+  --jm-border-strong: #c9b199;
+  --jm-text-primary: #2b181b;
+  --jm-text-muted: #5c4346;
+  --jm-primary: #14475a;
+  --jm-primary-hover: #0f3746;
+  --jm-primary-active: #0b2833;
+  --jm-status-ok: #1f6b4e;
+  --jm-status-warn: #9e5e12;
+  --jm-status-danger: #9a2228;
+}
+
+[data-theme="maroon"] {
+  --jm-primary: #6e1f2e;
+  --jm-primary-hover: #571723;
+  --jm-primary-active: #45111b;
+}
+
+[data-theme="black"] {
+  --jm-primary: #1a1a1a;
+  --jm-primary-hover: #0f0f0f;
+  --jm-primary-active: #050505;
+}
+
+[data-theme="navy"] {
+  --jm-primary: #14233f;
+  --jm-primary-hover: #0e1a30;
+  --jm-primary-active: #091120;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: var(--jm-bg-cream);
+  color: var(--jm-text-primary);
+}
+
+/* Preserved voice waveform & mic ripple motion (reduced-motion safe) */
+@keyframes jm-wave {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes jm-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jm-animate-wave,
+  .jm-animate-ripple {
+    animation: none !important;
+  }
+}
