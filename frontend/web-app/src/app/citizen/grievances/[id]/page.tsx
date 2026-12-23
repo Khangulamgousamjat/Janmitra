@@ -1,0 +1,455 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useParams } from "next/navigation";
+import { Clock, Printer, Star } from "lucide-react";
+import { PublicPageShell } from "@/components/layout/PublicPageShell";
+import { useAppUi } from "@/components/providers/AppUiProvider";
+import { SkeletonCard } from "@/components/state/DefensiveStates";
+import { ActionButton } from "@/components/ui/ActionButton";
+import { Conflict409Banner } from "@/components/ui/Conflict409Banner";
+import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
+import { ModalPortal } from "@/components/ui/ModalPortal";
+import { ApiClientError } from "@/lib/apiClient";
+import {
+  editMyGrievance,
+  fetchMyGrievanceDetail,
+  replyClarification,
+  submitDemoDispute,
+  submitFeedback,
+  withdrawMyGrievance,
+  type CitizenGrievanceDetail,
+} from "@/lib/citizenApi";
+
+function formatCountdown(targetIso: string | null): string {
+  if (!targetIso) return "00:00";
+  const diffSec = Math.max(0, Math.floor((new Date(targetIso).getTime() - Date.now()) / 1000));
+  const m = Math.floor(diffSec / 60);
+  const s = diffSec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+/** CIT-13 Citizen Grievance Detail — timeline, 30-min edit/withdraw countdown, clarifications & feedback. */
+export default function CitizenGrievanceDetailPage() {
+  const params = useParams<{ id: string }>();
+  const publicRef = decodeURIComponent(params?.id ?? "");
+  const { locale, showToast } = useAppUi();
+
+  const [detail, setDetail] = useState<CitizenGrievanceDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [countdown, setCountdown] = useState("00:00");
+
+  // Edit / Withdraw modals
+  const [editOpen, setEditOpen] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+  const [editConflict, setEditConflict] = useState(false);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [withdrawReason, setWithdrawReason] = useState("");
+
+  // Clarification reply
+  const [replyTexts, setReplyTexts] = useState<Record<string, string>>({});
+
+  // Feedback
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState("");
+
+  // Demo dispute
+  const [disputeOpen, setDisputeOpen] = useState(false);
+  const [disputeReason, setDisputeReason] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetchMyGrievanceDetail(publicRef);
+      const data = res.data ?? null;
+      setDetail(data);
+      if (data) {
+        setEditTitle(data.title);
+        setEditDesc(data.description);
+        setCountdown(formatCountdown(data.edit_window_expires_at));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load grievance.");
+    } finally {
+      setLoading(false);
+    }
+  }, [publicRef]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!detail?.can_edit_or_withdraw || !detail.edit_window_expires_at) return;
+    const timer = window.setInterval(() => {
+      setCountdown(formatCountdown(detail.edit_window_expires_at));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [detail]);
+
+  if (loading) {
+    return (
+      <PublicPageShell
+        eyebrow="Grievance Detail"
+        title="Loading grievance…"
+        subtitle={publicRef}
+      >
+        <SkeletonCard />
+      </PublicPageShell>
+    );
+  }
+
+  if (error || !detail) {
+    return (
+      <PublicPageShell
+        eyebrow="Grievance Detail"
+        title="Unable to load grievance"
+        subtitle={publicRef}
+      >
+        <p role="alert" className="text-sm font-semibold" style={{ color: "var(--jm-status-danger)" }}>
+          {error ?? "Grievance not found."}
+        </p>
+      </PublicPageShell>
+    );
+  }
+
+  const windowActive = detail.can_edit_or_withdraw && countdown !== "00:00";
+
+  return (
+    <PublicPageShell
+      eyebrow="Grievance Detail"
+      title={detail.title}
+      subtitle={`${detail.department_name} · ${detail.category_name}`}
+    >
+      <section
+        className="space-y-4 rounded-2xl border p-6"
+        style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CopyableIdPill value={detail.public_reference} />
+          <span
+            className="rounded-full px-3 py-1 text-xs font-bold"
+            style={{ backgroundColor: "var(--jm-bg-ginger-cream)", color: "var(--jm-primary)" }}
+          >
+            {detail.status.replace(/_/g, " ")}
+          </span>
+        </div>
+
+        <p className="whitespace-pre-wrap text-sm leading-relaxed" style={{ color: "var(--jm-text-secondary)" }}>
+          {detail.description}
+        </p>
+
+        <div className="flex flex-wrap items-center gap-3 pt-2 print:hidden">
+          {windowActive && (
+            <>
+              <span
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold"
+                style={{ backgroundColor: "var(--jm-status-warn-bg)", color: "var(--jm-status-warn)" }}
+              >
+                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="tabular-nums">Edit window: {countdown}</span>
+              </span>
+              <ActionButton variant="outline" size="sm" onClick={() => setEditOpen(true)}>
+                Edit Grievance
+              </ActionButton>
+              <ActionButton variant="danger" size="sm" onClick={() => setWithdrawOpen(true)}>
+                Withdraw
+              </ActionButton>
+            </>
+          )}
+          <ActionButton variant="outline" size="sm" onClick={() => window.print()}>
+            <Printer className="h-4 w-4" aria-hidden="true" />
+            <span>Print Report</span>
+          </ActionButton>
+          {detail.app_profile === "hackfusion_demo" && (
+            <ActionButton variant="secondary" size="sm" onClick={() => setDisputeOpen(true)}>
+              Raise Dispute (Demo)
+            </ActionButton>
+          )}
+        </div>
+      </section>
+
+      {/* Evidence metadata */}
+      {detail.evidence.length > 0 && (
+        <section
+          className="rounded-2xl border p-6"
+          style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+        >
+          <h2 className="font-display text-lg font-bold">Attached Evidence ({detail.evidence.length})</h2>
+          <ul className="mt-3 space-y-1.5 text-sm">
+            {detail.evidence.map((ev) => (
+              <li key={ev.id} className="flex items-center justify-between gap-2">
+                <span>{ev.original_filename}</span>
+                <span className="tabular-nums text-xs" style={{ color: "var(--jm-text-muted)" }}>
+                  {ev.file_kind} · {ev.scan_status}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* Officer-initiated Clarifications */}
+      {detail.clarifications.length > 0 && (
+        <section
+          className="space-y-4 rounded-2xl border p-6"
+          style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-primary)" }}
+        >
+          <h2 className="font-display text-lg font-bold">Clarification Requests</h2>
+          {detail.clarifications.map((c) => (
+            <div key={c.id} className="space-y-2 rounded-xl border p-4" style={{ borderColor: "var(--jm-border-subtle)" }}>
+              <p className="text-sm font-bold">{c.question}</p>
+              {c.responses.map((r) => (
+                <p key={r.id} className="rounded-lg bg-[#f4e9dc] px-3 py-2 text-xs">
+                  {r.response_text}
+                </p>
+              ))}
+              {c.status !== "ANSWERED" && (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={replyTexts[c.id] ?? ""}
+                    onChange={(e) => setReplyTexts((p) => ({ ...p, [c.id]: e.target.value }))}
+                    placeholder="Write your reply…"
+                    className="min-h-10 flex-1 rounded-xl border px-3 text-sm"
+                    style={{ borderColor: "var(--jm-border-strong)" }}
+                  />
+                  <ActionButton
+                    size="sm"
+                    onAction={async () => {
+                      try {
+                        await replyClarification(c.id, {
+                          response_text: replyTexts[c.id] ?? "",
+                          language: locale,
+                        });
+                        showToast("success", "Clarification response sent.");
+                        await load();
+                      } catch (err) {
+                        showToast(
+                          "error",
+                          err instanceof Error ? err.message : "Could not send reply.",
+                        );
+                        throw err;
+                      }
+                    }}
+                  >
+                    Reply
+                  </ActionButton>
+                </div>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* Feedback on RESOLVED/CLOSED */}
+      {(detail.status === "RESOLVED" || detail.status === "CLOSED") && (
+        <section
+          className="space-y-3 rounded-2xl border p-6"
+          style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+        >
+          <h2 className="font-display text-lg font-bold">Citizen Feedback</h2>
+          {detail.feedback ? (
+            <p className="text-sm">
+              Rated <strong>{detail.feedback.rating}/5</strong>
+              {detail.feedback.comment ? ` — ${detail.feedback.comment}` : ""}
+            </p>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex gap-1">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-label={`Rate ${n} stars`}
+                    onClick={() => setRating(n)}
+                    className="p-1"
+                  >
+                    <Star
+                      className="h-6 w-6"
+                      style={{ color: n <= rating ? "#b97914" : "#c9b199" }}
+                      fill={n <= rating ? "#b97914" : "none"}
+                    />
+                  </button>
+                ))}
+              </div>
+              <textarea
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder="Share optional feedback…"
+                className="min-h-20 w-full rounded-xl border p-3 text-sm"
+                style={{ borderColor: "var(--jm-border-strong)" }}
+              />
+              <ActionButton
+                size="sm"
+                onAction={async () => {
+                  try {
+                    await submitFeedback(detail.public_reference, { rating, comment });
+                    showToast("success", "Thank you for your feedback.");
+                    await load();
+                  } catch (err) {
+                    showToast(
+                      "error",
+                      err instanceof Error ? err.message : "Could not submit feedback.",
+                    );
+                    throw err;
+                  }
+                }}
+              >
+                Submit Feedback
+              </ActionButton>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Modals */}
+      <ModalPortal
+        open={editOpen}
+        title="Edit Grievance (Within 30-Min Window)"
+        onClose={() => {
+          setEditConflict(false);
+          setEditOpen(false);
+        }}
+      >
+        <div className="space-y-3">
+          {editConflict && (
+            <Conflict409Banner
+              unsavedDraftCopy={`${editTitle}\n\n${editDesc}`}
+              onReloadLatest={() => {
+                setEditConflict(false);
+                void load();
+              }}
+            />
+          )}
+          <input
+            type="text"
+            aria-label="Updated title"
+            value={editTitle}
+            onChange={(e) => setEditTitle(e.target.value)}
+            className="min-h-11 w-full rounded-xl border px-3 text-sm"
+            style={{ borderColor: "var(--jm-border-strong)" }}
+          />
+          <textarea
+            aria-label="Updated description"
+            value={editDesc}
+            onChange={(e) => setEditDesc(e.target.value)}
+            className="min-h-28 w-full rounded-xl border p-3 text-sm"
+            style={{ borderColor: "var(--jm-border-strong)" }}
+          />
+          <div className="flex justify-end gap-2">
+            <ActionButton
+              variant="outline"
+              onClick={() => {
+                setEditConflict(false);
+                setEditOpen(false);
+              }}
+            >
+              Cancel
+            </ActionButton>
+            <ActionButton
+              onAction={async () => {
+                try {
+                  await editMyGrievance(detail.public_reference, {
+                    title: editTitle,
+                    description: editDesc,
+                    expected_version: detail.version,
+                  });
+                  setEditConflict(false);
+                  showToast("success", "Grievance updated.");
+                  setEditOpen(false);
+                  await load();
+                } catch (err) {
+                  if (err instanceof ApiClientError && err.statusCode === 409) {
+                    setEditConflict(true);
+                  } else {
+                    showToast(
+                      "error",
+                      err instanceof Error ? err.message : "Could not save edits.",
+                    );
+                  }
+                  throw err;
+                }
+              }}
+            >
+              Save Changes
+            </ActionButton>
+          </div>
+        </div>
+      </ModalPortal>
+
+      <ModalPortal open={withdrawOpen} title="Withdraw Grievance?" onClose={() => setWithdrawOpen(false)}>
+        <div className="space-y-3">
+          <p className="text-sm" style={{ color: "var(--jm-text-muted)" }}>
+            This marks your complaint CLOSED while preserving the audit record.
+          </p>
+          <textarea
+            value={withdrawReason}
+            onChange={(e) => setWithdrawReason(e.target.value)}
+            placeholder="Optional reason for withdrawal"
+            className="min-h-20 w-full rounded-xl border p-3 text-sm"
+            style={{ borderColor: "var(--jm-border-strong)" }}
+          />
+          <div className="flex justify-end gap-2">
+            <ActionButton variant="outline" onClick={() => setWithdrawOpen(false)}>Cancel</ActionButton>
+            <ActionButton
+              variant="danger"
+              onAction={async () => {
+                try {
+                  await withdrawMyGrievance(detail.public_reference, withdrawReason);
+                  showToast("success", "Grievance withdrawn.");
+                  setWithdrawOpen(false);
+                  await load();
+                } catch (err) {
+                  showToast(
+                    "error",
+                    err instanceof Error ? err.message : "Could not withdraw grievance.",
+                  );
+                  throw err;
+                }
+              }}
+            >
+              Confirm Withdrawal
+            </ActionButton>
+          </div>
+        </div>
+      </ModalPortal>
+
+      <ModalPortal open={disputeOpen} title="Raise Dispute (HackFusion Demo)" onClose={() => setDisputeOpen(false)}>
+        <div className="space-y-3">
+          <textarea
+            value={disputeReason}
+            onChange={(e) => setDisputeReason(e.target.value)}
+            placeholder="Explain why you are disputing this outcome…"
+            className="min-h-24 w-full rounded-xl border p-3 text-sm"
+            style={{ borderColor: "var(--jm-border-strong)" }}
+          />
+          <div className="flex justify-end gap-2">
+            <ActionButton variant="outline" onClick={() => setDisputeOpen(false)}>Cancel</ActionButton>
+            <ActionButton
+              onAction={async () => {
+                try {
+                  await submitDemoDispute(detail.public_reference, disputeReason);
+                  showToast("success", "Dispute logged.");
+                  setDisputeOpen(false);
+                  setDisputeReason("");
+                } catch (err) {
+                  showToast(
+                    "error",
+                    err instanceof Error ? err.message : "Could not submit dispute.",
+                  );
+                  throw err;
+                }
+              }}
+            >
+              Submit Dispute
+            </ActionButton>
+          </div>
+        </div>
+      </ModalPortal>
+    </PublicPageShell>
+  );
+}

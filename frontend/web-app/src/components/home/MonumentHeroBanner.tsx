@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { Mic, Search } from "lucide-react";
 import { sanitizeGrievanceId } from "@janmitra/shared";
 import { useAppUi } from "@/components/providers/AppUiProvider";
@@ -11,6 +12,7 @@ import { useAppUi } from "@/components/providers/AppUiProvider";
  * - Centered solid #FFFFFF pill search/intake bar with 2px primary border
  */
 export function MonumentHeroBanner() {
+  const router = useRouter();
   const { locale, showToast } = useAppUi();
   const [query, setQuery] = useState("");
 
@@ -48,16 +50,10 @@ export function MonumentHeroBanner() {
     }
     const maybeId = sanitizeGrievanceId(cleaned);
     if (maybeId.startsWith("GRV-")) {
-      showToast(
-        "info",
-        `Ready to track ${maybeId}. Full public tracking screen arrives in Phase 7.`,
-      );
+      router.push(`/track?id=${encodeURIComponent(maybeId)}`);
       return;
     }
-    showToast(
-      "info",
-      "Your complaint draft text is noted. Full intake wizard arrives in Phase 6.",
-    );
+    router.push("/submit/guest");
   };
 
   return (

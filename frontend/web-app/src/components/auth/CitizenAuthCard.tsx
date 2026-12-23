@@ -87,7 +87,7 @@ export function CitizenAuthCard({
   const [forgotConfirmPwd, setForgotConfirmPwd] = useState("");
   const [forgotError, setForgotError] = useState<string | null>(null);
 
-  const safeRedirect = sanitizeInternalRedirect(searchParams?.get("redirect"), "/profile/security");
+  const safeRedirect = sanitizeInternalRedirect(searchParams?.get("redirect"), "/citizen");
 
   const handleSignedIn = (user: AuthUserProfile) => {
     if (user.must_complete_profile) {

@@ -9,6 +9,12 @@ import { PortalEntryHub } from "@/components/home/PortalEntryHub";
 import { AppUiProvider } from "@/components/providers/AppUiProvider";
 import { ToastHost } from "@/components/ui/ToastHost";
 
+const pushMock = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: pushMock }),
+}));
+
 function renderWithUi(ui: React.ReactElement) {
   return render(
     <AppUiProvider>
@@ -33,9 +39,7 @@ describe("Phase 4 Public Main Page (CIT-01)", () => {
     const input = screen.getByRole("textbox");
     await user.type(input, "GRV-2026-004512");
     await user.click(screen.getByRole("button", { name: /search \/ continue/i }));
-    expect(
-      await screen.findByText(/ready to track GRV-2026-004512/i),
-    ).toBeInTheDocument();
+    expect(pushMock).toHaveBeenCalledWith("/track?id=GRV-2026-004512");
   });
 
   it("renders PM of India and CM of Maharashtra with honest placeholder notice", () => {

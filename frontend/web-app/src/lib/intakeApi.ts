@@ -1,0 +1,340 @@
+import { JANMITRA_API_PATHS } from "@janmitra/shared";
+import { ApiClientError, apiRequest } from "@/lib/apiClient";
+import { readCsrfCookie } from "@/lib/authApi";
+import { webEnv } from "@/lib/env";
+
+export interface JurisdictionOption {
+  code: string;
+  name: string;
+  type: string;
+  parent_code: string | null;
+}
+
+export interface CategoryOption {
+  category_id: string;
+  category_name: string;
+  subcategory_name: string | null;
+  department_id: string;
+  sla_days: number;
+  sensitive: boolean;
+  identity_hiding: boolean;
+  default_priority: string;
+  auto_resolution_allowed: boolean;
+}
+
+export interface UploadedEvidenceItem {
+  id: string;
+  original_filename: string;
+  file_kind: "IMAGE" | "VIDEO" | "PDF";
+  mime_detected: string;
+  size_bytes: number;
+  sha256: string;
+  scan_status: "PENDING" | "CLEAN" | "REJECTED" | "ERROR";
+  quarantine_reason: string | null;
+}
+
+export interface DraftPayload {
+  id: string;
+  submission_mode: "GUEST" | "REGISTERED_CITIZEN";
+  locale: "en" | "hi" | "mr";
+  payload: Record<string, unknown>;
+  guest_draft_token?: string | null;
+  expires_at?: string | null;
+  uploads?: UploadedEvidenceItem[];
+}
+
+export interface AdvisoryAnalysis {
+  ai_status: string;
+  disclaimer: string;
+  suggested_category_id: string | null;
+  suggested_category_name: string | null;
+  ai_summary: string;
+  follow_up_questions: string[];
+}
+
+export interface ReceiptPayload {
+  grievance_id: string;
+  public_reference: string;
+  submission_mode: string;
+  status: string;
+  title: string;
+  category_id: string;
+  category_name: string;
+  department_name: string;
+  sla_days: number;
+  submitted_at: string;
+  resolution_due_at: string;
+  sensitive: boolean;
+  evidence_counts: { IMAGE: number; VIDEO: number; PDF: number };
+  guest_receipt_warning: string | null;
+}
+
+export interface CitizenDraftListItem {
+  id: string;
+  submission_mode: string;
+  locale: string;
+  payload: Record<string, unknown>;
+  updated_at: string;
+}
+
+export async function fetchPublicJurisdictions(): Promise<JurisdictionOption[]> {
+  const res = await apiRequest<{ items: JurisdictionOption[]; total: number }>(
+    JANMITRA_API_PATHS.publicJurisdictions,
+    { timeoutMs: 5_000 },
+  );
+  return res.data?.items ?? [];
+}
+
+export async function fetchPublicCategories(): Promise<CategoryOption[]> {
+  const res = await apiRequest<{ items: CategoryOption[]; total: number }>(
+    JANMITRA_API_PATHS.publicCategories,
+    { timeoutMs: 5_000 },
+  );
+  return res.data?.items ?? [];
+}
+
+export async function createDraft(params: {
+  submission_mode: "GUEST" | "REGISTERED_CITIZEN";
+  locale: "en" | "hi" | "mr";
+  guest_email?: string;
+  guest_mobile?: string;
+  payload?: Record<string, unknown>;
+}) {
+  return apiRequest<DraftPayload>(JANMITRA_API_PATHS.drafts, {
+    method: "POST",
+    body: params,
+    csrfToken: readCsrfCookie(),
+  });
+}
+
+export async function listCitizenDrafts() {
+  return apiRequest<{ items: CitizenDraftListItem[]; total: number }>(JANMITRA_API_PATHS.drafts);
+}
+
+export async function getDraftById(draftId: string, guestDraftToken?: string | null) {
+  const response = await fetch(
+    `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}`,
+    {
+      method: "GET",
+      credentials: "include",
+      headers: {
+        Accept: "application/json",
+        ...(guestDraftToken ? { "X-Guest-Draft-Token": guestDraftToken } : {}),
+      },
+    },
+  );
+  const parsed = await response.json().catch(() => null);
+  if (!response.ok || !parsed || parsed.status === "error") {
+    throw new ApiClientError({
+      message: parsed?.message ?? "Could not load draft.",
+      statusCode: response.status,
+      errorCode: parsed?.error_code ?? "NOT_FOUND",
+      correlationId: parsed?.metadata?.correlation_id ?? null,
+    });
+  }
+  return parsed.data as DraftPayload;
+}
+
+export async function transcribeVoiceNote(audioBlob: Blob): Promise<string> {
+  const formData = new FormData();
+  formData.append("audio", audioBlob, "voice-note.webm");
+  const response = await fetch(`${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.intakeTranscribe}`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      Accept: "application/json",
+      ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
+    },
+    body: formData,
+  });
+  const parsed = await response.json().catch(() => null);
+  if (!response.ok || !parsed || parsed.status === "error") {
+    throw new ApiClientError({
+      message:
+        parsed?.message ??
+        "Voice transcription service is not configured yet. Please type your complaint above.",
+      statusCode: response.status,
+      errorCode: parsed?.error_code ?? "UNAVAILABLE_DEPENDENCY",
+      correlationId: parsed?.metadata?.correlation_id ?? null,
+    });
+  }
+  return String(parsed.data?.transcript ?? "");
+}
+
+export async function updateDraft(
+  draftId: string,
+  payload: Record<string, unknown>,
+  guestDraftToken?: string | null,
+) {
+  const headers: Record<string, string> = {};
+  if (guestDraftToken) headers["X-Guest-Draft-Token"] = guestDraftToken;
+  const response = await fetch(
+    `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}`,
+    {
+      method: "PATCH",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
+        ...headers,
+      },
+      body: JSON.stringify({ payload }),
+    },
+  );
+  const parsed = await response.json().catch(() => null);
+  if (!response.ok || !parsed || parsed.status === "error") {
+    throw new ApiClientError({
+      message: parsed?.message ?? "Could not save draft.",
+      statusCode: response.status,
+      errorCode: parsed?.error_code ?? "UNEXPECTED_INTERNAL_FAILURE",
+      correlationId: parsed?.metadata?.correlation_id ?? null,
+    });
+  }
+  return parsed as { data: DraftPayload };
+}
+
+export async function deleteDraftById(draftId: string, guestDraftToken?: string | null) {
+  const response = await fetch(
+    `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}`,
+    {
+      method: "DELETE",
+      credentials: "include",
+      headers: {
+        Accept: "application/json",
+        ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
+        ...(guestDraftToken ? { "X-Guest-Draft-Token": guestDraftToken } : {}),
+      },
+    },
+  );
+  if (!response.ok) {
+    throw new Error("Could not delete draft.");
+  }
+}
+
+export async function analyseDraft(draftId: string, guestDraftToken?: string | null) {
+  const response = await fetch(
+    `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}/analyse`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        Accept: "application/json",
+        ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
+        ...(guestDraftToken ? { "X-Guest-Draft-Token": guestDraftToken } : {}),
+      },
+    },
+  );
+  const parsed = await response.json().catch(() => null);
+  if (!response.ok || !parsed || parsed.status === "error") {
+    throw new ApiClientError({
+      message: parsed?.message ?? "Could not analyse draft.",
+      statusCode: response.status,
+      errorCode: parsed?.error_code ?? "UNEXPECTED_INTERNAL_FAILURE",
+      correlationId: parsed?.metadata?.correlation_id ?? null,
+    });
+  }
+  return parsed.data as AdvisoryAnalysis;
+}
+
+export async function uploadEvidenceFile(
+  draftId: string,
+  file: File,
+  guestDraftToken?: string | null,
+): Promise<UploadedEvidenceItem> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const response = await fetch(
+    `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}/uploads`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        Accept: "application/json",
+        ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
+        ...(guestDraftToken ? { "X-Guest-Draft-Token": guestDraftToken } : {}),
+      },
+      body: formData,
+    },
+  );
+  const parsed = await response.json().catch(() => null);
+  if (!response.ok || !parsed || parsed.status === "error") {
+    throw new ApiClientError({
+      message: parsed?.message ?? "Upload failed. Check file format and limits.",
+      statusCode: response.status,
+      errorCode: parsed?.error_code ?? "UNSUPPORTED_MEDIA",
+      correlationId: parsed?.metadata?.correlation_id ?? null,
+    });
+  }
+  return parsed.data as UploadedEvidenceItem;
+}
+
+export async function deleteEvidenceFile(
+  draftId: string,
+  fileId: string,
+  guestDraftToken?: string | null,
+): Promise<void> {
+  const response = await fetch(
+    `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}/uploads/${encodeURIComponent(fileId)}`,
+    {
+      method: "DELETE",
+      credentials: "include",
+      headers: {
+        Accept: "application/json",
+        ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
+        ...(guestDraftToken ? { "X-Guest-Draft-Token": guestDraftToken } : {}),
+      },
+    },
+  );
+  if (!response.ok) {
+    throw new Error("Could not remove attachment.");
+  }
+}
+
+export async function submitGrievanceAtomic(params: {
+  idempotencyKey: string;
+  guestDraftToken?: string | null;
+  payload: {
+    draft_id: string;
+    title: string;
+    description: string;
+    language: "en" | "hi" | "mr";
+    category_id: string;
+    state_code: string;
+    district_code: string;
+    taluka_code: string | null;
+    address: string;
+    landmark: string;
+    latitude: number | null;
+    longitude: number | null;
+    guest_email?: string;
+    guest_mobile?: string;
+    accuracy_accepted: boolean;
+    evidence_relevance_accepted: boolean;
+    consequences_accepted: boolean;
+  };
+}): Promise<ReceiptPayload> {
+  const response = await fetch(`${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.grievances}`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "Idempotency-Key": params.idempotencyKey,
+      ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
+      ...(params.guestDraftToken ? { "X-Guest-Draft-Token": params.guestDraftToken } : {}),
+    },
+    body: JSON.stringify(params.payload),
+  });
+  const parsed = await response.json().catch(() => null);
+  if (!response.ok || !parsed || parsed.status === "error") {
+    throw new ApiClientError({
+      message: parsed?.message ?? "Could not submit grievance.",
+      statusCode: response.status,
+      errorCode: parsed?.error_code ?? "UNEXPECTED_INTERNAL_FAILURE",
+      correlationId: parsed?.metadata?.correlation_id ?? null,
+    });
+  }
+  return parsed.data as ReceiptPayload;
+}

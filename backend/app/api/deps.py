@@ -36,18 +36,15 @@ class AuthContext:
     csrf_token: str
 
 
-def require_auth(
+def get_optional_auth(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
-) -> AuthContext:
+) -> AuthContext | None:
+    """Resolve active session context if cookie present; return None for Guest requests."""
     settings = get_settings()
     raw_token = request.cookies.get(SESSION_COOKIE_NAME)
     if not raw_token:
-        raise AppError(
-            message="Authentication required. Please sign in.",
-            error_code=ErrorCode.UNAUTHORIZED,
-            status_code=401,
-        )
+        return None
 
     token_hash = hmac_sha256_hex(settings.app_secret_key, f"sess:{raw_token}")
     sess = db.scalar(select(DbSession).where(DbSession.refresh_token_hash == token_hash))
@@ -55,11 +52,7 @@ def require_auth(
     if (
         sess is None or sess.revoked_at is not None or ensure_utc(sess.expires_at) <= now  # type: ignore[operator]
     ):
-        raise AppError(
-            message="Your session has expired. Please sign in again.",
-            error_code=ErrorCode.UNAUTHORIZED,
-            status_code=401,
-        )
+        return None
 
     expected_csrf = derive_csrf_token(settings.app_secret_key, raw_token)
     if request.method.upper() not in SAFE_METHODS:
@@ -73,11 +66,7 @@ def require_auth(
 
     user = db.get(User, sess.user_id)
     if user is None or user.account_status in {AccountStatus.BLOCKED, AccountStatus.DEACTIVATED}:
-        raise AppError(
-            message="Account is unavailable. Please contact administration.",
-            error_code=ErrorCode.UNAUTHORIZED,
-            status_code=401,
-        )
+        return None
 
     sess.last_active_at = now
     db.flush()
@@ -91,6 +80,20 @@ def require_auth(
         permissions=perms,
         csrf_token=expected_csrf,
     )
+
+
+def require_auth(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+) -> AuthContext:
+    ctx = get_optional_auth(request, db)
+    if ctx is None:
+        raise AppError(
+            message="Authentication required. Please sign in.",
+            error_code=ErrorCode.UNAUTHORIZED,
+            status_code=401,
+        )
+    return ctx
 
 
 def require_roles(*allowed: RoleCode):

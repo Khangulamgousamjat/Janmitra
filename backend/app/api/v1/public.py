@@ -8,10 +8,10 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.envelope import make_success_response
-from app.db.seed.csv_loader import load_categories_csv, load_departments_csv
+from app.db.seed.csv_loader import NANDED_TALUKAS, load_categories_csv, load_departments_csv
 from app.db.session import get_session_factory
 from app.models.governance import PortalAnnouncement, PortalAsset, PortalLeadership
-from app.models.identity import Department
+from app.models.identity import Department, Jurisdiction
 from app.models.reference import Category, CategoryPolicyVersion
 
 router = APIRouter(prefix="/public", tags=["public"])
@@ -309,6 +309,57 @@ async def get_public_portal_config(request: Request) -> dict[str, Any]:
             "profile": settings.app_profile,
         },
         message="Portal configuration loaded.",
+        correlation_id=_cid(request),
+        schema_version=settings.schema_version,
+    )
+
+
+@router.get("/jurisdictions")
+async def list_public_jurisdictions(request: Request) -> dict[str, Any]:
+    """Hierarchical State -> District -> Taluka lookup for grievance intake forms."""
+    settings = get_settings()
+    if settings.database_url:
+        factory = get_session_factory()
+        with factory() as db:
+            rows = db.scalars(
+                select(Jurisdiction)
+                .where(Jurisdiction.active.is_(True))
+                .order_by(Jurisdiction.source_code)
+            ).all()
+            items = [
+                {
+                    "code": r.source_code,
+                    "name": r.name,
+                    "type": r.type.value,
+                    "parent_code": None,
+                }
+                for r in rows
+            ]
+            source = "database"
+    else:
+        items = [
+            {"code": "IN-MH", "name": "Maharashtra", "type": "STATE", "parent_code": None},
+            {
+                "code": "IN-MH-NANDED",
+                "name": "Nanded",
+                "type": "DISTRICT",
+                "parent_code": "IN-MH",
+            },
+            *[
+                {
+                    "code": f"IN-MH-NANDED-{name.upper()}",
+                    "name": name,
+                    "type": "TALUKA",
+                    "parent_code": "IN-MH-NANDED",
+                }
+                for name in NANDED_TALUKAS
+            ],
+        ]
+        source = "reference_default"
+
+    return make_success_response(
+        data={"items": items, "total": len(items), "source": source},
+        message="Public jurisdictions loaded.",
         correlation_id=_cid(request),
         schema_version=settings.schema_version,
     )

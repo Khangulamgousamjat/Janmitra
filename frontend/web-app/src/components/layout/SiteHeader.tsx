@@ -30,8 +30,8 @@ export function SiteHeader() {
 
   const navItems = [
     { href: "/", label: t.navHome },
-    { href: "/#choose-access", label: t.navSubmit },
-    { href: "/#choose-access", label: t.navTrack },
+    { href: "/submit/guest", label: t.navSubmit },
+    { href: "/track", label: t.navTrack },
     { href: "/help", label: t.navHelp },
   ];
 

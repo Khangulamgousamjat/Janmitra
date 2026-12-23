@@ -84,7 +84,7 @@ const ENTRY_COPY = {
  * + Quiet Staff / Admin Login strip (Door 2 -> /staff/login)
  */
 export function PortalEntryHub() {
-  const { locale, showToast } = useAppUi();
+  const { locale } = useAppUi();
   const c = ENTRY_COPY[locale];
 
   return (
@@ -181,16 +181,15 @@ export function PortalEntryHub() {
               <span>{c.guestScan}</span>
             </p>
           </div>
-          <button
-            type="button"
+          <Link
+            href="/submit/guest"
             lang={locale}
-            onClick={() => showToast("info", "Guest intake wizard with media upload arrives in Phase 6.")}
             className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold text-white transition-opacity hover:opacity-95"
             style={{ backgroundColor: "var(--jm-primary)" }}
           >
             <span>{c.guestBtn}</span>
             <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-          </button>
+          </Link>
         </div>
 
         {/* Card 3: Track by Grievance ID */}
@@ -216,10 +215,9 @@ export function PortalEntryHub() {
               {c.trackBody}
             </p>
           </div>
-          <button
-            type="button"
+          <Link
+            href="/track"
             lang={locale}
-            onClick={() => showToast("info", "Public Grievance ID tracker arrives in Phase 7.")}
             className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border px-5 text-sm font-semibold transition-opacity hover:opacity-95"
             style={{
               backgroundColor: "var(--jm-bg-almond)",
@@ -229,7 +227,7 @@ export function PortalEntryHub() {
           >
             <span>{c.trackBtn}</span>
             <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-          </button>
+          </Link>
         </div>
       </div>
 
