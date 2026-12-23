@@ -1,0 +1,124 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import type { LocaleCode, UiThemeId } from "@janmitra/shared";
+import {
+  readStoredLocale,
+  saveStoredLocale,
+  UI_DICTIONARIES,
+  type UiDictionary,
+} from "@/lib/i18n";
+import { subscribeLogoutBroadcast } from "@/lib/logoutChannel";
+import { applyTheme, DEFAULT_THEME_ID, readStoredTheme } from "@/lib/theme";
+
+export type ToastTone = "success" | "info" | "warning" | "error";
+
+export interface ToastItem {
+  id: string;
+  tone: ToastTone;
+  message: string;
+}
+
+interface AppUiContextValue {
+  theme: UiThemeId;
+  setTheme: (next: UiThemeId) => void;
+  locale: LocaleCode;
+  setLocale: (next: LocaleCode) => void;
+  t: UiDictionary;
+  isOnline: boolean;
+  toasts: ToastItem[];
+  showToast: (tone: ToastTone, message: string) => void;
+  dismissToast: (id: string) => void;
+  lastLogoutEventAt: number | null;
+}
+
+const AppUiContext = createContext<AppUiContextValue | null>(null);
+
+export function AppUiProvider({ children }: { children: ReactNode }) {
+  const [theme, setThemeState] = useState<UiThemeId>(DEFAULT_THEME_ID);
+  const [locale, setLocaleState] = useState<LocaleCode>("en");
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [lastLogoutEventAt, setLastLogoutEventAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    setThemeState(readStoredTheme());
+    const storedLocale = readStoredLocale();
+    setLocaleState(storedLocale);
+    document.documentElement.lang = storedLocale;
+    setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
+
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
+    const unsubLogout = subscribeLogoutBroadcast(() => {
+      setLastLogoutEventAt(Date.now());
+    });
+
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+      unsubLogout();
+    };
+  }, []);
+
+  const setTheme = useCallback((next: UiThemeId) => {
+    setThemeState(next);
+    applyTheme(next);
+  }, []);
+
+  const setLocale = useCallback((next: LocaleCode) => {
+    setLocaleState(next);
+    saveStoredLocale(next);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const showToast = useCallback(
+    (tone: ToastTone, message: string) => {
+      const id = `t-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, tone, message }]);
+      const holdMs = tone === "error" ? 6000 : 4000;
+      window.setTimeout(() => dismissToast(id), holdMs);
+    },
+    [dismissToast],
+  );
+
+  const value = useMemo<AppUiContextValue>(
+    () => ({
+      theme,
+      setTheme,
+      locale,
+      setLocale,
+      t: UI_DICTIONARIES[locale],
+      isOnline,
+      toasts,
+      showToast,
+      dismissToast,
+      lastLogoutEventAt,
+    }),
+    [theme, setTheme, locale, setLocale, isOnline, toasts, showToast, dismissToast, lastLogoutEventAt],
+  );
+
+  return <AppUiContext.Provider value={value}>{children}</AppUiContext.Provider>;
+}
+
+export function useAppUi(): AppUiContextValue {
+  const ctx = useContext(AppUiContext);
+  if (!ctx) {
+    throw new Error("useAppUi must be used inside <AppUiProvider>.");
+  }
+  return ctx;
+}

@@ -10,18 +10,21 @@ export class ApiClientError extends Error {
   readonly statusCode: number;
   readonly errorCode: string;
   readonly correlationId: string | null;
+  readonly data: unknown;
 
   constructor(params: {
     message: string;
     statusCode: number;
     errorCode: string;
     correlationId: string | null;
+    data?: unknown;
   }) {
     super(params.message);
     this.name = "ApiClientError";
     this.statusCode = params.statusCode;
     this.errorCode = params.errorCode;
     this.correlationId = params.correlationId;
+    this.data = params.data ?? null;
   }
 }
 
@@ -102,6 +105,7 @@ export async function apiRequest<T>(
         statusCode: response.status,
         errorCode: normalized.code,
         correlationId: normalized.correlationId ?? response.headers.get("X-Correlation-ID"),
+        data: parsed?.data ?? null,
       });
     }
 

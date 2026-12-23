@@ -1,10 +1,11 @@
 @import "tailwindcss";
 
 /*
- * JanMitra AI — Phase 1 Base Theme Tokens (APR-044, APR-051)
- * Solid opaque civic styling — strictly NO glassmorphism / NO backdrop-filter blur.
- * Default theme: Peacock Blue (#14475A). Full UI components arrive in Phase 3.
+ * JanMitra AI — Phase 3 Locked Design System Tokens (APR-044, APR-046, APR-049, APR-050, APR-051)
+ * Solid opaque civic surfaces — STRICTLY ZERO backdrop-filter blur / glassmorphism / neon glows.
+ * Default theme: Peacock Blue (#14475A). Switchable via 4 color-only circles (persisted janmitra_theme_v1).
  */
+
 :root,
 [data-theme="peacock"] {
   --jm-bg-cream: #fcf8f3;
@@ -13,14 +14,54 @@
   --jm-surface: #ffffff;
   --jm-border-subtle: #e5d4c1;
   --jm-border-strong: #c9b199;
+
   --jm-text-primary: #2b181b;
-  --jm-text-muted: #5c4346;
+  --jm-text-secondary: #5c4346;
+  --jm-text-muted: #6e5557;
+  --jm-text-inverse: #ffffff;
+
   --jm-primary: #14475a;
   --jm-primary-hover: #0f3746;
   --jm-primary-active: #0b2833;
+
   --jm-status-ok: #1f6b4e;
+  --jm-status-ok-bg: #ecf5f1;
+  --jm-status-ok-border: #bbd8cb;
+
   --jm-status-warn: #9e5e12;
+  --jm-status-warn-bg: #fdf4e7;
+  --jm-status-warn-border: #ebd2ae;
+
   --jm-status-danger: #9a2228;
+  --jm-status-danger-bg: #fceeef;
+  --jm-status-danger-border: #e8bfc2;
+
+  --jm-status-info: #4a3f55;
+  --jm-status-info-bg: #f2eff5;
+  --jm-status-info-border: #d7d0de;
+
+  /* Solid no-glass elevation scale */
+  --jm-shadow-none: none;
+  --jm-shadow-xs: 0 1px 2px rgba(43, 24, 27, 0.05);
+  --jm-shadow-sm: 0 2px 10px rgba(43, 24, 27, 0.06);
+  --jm-shadow-md: 0 6px 20px rgba(43, 24, 27, 0.09);
+  --jm-shadow-lg: 0 14px 36px rgba(43, 24, 27, 0.14);
+
+  /* Radii & timings */
+  --jm-radius-sm: 8px;
+  --jm-radius-md: 12px;
+  --jm-radius-lg: 16px;
+  --jm-radius-xl: 20px;
+  --jm-radius-pill: 9999px;
+  --jm-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Z-index layers */
+  --jm-z-base: 1;
+  --jm-z-sticky: 30;
+  --jm-z-dropdown: 50;
+  --jm-z-drawer: 70;
+  --jm-z-modal: 90;
+  --jm-z-toast: 110;
 }
 
 [data-theme="maroon"] {
@@ -41,18 +82,129 @@
   --jm-primary-active: #091120;
 }
 
+@theme inline {
+  --font-display: var(--font-manrope), var(--font-devanagari), system-ui, sans-serif;
+  --font-body: var(--font-lato), var(--font-devanagari), system-ui, sans-serif;
+  --color-jm-cream: var(--jm-bg-cream);
+  --color-jm-ginger: var(--jm-bg-ginger-cream);
+  --color-jm-almond: var(--jm-bg-almond);
+  --color-jm-surface: var(--jm-surface);
+  --color-jm-border: var(--jm-border-subtle);
+  --color-jm-border-strong: var(--jm-border-strong);
+  --color-jm-primary: var(--jm-primary);
+  --color-jm-primary-hover: var(--jm-primary-hover);
+  --color-jm-primary-active: var(--jm-primary-active);
+  --color-jm-ink: var(--jm-text-primary);
+  --color-jm-muted: var(--jm-text-muted);
+}
+
+/* Global reset & tap hygiene (§18) */
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
   margin: 0;
   min-height: 100dvh;
+  overflow-x: hidden;
   background-color: var(--jm-bg-cream);
   color: var(--jm-text-primary);
+  font-family: var(--font-body);
 }
 
-/* Preserved voice waveform & mic ripple motion (reduced-motion safe) */
+h1,
+h2,
+h3,
+h4,
+.font-display {
+  font-family: var(--font-display);
+  text-wrap: balance;
+}
+
+:lang(hi),
+:lang(mr),
+.jm-devanagari {
+  line-height: 1.5;
+}
+
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+:focus-visible {
+  outline: 2px solid var(--jm-primary);
+  outline-offset: 2px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 6px custom pill scrollbar (§18) */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--jm-bg-cream);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--jm-border-strong);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--jm-primary);
+}
+
+/* Shimmer skeleton (#F4E9DC <-> #FAF4EC, 1.4s infinite) */
+@keyframes jm-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.jm-skeleton {
+  background: linear-gradient(90deg, #f4e9dc 25%, #faf4ec 50%, #f4e9dc 75%);
+  background-size: 200% 100%;
+  animation: jm-shimmer 1.4s ease-in-out infinite;
+}
+
+/* MahaDBT-style scrolling updates ticker (APR-050) */
+@keyframes jm-ticker-scroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.jm-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: jm-ticker-scroll 34s linear infinite;
+}
+
+.jm-ticker-wrapper:hover .jm-ticker-track,
+.jm-ticker-wrapper:focus-within .jm-ticker-track,
+.jm-ticker-paused .jm-ticker-track {
+  animation-play-state: paused;
+}
+
+/* Preserved voice waveform & mic ripple motion */
 @keyframes jm-wave {
   0%,
   100% {
@@ -74,9 +226,47 @@ body {
   }
 }
 
+.jm-animate-wave {
+  transform-origin: center;
+  animation: jm-wave 1.3s ease-in-out infinite;
+}
+
+.jm-animate-ripple {
+  animation: jm-ripple 2.2s ease-out infinite;
+}
+
+/* Shutter dropdown reveal */
+@keyframes jm-shutter-down {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scaleY(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+.jm-shutter-open {
+  transform-origin: top;
+  animation: jm-shutter-down 180ms var(--jm-ease-out);
+}
+
+/* Reduced motion bypass (WCAG 2.2 AA) */
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .jm-skeleton,
+  .jm-ticker-track,
   .jm-animate-wave,
-  .jm-animate-ripple {
+  .jm-animate-ripple,
+  .jm-shutter-open {
     animation: none !important;
+  }
+  .jm-ticker-track {
+    width: auto;
+    flex-wrap: wrap;
+    white-space: normal;
   }
 }

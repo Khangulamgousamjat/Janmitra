@@ -1,0 +1,314 @@
+from datetime import UTC, datetime
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Request
+from sqlalchemy import select
+
+from app.core.config import get_settings
+from app.core.envelope import make_success_response
+from app.db.seed.csv_loader import load_categories_csv, load_departments_csv
+from app.db.session import get_session_factory
+from app.models.governance import PortalAnnouncement, PortalAsset, PortalLeadership
+from app.models.identity import Department
+from app.models.reference import Category, CategoryPolicyVersion
+
+router = APIRouter(prefix="/public", tags=["public"])
+
+MOCK_DATA_DIR = Path(__file__).resolve().parents[4] / "mock data"
+
+DEFAULT_PORTAL_ASSETS: list[dict[str, Any]] = [
+    {
+        "asset_key": "india_emblem",
+        "asset_path": "/assets/brand/india-emblem.png",
+        "alt_text_en": "Government of India Emblem",
+        "authorised_for_prod": False,
+    },
+    {
+        "asset_key": "maharashtra_seal",
+        "asset_path": "/assets/brand/maharashtra-seal.png",
+        "alt_text_en": "Government of Maharashtra Seal",
+        "authorised_for_prod": False,
+    },
+    {
+        "asset_key": "red_fort_banner",
+        "asset_path": "/assets/brand/red-fort-banner.jpg",
+        "alt_text_en": "Red Fort (Lal Qila) hero banner",
+        "authorised_for_prod": False,
+    },
+]
+
+DEFAULT_PORTAL_LEADERSHIP: list[dict[str, Any]] = [
+    {
+        "slot_key": "pm_india",
+        "office_en": "Hon'ble Prime Minister of India",
+        "leader_name": "Shri Narendra Modi",
+        "organization_en": "Government of India",
+        "portrait_asset_path": "/assets/brand/leader-pm-india.jpg",
+        "display_order": 1,
+        "authorised_for_prod": False,
+    },
+    {
+        "slot_key": "cm_maharashtra",
+        "office_en": "Hon'ble Chief Minister of Maharashtra",
+        "leader_name": "Shri Devendra Fadnavis",
+        "organization_en": "Government of Maharashtra",
+        "portrait_asset_path": "/assets/brand/leader-cm-maharashtra.jpg",
+        "display_order": 2,
+        "authorised_for_prod": False,
+    },
+]
+
+DEFAULT_ANNOUNCEMENTS: list[dict[str, Any]] = [
+    {
+        "id": "demo-welcome-1",
+        "badge_label_en": "Latest Updates",
+        "badge_label_hi": "ताज़ा अपडेट",
+        "badge_label_mr": "ताज्या घडामोडी",
+        "message_en": (
+            "JanMitra AI Demo Prototype: Submit grievances in English, Hindi, or Marathi — "
+            "Guests can upload up to 10 photos, 3 MP4 videos, and 3 PDFs with zero login blockage."
+        ),
+        "message_hi": (
+            "जनमित्र एआई डेमो प्रोटोटाइप: बिना लॉगिन के 10 फ़ोटो, 3 MP4 वीडियो और "
+            "3 PDF साक्ष्य के साथ शिकायत दर्ज करें।"
+        ),
+        "message_mr": (
+            "जनमित्र एआय डेमो प्रोटोटाइप: लॉगिन न करताही 10 फोटो, 3 MP4 व्हिडिओ आणि "
+            "3 PDF पुराव्यांसह तक्रार नोंदवा."
+        ),
+        "link_url": "/help",
+        "is_pinned": True,
+    },
+    {
+        "id": "demo-welcome-2",
+        "badge_label_en": "Latest Updates",
+        "badge_label_hi": "ताज़ा अपडेट",
+        "badge_label_mr": "ताज्या घडामोडी",
+        "message_en": (
+            "Track any submitted complaint anytime using your unique Grievance ID — "
+            "no OTP and no mobile-number lookup required."
+        ),
+        "message_hi": "अपनी यूनिक शिकायत आईडी से कभी भी स्थिति देखें — बिना OTP या मोबाइल नंबर के।",
+        "message_mr": "तुमच्या युनिक तक्रार आयडीद्वारे कधीही स्थिती तपासा — OTP शिवाय.",
+        "link_url": "/help#tracking",
+        "is_pinned": False,
+    },
+]
+
+
+@lru_cache
+def _cached_csv_departments() -> tuple[dict[str, Any], ...]:
+    res = load_departments_csv(MOCK_DATA_DIR / "department_directory.csv")
+    # Public allowlist ONLY — NEVER expose demo emails or webhook IDs!
+    return tuple(
+        {
+            "department_id": row["source_department_id"],
+            "name": row["name"],
+            "service_scope": row["service_scope"],
+            "jurisdiction_type": row["jurisdiction_type"],
+            "is_mock_data": True,
+        }
+        for row in res.valid_rows
+    )
+
+
+@lru_cache
+def _cached_csv_categories() -> tuple[dict[str, Any], ...]:
+    dept_ids = {d["department_id"] for d in _cached_csv_departments()}
+    res = load_categories_csv(MOCK_DATA_DIR / "grievance_category_master.csv", dept_ids)
+    return tuple(
+        {
+            "category_id": row["source_category_id"],
+            "category_name": row["category_name"],
+            "subcategory_name": row["subcategory_name"],
+            "department_id": row["responsible_source_department_id"],
+            "sla_days": row["sla_days"],
+            "sensitive": row["sensitive"],
+            "identity_hiding": row["identity_hiding"],
+            "default_priority": row["default_priority"].value,
+            "auto_resolution_allowed": row["auto_resolution_allowed"],
+        }
+        for row in res.valid_rows
+    )
+
+
+def _cid(request: Request) -> str:
+    return getattr(request.state, "correlation_id", "unknown")
+
+
+@router.get("/departments")
+async def list_public_departments(request: Request) -> dict[str, Any]:
+    """Public directory of departments (zero private emails, phone numbers, or webhook IDs)."""
+    settings = get_settings()
+    if settings.database_url:
+        factory = get_session_factory()
+        with factory() as db:
+            rows = db.scalars(
+                select(Department)
+                .where(Department.active.is_(True))
+                .order_by(Department.source_department_id)
+            ).all()
+            items = [
+                {
+                    "department_id": r.source_department_id,
+                    "name": r.name,
+                    "service_scope": r.service_scope,
+                    "jurisdiction_type": r.jurisdiction_type,
+                    "is_mock_data": r.is_mock_data,
+                }
+                for r in rows
+            ]
+            source = "database"
+    else:
+        items = list(_cached_csv_departments())
+        source = "csv_reference"
+
+    return make_success_response(
+        data={"items": items, "total": len(items), "source": source},
+        message="Public departments loaded.",
+        correlation_id=_cid(request),
+        schema_version=settings.schema_version,
+    )
+
+
+@router.get("/categories")
+async def list_public_categories(request: Request) -> dict[str, Any]:
+    """Authoritative category master (read-only public reference)."""
+    settings = get_settings()
+    if settings.database_url:
+        factory = get_session_factory()
+        with factory() as db:
+            rows = db.execute(
+                select(Category, CategoryPolicyVersion, Department.source_department_id)
+                .join(CategoryPolicyVersion, CategoryPolicyVersion.category_id == Category.id)
+                .join(Department, Department.id == Category.responsible_department_id)
+                .where(Category.active.is_(True), CategoryPolicyVersion.effective_to.is_(None))
+                .order_by(Category.source_category_id)
+            ).all()
+            items = [
+                {
+                    "category_id": cat.source_category_id,
+                    "category_name": cat.category_name,
+                    "subcategory_name": cat.subcategory_name,
+                    "department_id": dept_code,
+                    "sla_days": pol.sla_days,
+                    "sensitive": pol.sensitive,
+                    "identity_hiding": pol.identity_hiding,
+                    "default_priority": pol.default_priority.value,
+                    "auto_resolution_allowed": pol.auto_resolution_allowed,
+                }
+                for cat, pol, dept_code in rows
+            ]
+            source = "database"
+    else:
+        items = list(_cached_csv_categories())
+        source = "csv_reference"
+
+    return make_success_response(
+        data={"items": items, "total": len(items), "source": source},
+        message="Public categories loaded.",
+        correlation_id=_cid(request),
+        schema_version=settings.schema_version,
+    )
+
+
+@router.get("/announcements")
+async def list_public_announcements(request: Request) -> dict[str, Any]:
+    """Active scrolling ticker updates (writable ONLY by state_admin & developer_main_admin)."""
+    settings = get_settings()
+    now = datetime.now(UTC)
+    if settings.database_url:
+        factory = get_session_factory()
+        with factory() as db:
+            rows = db.scalars(
+                select(PortalAnnouncement)
+                .where(
+                    PortalAnnouncement.is_active.is_(True),
+                    PortalAnnouncement.starts_at <= now,
+                    (PortalAnnouncement.ends_at.is_(None)) | (PortalAnnouncement.ends_at >= now),
+                )
+                .order_by(
+                    PortalAnnouncement.is_pinned.desc(),
+                    PortalAnnouncement.display_order.asc(),
+                )
+            ).all()
+            items = [
+                {
+                    "id": str(r.id),
+                    "badge_label_en": r.badge_label_en,
+                    "badge_label_hi": r.badge_label_hi,
+                    "badge_label_mr": r.badge_label_mr,
+                    "message_en": r.message_en,
+                    "message_hi": r.message_hi,
+                    "message_mr": r.message_mr,
+                    "link_url": r.link_url,
+                    "is_pinned": r.is_pinned,
+                }
+                for r in rows
+            ]
+            source = "database"
+    else:
+        items = DEFAULT_ANNOUNCEMENTS
+        source = "demo_default"
+
+    return make_success_response(
+        data={"items": items, "total": len(items), "source": source},
+        message="Public announcements loaded.",
+        correlation_id=_cid(request),
+        schema_version=settings.schema_version,
+    )
+
+
+@router.get("/portal-config")
+async def get_public_portal_config(request: Request) -> dict[str, Any]:
+    """Configurable brand assets & PM/CM leadership slots (APR-048, APR-052)."""
+    settings = get_settings()
+    if settings.database_url:
+        factory = get_session_factory()
+        with factory() as db:
+            assets = [
+                {
+                    "asset_key": a.asset_key,
+                    "asset_path": a.asset_path,
+                    "alt_text_en": a.alt_text_en,
+                    "authorised_for_prod": a.authorised_for_prod,
+                }
+                for a in db.scalars(
+                    select(PortalAsset).where(PortalAsset.is_active.is_(True))
+                ).all()
+            ]
+            leadership = [
+                {
+                    "slot_key": item.slot_key,
+                    "office_en": item.office_en,
+                    "leader_name": item.leader_name,
+                    "organization_en": item.organization_en,
+                    "portrait_asset_path": item.portrait_asset_path,
+                    "display_order": item.display_order,
+                    "authorised_for_prod": item.authorised_for_prod,
+                }
+                for item in db.scalars(
+                    select(PortalLeadership)
+                    .where(PortalLeadership.is_active.is_(True))
+                    .order_by(PortalLeadership.display_order.asc())
+                ).all()
+            ]
+            source = "database"
+    else:
+        assets = DEFAULT_PORTAL_ASSETS
+        leadership = DEFAULT_PORTAL_LEADERSHIP
+        source = "demo_default"
+
+    return make_success_response(
+        data={
+            "assets": assets,
+            "leadership": leadership,
+            "source": source,
+            "profile": settings.app_profile,
+        },
+        message="Portal configuration loaded.",
+        correlation_id=_cid(request),
+        schema_version=settings.schema_version,
+    )

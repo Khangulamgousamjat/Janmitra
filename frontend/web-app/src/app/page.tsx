@@ -1,111 +1,141 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { fetchBackendHealth, ApiClientError } from "@/lib/apiClient";
-import type { HealthPayload } from "@janmitra/shared";
+import { useCallback, useEffect, useState } from "react";
+import { AshokaChakraBackdrop } from "@/components/brand/AshokaChakraBackdrop";
+import {
+  UpdatesTickerBar,
+  type TickerAnnouncement,
+} from "@/components/brand/UpdatesTickerBar";
+import { InFocusPortalGrid } from "@/components/home/InFocusPortalGrid";
+import { LeadershipBanner } from "@/components/home/LeadershipBanner";
+import { MonumentHeroBanner } from "@/components/home/MonumentHeroBanner";
+import { PortalEntryHub } from "@/components/home/PortalEntryHub";
+import { FooterBar } from "@/components/layout/FooterBar";
+import { SiteHeader } from "@/components/layout/SiteHeader";
+import { OfflineBanner } from "@/components/state/DefensiveStates";
+import {
+  fetchPublicAnnouncements,
+  fetchPublicDepartments,
+  fetchPublicPortalConfig,
+  type PublicDepartment,
+  type PublicLeadershipItem,
+} from "@/lib/publicApi";
+
+const OFFLINE_FALLBACK_TICKER: TickerAnnouncement[] = [
+  {
+    id: "preview-fallback-1",
+    messageEn:
+      "JanMitra AI Demo Preview: Guests can submit grievances with up to 10 photos, 3 MP4 videos, and 3 PDFs — zero login blockage.",
+    messageHi:
+      "जनमित्र एआई डेमो पूर्वावलोकन: बिना लॉगिन के 10 फ़ोटो, 3 MP4 वीडियो और 3 PDF साक्ष्य संलग्न करें।",
+    messageMr:
+      "जनमित्र एआय डेमो पूर्वावलोकन: लॉगिन न करताही 10 फोटो, 3 MP4 व्हिडिओ आणि 3 PDF पुरावे जोडा.",
+    linkUrl: "/help#evidence-limits",
+  },
+  {
+    id: "preview-fallback-2",
+    messageEn:
+      "Track submitted complaints anytime by Grievance ID — no OTP or mobile-number lookup required.",
+    messageHi:
+      "अपनी यूनिक शिकायत आईडी से कभी भी स्थिति देखें — बिना OTP या मोबाइल नंबर के।",
+    messageMr: "तुमच्या युनिक तक्रार आयडीद्वारे कधीही स्थिती तपासा — OTP शिवाय.",
+    linkUrl: "/help#tracking",
+  },
+];
 
 /**
- * Phase 1 Smoke Page ONLY — full Main Page (CIT-01) is built in Phase 4.
- * Confirms live Next.js <-> FastAPI /api/v1/health connection and correlation ID flow.
+ * CIT-01 Public Main Page (APR-047, APR-048, APR-049, APR-050, APR-051, APR-052):
+ * 1. Faint 24-spoke Ashoka Chakra cream backdrop (motif only)
+ * 2. Solid sticky header (GoI Emblem + MH Seal + JanMitraLogo + 4 color circles + Language Shutter)
+ * 3. MahaDBT-style scrolling Updates Ticker (editable ONLY by state_admin & developer_main_admin)
+ * 4. Full-width Red Fort (Lal Qila) hero with solid pill search/intake bar
+ * 5. Official Leadership Strip (Hon'ble PM of India & Hon'ble CM of Maharashtra)
+ * 6. Portal Entry Options Hub (Citizen / Guest 10-3-3 zero blockage / Track ID + Staff strip)
+ * 7. IGOD 2-col section (How It Works + live 20 Departments from FastAPI + IN FOCUS sidebar)
+ * 8. Solid theme-coloured footer with live /accessibility, /privacy, /rti, /terms, /help links
  */
-export default function PhaseOneHome() {
-  const [health, setHealth] = useState<HealthPayload | null>(null);
-  const [correlationId, setCorrelationId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+export default function PublicMainPage() {
+  const [announcements, setAnnouncements] = useState<TickerAnnouncement[]>(
+    OFFLINE_FALLBACK_TICKER,
+  );
+  const [leadership, setLeadership] = useState<PublicLeadershipItem[] | undefined>(
+    undefined,
+  );
+  const [departments, setDepartments] = useState<PublicDepartment[]>([]);
+  const [deptLoading, setDeptLoading] = useState<boolean>(true);
+  const [deptError, setDeptError] = useState<string | null>(null);
+
+  const loadDepartments = useCallback(async () => {
+    setDeptLoading(true);
+    setDeptError(null);
+    try {
+      const items = await fetchPublicDepartments();
+      setDepartments(items);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Could not load supported departments from the backend API.";
+      setDeptError(message);
+      setDepartments([]);
+    } finally {
+      setDeptLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    fetchBackendHealth()
-      .then((res) => {
-        if (!active) return;
-        setHealth(res.data);
-        setCorrelationId(res.metadata.correlation_id);
-        setError(null);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        if (err instanceof ApiClientError) {
-          setError(`${err.message}${err.correlationId ? ` (Ref: ${err.correlationId})` : ""}`);
-        } else {
-          setError("Unable to reach the backend API.");
+    let cancelled = false;
+
+    void loadDepartments();
+
+    fetchPublicAnnouncements()
+      .then((items) => {
+        if (!cancelled && items.length > 0) {
+          setAnnouncements(items);
         }
       })
-      .finally(() => {
-        if (active) setLoading(false);
+      .catch(() => {
+        // Keep multilingual demo fallback ticker visible if backend is offline.
+      });
+
+    fetchPublicPortalConfig()
+      .then((config) => {
+        if (!cancelled && config?.leadership?.length) {
+          setLeadership(config.leadership);
+        }
+      })
+      .catch(() => {
+        // LeadershipBanner displays authorised placeholder slots cleanly.
       });
 
     return () => {
-      active = false;
+      cancelled = true;
     };
-  }, []);
+  }, [loadDepartments]);
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-2xl flex-col justify-center px-4 py-12">
-      <div
-        className="rounded-2xl border p-6"
-        style={{
-          backgroundColor: "var(--jm-surface)",
-          borderColor: "var(--jm-border-subtle)",
-        }}
-      >
-        <p
-          className="text-xs font-semibold uppercase tracking-widest"
-          style={{ color: "var(--jm-primary)" }}
-        >
-          JanMitra AI · Web Phase 1 Skeleton
-        </p>
-        <h1 className="mt-2 text-2xl font-bold">API &amp; Contract Smoke Check</h1>
-        <p className="mt-2 text-sm" style={{ color: "var(--jm-text-muted)" }}>
-          Full public homepage (CIT-01), 4-color circular theme switcher, Ashoka Chakra backdrop,
-          and updates ticker arrive in Phases 3–4.
-        </p>
+    <div id="top" className="relative flex min-h-dvh flex-col">
+      <AshokaChakraBackdrop />
+      <SiteHeader />
+      <UpdatesTickerBar items={announcements} />
 
-        <div
-          className="mt-6 rounded-xl border p-4 text-sm"
-          style={{
-            backgroundColor: "var(--jm-bg-ginger-cream)",
-            borderColor: "var(--jm-border-subtle)",
-          }}
-        >
-          {loading && <p>Checking backend health…</p>}
-          {!loading && error && (
-            <p style={{ color: "var(--jm-status-danger)" }}>
-              <strong>Backend unreachable:</strong> {error}
-            </p>
-          )}
-          {!loading && health && (
-            <dl className="space-y-1">
-              <div>
-                <dt className="inline font-semibold">Service: </dt>
-                <dd className="inline">
-                  {health.service} ({health.version})
-                </dd>
-              </div>
-              <div>
-                <dt className="inline font-semibold">Profile: </dt>
-                <dd className="inline">{health.profile}</dd>
-              </div>
-              <div>
-                <dt className="inline font-semibold">API / DB: </dt>
-                <dd className="inline">
-                  {health.dependencies.required.api} / {health.dependencies.required.database}
-                </dd>
-              </div>
-              <div>
-                <dt className="inline font-semibold">Observability: </dt>
-                <dd className="inline">{health.dependencies.optional.observability}</dd>
-              </div>
-              {correlationId && (
-                <div>
-                  <dt className="inline font-semibold">Correlation ID: </dt>
-                  <dd className="inline font-mono text-xs">{correlationId}</dd>
-                </div>
-              )}
-            </dl>
-          )}
-        </div>
+      <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-3 empty:hidden sm:px-6">
+        <OfflineBanner onRetry={loadDepartments} />
       </div>
-    </main>
+
+      <main id="main-content" className="relative z-10 flex-1">
+        <MonumentHeroBanner />
+        <LeadershipBanner items={leadership} />
+        <PortalEntryHub />
+        <InFocusPortalGrid
+          departments={departments}
+          loading={deptLoading}
+          error={deptError}
+          onRetry={loadDepartments}
+        />
+      </main>
+
+      <FooterBar />
+    </div>
   );
 }

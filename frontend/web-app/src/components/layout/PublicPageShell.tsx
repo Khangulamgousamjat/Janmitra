@@ -1,0 +1,107 @@
+"use client";
+
+import type { ReactNode } from "react";
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
+import { AshokaChakraBackdrop } from "@/components/brand/AshokaChakraBackdrop";
+import { FooterBar } from "@/components/layout/FooterBar";
+import { SiteHeader } from "@/components/layout/SiteHeader";
+
+interface PublicPageShellProps {
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+  children: ReactNode;
+}
+
+/**
+ * Shared solid, no-glass layout shell for public informational routes
+ * (/help, /privacy, /terms, /rti, /accessibility).
+ */
+export function PublicPageShell({
+  eyebrow,
+  title,
+  subtitle,
+  children,
+}: PublicPageShellProps) {
+  return (
+    <div id="top" className="relative flex min-h-dvh flex-col">
+      <AshokaChakraBackdrop />
+      <SiteHeader />
+
+      <main
+        id="main-content"
+        className="relative z-10 mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-12"
+      >
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors hover:bg-[#f4e9dc]"
+          style={{
+            backgroundColor: "var(--jm-surface)",
+            borderColor: "var(--jm-border-subtle)",
+            color: "var(--jm-primary)",
+          }}
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Back to Home</span>
+        </Link>
+
+        <header
+          className="mt-5 rounded-3xl border p-6 sm:p-8"
+          style={{
+            backgroundColor: "var(--jm-surface)",
+            borderColor: "var(--jm-border-subtle)",
+            boxShadow: "var(--jm-shadow-sm)",
+          }}
+        >
+          <p
+            className="text-xs font-bold uppercase tracking-widest"
+            style={{ color: "var(--jm-primary)" }}
+          >
+            {eyebrow}
+          </p>
+          <h1 className="font-display mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
+            {title}
+          </h1>
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed sm:text-base" style={{ color: "var(--jm-text-muted)" }}>
+            {subtitle}
+          </p>
+        </header>
+
+        <div className="mt-6 space-y-5">{children}</div>
+      </main>
+
+      <FooterBar />
+    </div>
+  );
+}
+
+export function InfoSection({
+  id,
+  heading,
+  children,
+}: {
+  id?: string;
+  heading: string;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      id={id}
+      className="scroll-mt-24 rounded-2xl border p-6"
+      style={{
+        backgroundColor: "var(--jm-surface)",
+        borderColor: "var(--jm-border-subtle)",
+        boxShadow: "var(--jm-shadow-xs)",
+      }}
+    >
+      <h2 className="font-display text-xl font-bold tracking-tight">{heading}</h2>
+      <div
+        className="mt-3 space-y-3 text-sm leading-relaxed"
+        style={{ color: "var(--jm-text-secondary)" }}
+      >
+        {children}
+      </div>
+    </section>
+  );
+}
