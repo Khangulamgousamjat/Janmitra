@@ -1,0 +1,330 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useParams } from "next/navigation";
+import { Sparkles } from "lucide-react";
+import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
+import { useAppUi } from "@/components/providers/AppUiProvider";
+import { SkeletonCard } from "@/components/state/DefensiveStates";
+import { ActionButton } from "@/components/ui/ActionButton";
+import { Conflict409Banner } from "@/components/ui/Conflict409Banner";
+import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
+import { ApiClientError, apiRequest } from "@/lib/apiClient";
+import { readCsrfCookie } from "@/lib/authApi";
+
+interface StaffDetailPayload {
+  public_reference: string;
+  title: string;
+  description: string;
+  status: string;
+  priority: string;
+  sensitive: boolean;
+  identity_hiding: boolean;
+  department_name: string;
+  category_name: string;
+  version: number;
+  active_assignee: { id: string; display_name: string } | null;
+  ai_advisory: {
+    rationale_summary?: string;
+    policy_rule_ref?: string | null;
+    confidence?: number | null;
+    duplicate_candidates_count: number;
+  };
+  internal_notes: { id: string; body: string; created_at: string }[];
+  clarifications: { id: string; question: string; status: string }[];
+  permissions: string[];
+}
+
+/** STF-04..07 Staff Review & Action Detail (flag-gated Worker vs Lead controls!). */
+export default function StaffGrievanceDetailPage() {
+  const params = useParams<{ id: string }>();
+  const publicRef = decodeURIComponent(params?.id ?? "");
+  const { showToast } = useAppUi();
+
+  const [detail, setDetail] = useState<StaffDetailPayload | null>(null);
+  const [staffList, setStaffList] = useState<{ id: string; display_name: string }[]>([]);
+  const [assigneeId, setAssigneeId] = useState("");
+  const [assignReason, setAssignReason] = useState("");
+  const [actionReason, setActionReason] = useState("");
+  const [noteBody, setNoteBody] = useState("");
+  const [clarQ, setClarQ] = useState("");
+  const [conflict, setConflict] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await apiRequest<StaffDetailPayload>(
+        `/api/v1/officer/grievances/${encodeURIComponent(publicRef)}`,
+      );
+      const d = res.data ?? null;
+      setDetail(d);
+      if (d?.permissions.includes("grievance.assign")) {
+        apiRequest<{ items: { id: string; display_name: string }[] }>("/api/v1/admin/local/staff-list")
+          .then((s) => setStaffList(s.data?.items ?? []))
+          .catch(() => {});
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load case.");
+    }
+  }, [publicRef]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (error || !detail) {
+    return (
+      <AdminWorkspaceShell title="Case Review" subtitle={publicRef}>
+        {error ? (
+          <p role="alert" className="text-sm font-semibold" style={{ color: "var(--jm-status-danger)" }}>
+            {error}
+          </p>
+        ) : (
+          <SkeletonCard />
+        )}
+      </AdminWorkspaceShell>
+    );
+  }
+
+  const canApproveReject = detail.permissions.includes("grievance.reject.approve");
+  const canAssign = detail.permissions.includes("grievance.assign");
+
+  const runAction = async (action: string) => {
+    try {
+      await apiRequest(`/api/v1/grievances/${encodeURIComponent(detail.public_reference)}/actions`, {
+        method: "POST",
+        csrfToken: readCsrfCookie(),
+        body: {
+          action,
+          reason: actionReason,
+          expected_version: detail.version,
+        },
+      });
+      setConflict(false);
+      setActionReason("");
+      showToast("success", `Action ${action} recorded.`);
+      await load();
+    } catch (err) {
+      if (err instanceof ApiClientError && err.statusCode === 409) {
+        setConflict(true);
+      } else {
+        showToast("error", err instanceof Error ? err.message : "Action failed.");
+      }
+      throw err;
+    }
+  };
+
+  return (
+    <AdminWorkspaceShell
+      title={detail.title}
+      subtitle={`${detail.department_name} · ${detail.category_name}`}
+      permissions={detail.permissions}
+    >
+      {conflict && (
+        <Conflict409Banner
+          unsavedDraftCopy={actionReason}
+          onReloadLatest={() => {
+            setConflict(false);
+            void load();
+          }}
+        />
+      )}
+
+      {/* Main complaint */}
+      <section className="space-y-3 rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CopyableIdPill value={detail.public_reference} />
+          <span className="rounded-full px-3 py-1 text-xs font-bold" style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}>
+            {detail.status.replace(/_/g, " ")} · v{detail.version}
+          </span>
+        </div>
+        <p className="text-sm leading-relaxed" style={{ color: "var(--jm-text-secondary)" }}>
+          {detail.description}
+        </p>
+        <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
+          Primary Assignee: <strong>{detail.active_assignee?.display_name ?? "Unassigned"}</strong>
+          {detail.identity_hiding ? " · Identity-Hidden Protected Case" : ""}
+        </p>
+      </section>
+
+      {/* Visibly Separate AI Advisory Panel */}
+      <section className="rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-bg-ginger-cream)", borderColor: "var(--jm-border-strong)" }}>
+        <p className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider" style={{ color: "var(--jm-primary)" }}>
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
+          <span>AI Advisory (Human Decides)</span>
+        </p>
+        <p className="mt-1.5 text-sm">
+          {detail.ai_advisory.rationale_summary ?? "No AI pipeline run recorded yet."}
+        </p>
+        <p className="tabular-nums mt-1 text-xs" style={{ color: "var(--jm-text-muted)" }}>
+          Rule refs: {detail.ai_advisory.policy_rule_ref ?? "—"} · Duplicate candidates:{" "}
+          {detail.ai_advisory.duplicate_candidates_count}
+        </p>
+      </section>
+
+      {/* Actions Panel — Flag-Gated! */}
+      <section className="space-y-3 rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
+        <h2 className="font-display text-base font-bold">Workflow Actions</h2>
+        <textarea
+          value={actionReason}
+          onChange={(e) => setActionReason(e.target.value)}
+          placeholder="Summary / reason for action (required for Resolve, Reject, or Recommend Rejection)…"
+          className="min-h-20 w-full rounded-xl border p-3 text-sm"
+          style={{ borderColor: "var(--jm-border-strong)" }}
+        />
+        <div className="flex flex-wrap gap-2">
+          <ActionButton variant="outline" size="sm" onAction={() => runAction("START_WORK")}>
+            Start Work
+          </ActionButton>
+          <ActionButton size="sm" onAction={() => runAction("RESOLVE")}>
+            Mark Resolved
+          </ActionButton>
+          {canApproveReject ? (
+            <ActionButton variant="danger" size="sm" onAction={() => runAction("REJECT")}>
+              Approve Rejection
+            </ActionButton>
+          ) : (
+            <ActionButton variant="danger" size="sm" onAction={() => runAction("RECOMMEND_REJECTION")}>
+              Recommend Rejection
+            </ActionButton>
+          )}
+        </div>
+      </section>
+
+      {/* Lead-only Assignment / Reassignment */}
+      {canAssign && (
+        <section className="space-y-3 rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-primary)" }}>
+          <h2 className="font-display text-base font-bold">Assign / Reassign (Lead Only)</h2>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <select
+              aria-label="Select assignee"
+              value={assigneeId}
+              onChange={(e) => setAssigneeId(e.target.value)}
+              className="min-h-10 rounded-xl border px-3 text-sm"
+              style={{ borderColor: "var(--jm-border-strong)" }}
+            >
+              <option value="">Choose staff member…</option>
+              {staffList.map((s) => (
+                <option key={s.id} value={s.id}>{s.display_name}</option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={assignReason}
+              onChange={(e) => setAssignReason(e.target.value)}
+              placeholder="Mandatory reason for assignment"
+              className="min-h-10 rounded-xl border px-3 text-sm"
+              style={{ borderColor: "var(--jm-border-strong)" }}
+            />
+          </div>
+          <ActionButton
+            size="sm"
+            disabled={!assigneeId || assignReason.trim().length < 3}
+            onAction={async () => {
+              try {
+                await apiRequest(`/api/v1/grievances/${encodeURIComponent(detail.public_reference)}/assign`, {
+                  method: "POST",
+                  csrfToken: readCsrfCookie(),
+                  body: {
+                    assignee_user_id: assigneeId,
+                    assignment_type: "PRIMARY",
+                    reason: assignReason,
+                    expected_version: detail.version,
+                  },
+                });
+                showToast("success", "Assigned successfully.");
+                setAssignReason("");
+                await load();
+              } catch (err) {
+                if (err instanceof ApiClientError && err.statusCode === 409) {
+                  setConflict(true);
+                } else {
+                  showToast("error", err instanceof Error ? err.message : "Assignment failed.");
+                }
+                throw err;
+              }
+            }}
+          >
+            Assign Primary Owner
+          </ActionButton>
+        </section>
+      )}
+
+      {/* Clarification & Internal Note */}
+      <div className="grid gap-4 md:grid-cols-2">
+        <section className="space-y-2 rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
+          <h2 className="font-display text-base font-bold">Request Clarification</h2>
+          <p className="text-xs" style={{ color: "var(--jm-status-warn)" }}>
+            Note: Clarifications never pause, reset, or extend SLA.
+          </p>
+          <input
+            type="text"
+            value={clarQ}
+            onChange={(e) => setClarQ(e.target.value)}
+            placeholder="Ask citizen a specific question…"
+            className="min-h-10 w-full rounded-xl border px-3 text-sm"
+            style={{ borderColor: "var(--jm-border-strong)" }}
+          />
+          <ActionButton
+            size="sm"
+            onAction={async () => {
+              try {
+                await apiRequest(`/api/v1/grievances/${encodeURIComponent(detail.public_reference)}/clarifications`, {
+                  method: "POST",
+                  csrfToken: readCsrfCookie(),
+                  body: { question: clarQ },
+                });
+                setClarQ("");
+                showToast("success", "Clarification sent (SLA unchanged).");
+                await load();
+              } catch (err) {
+                showToast("error", err instanceof Error ? err.message : "Could not send clarification.");
+                throw err;
+              }
+            }}
+          >
+            Send Clarification
+          </ActionButton>
+        </section>
+
+        <section className="space-y-2 rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
+          <h2 className="font-display text-base font-bold">Staff-Only Internal Notes</h2>
+          <input
+            type="text"
+            value={noteBody}
+            onChange={(e) => setNoteBody(e.target.value)}
+            placeholder="Add private staff note…"
+            className="min-h-10 w-full rounded-xl border px-3 text-sm"
+            style={{ borderColor: "var(--jm-border-strong)" }}
+          />
+          <ActionButton
+            size="sm"
+            variant="outline"
+            onAction={async () => {
+              try {
+                await apiRequest(`/api/v1/grievances/${encodeURIComponent(detail.public_reference)}/notes`, {
+                  method: "POST",
+                  csrfToken: readCsrfCookie(),
+                  body: { body: noteBody },
+                });
+                setNoteBody("");
+                showToast("success", "Internal note saved.");
+                await load();
+              } catch (err) {
+                showToast("error", err instanceof Error ? err.message : "Could not save note.");
+                throw err;
+              }
+            }}
+          >
+            Save Note
+          </ActionButton>
+          <ul className="space-y-1 pt-2 text-xs" style={{ color: "var(--jm-text-muted)" }}>
+            {detail.internal_notes.map((n) => (
+              <li key={n.id} className="rounded-lg bg-[#f4e9dc] px-2.5 py-1.5">{n.body}</li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </AdminWorkspaceShell>
+  );
+}

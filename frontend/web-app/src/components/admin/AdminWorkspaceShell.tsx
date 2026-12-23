@@ -1,0 +1,210 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  Activity,
+  BarChart3,
+  Inbox,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import { JanMitraLogo } from "@/components/brand/JanMitraLogo";
+import { LanguageShutterDropdown } from "@/components/brand/LanguageShutterDropdown";
+import { ThemeSwatchPicker } from "@/components/brand/ThemeSwatchPicker";
+import { useAppUi } from "@/components/providers/AppUiProvider";
+import { CommandPalette } from "@/components/ui/CommandPalette";
+import { logoutAccount } from "@/lib/authApi";
+import { broadcastLogout } from "@/lib/logoutChannel";
+
+interface NavLinkItem {
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  requiredPerm?: string;
+}
+
+const LOCAL_NAV_ITEMS: NavLinkItem[] = [
+  { href: "/admin/local", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/admin/local/queue", label: "Queue", icon: Inbox },
+  { href: "/admin/local/insights", label: "Area & Duplicates", icon: BarChart3, requiredPerm: "stats.scope.read" },
+  { href: "/admin/observability", label: "AI Trace (ADM-09)", icon: Activity, requiredPerm: "agent.traces.read" },
+  { href: "/profile/security", label: "Security & Password", icon: ShieldCheck },
+];
+
+/**
+ * Shared solid opaque Admin Workspace shell (zero glassmorphism / blur!).
+ * Sidebar dynamically filters links strictly by user permissions[].
+ */
+export function AdminWorkspaceShell({
+  title,
+  subtitle,
+  permissions = [],
+  roleLabel = "Staff",
+  navItems = LOCAL_NAV_ITEMS,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  permissions?: string[];
+  roleLabel?: string;
+  navItems?: NavLinkItem[];
+  children: ReactNode;
+}) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { showToast } = useAppUi();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const permSet = new Set(permissions);
+  const visibleItems = navItems.filter(
+    (item) => !item.requiredPerm || permSet.has(item.requiredPerm),
+  );
+
+  const handleSignOut = async () => {
+    try {
+      await logoutAccount();
+      broadcastLogout();
+      showToast("success", "Signed out.");
+      router.push("/staff/login");
+    } catch {
+      showToast("error", "Could not sign out right now.");
+    }
+  };
+
+  const renderLinks = () => (
+    <nav aria-label="Workspace navigation" className="space-y-1">
+      {visibleItems.map((item) => {
+        const Icon = item.icon;
+        const active = pathname === item.href;
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={() => setDrawerOpen(false)}
+            className="flex min-h-11 items-center gap-2.5 rounded-xl px-3.5 text-sm font-semibold transition-colors"
+            style={{
+              backgroundColor: active ? "var(--jm-primary)" : "transparent",
+              color: active ? "#ffffff" : "var(--jm-text-primary)",
+            }}
+          >
+            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{item.label}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+
+  return (
+    <div className="min-h-dvh lg:flex" style={{ backgroundColor: "var(--jm-bg-cream)" }}>
+      {/* Desktop solid sidebar (264px) */}
+      <aside
+        className="hidden w-[264px] shrink-0 flex-col justify-between border-r p-4 lg:flex"
+        style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+      >
+        <div className="space-y-6">
+          <Link href="/" className="block">
+            <JanMitraLogo compact />
+          </Link>
+          <span
+            className="inline-block rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider"
+            style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}
+          >
+            {roleLabel}
+          </span>
+          {renderLinks()}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void handleSignOut()}
+          className="flex min-h-10 items-center gap-2 rounded-xl border px-3 text-sm font-bold hover:bg-[#f4e9dc]"
+          style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-status-danger)" }}
+        >
+          <LogOut className="h-4 w-4" aria-hidden="true" />
+          <span>Sign Out</span>
+        </button>
+      </aside>
+
+      {/* Mobile drawer */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className="w-[264px] space-y-5 border-r p-4" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
+            <div className="flex items-center justify-between">
+              <JanMitraLogo compact />
+              <button type="button" aria-label="Close sidebar" onClick={() => setDrawerOpen(false)}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {renderLinks()}
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              className="flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-bold"
+              style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-status-danger)" }}
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss overlay"
+            className="flex-1 bg-black/40"
+            onClick={() => setDrawerOpen(false)}
+          />
+        </div>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header
+          className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-6"
+          style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              aria-label="Open sidebar"
+              onClick={() => setDrawerOpen(true)}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border lg:hidden"
+              style={{ borderColor: "var(--jm-border-subtle)" }}
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="font-display truncate text-lg font-extrabold sm:text-xl">{title}</h1>
+              <p className="truncate text-xs" style={{ color: "var(--jm-text-muted)" }}>
+                {subtitle}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="hidden md:flex">
+              <ThemeSwatchPicker />
+            </div>
+            <LanguageShutterDropdown />
+          </div>
+        </header>
+
+        <main id="main-content" className="mx-auto w-full max-w-6xl flex-1 space-y-5 p-4 sm:p-6">
+          {children}
+        </main>
+      </div>
+
+      <CommandPalette
+        items={visibleItems.map((i) => ({
+          id: i.href,
+          label: i.label,
+          hint: i.href,
+          onSelect: () => router.push(i.href),
+        }))}
+      />
+    </div>
+  );
+}

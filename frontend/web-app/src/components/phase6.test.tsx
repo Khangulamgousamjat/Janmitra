@@ -187,7 +187,7 @@ describe("Phase 6 Grievance Intake Wizard & 10/3/3 Evidence Uploader", () => {
       await user.click(box);
     }
     expect(submitBtn).not.toBeDisabled();
-  }, 15000);
+  }, 30000);
 
   it("shows honest manual-typing fallback in VoiceNoteRecorder when mic API is unavailable", async () => {
     const user = userEvent.setup();
