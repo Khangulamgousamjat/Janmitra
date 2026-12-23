@@ -7,11 +7,11 @@
 **AI-Powered, Multilingual, Agentic Public Grievance Redressal Ecosystem**  
 **Team SPARTANS · HackFusion 4**
 
-[![Status](https://img.shields.io/badge/Status-Specs%20Complete%20%7C%20UI%20Starter%20Included-6E1F2E?style=flat-square)](#current-repository-status)
+[![Status](https://img.shields.io/badge/Status-Web%20Phases%200--14%20Complete%20%7C%20Hosting%20Deferred-14475A?style=flat-square)](#current-repository-status)
 [![Languages](https://img.shields.io/badge/Languages-Marathi%20%7C%20Hindi%20%7C%20English-F4E9DC?style=flat-square&labelColor=2B181B)](#key-capabilities)
-[![Logins](https://img.shields.io/badge/Auth%20Model-4%20Logins%20%2B%20Guest%20ID-6E1F2E?style=flat-square)](#canonical-4-login-architecture)
+[![Logins](https://img.shields.io/badge/Auth%20Model-4%20Logins%20%2B%20Guest%20ID-14475A?style=flat-square)](#canonical-4-login-architecture)
 [![Security](https://img.shields.io/badge/Security-Email%20OTP%20MFA%20%7C%20HttpOnly%20%7C%20DPDP-1F6B4E?style=flat-square)](#security-privacy--governance)
-[![Design](https://img.shields.io/badge/Palette-Maroon%20%26%20Ginger%20Cream%20(No%20Glass)-6E1F2E?style=flat-square)](#visual-identity--design-tokens)
+[![Design](https://img.shields.io/badge/Palette-4%20Themes%20(Peacock%20Default%20%C2%B7%20No%20Glass)-14475A?style=flat-square)](#visual-identity--design-tokens)
 
 </div>
 
@@ -31,14 +31,14 @@ Citizens submit complaints in **Marathi, Hindi, or English** via text or voice, 
 
 | Area | Status | Location |
 | :--- | :--- | :--- |
-| **Web Specification Suite (`12` docs)** | **Complete & Synced (`v3.4` + Phase 0/1)** | [`web docs/`](./web%20docs) |
-| **React Native + `@janmitra/shared` Mobile Suite (`11` docs)** | **Complete & Synced (`v3.4`)** | [`app docs/`](./app%20docs) |
-| **FastAPI Backend (`Phase 1` Skeleton + Verified Core Tests)** | **Scaffolded & Verified (`ruff`, `pytest` 5/5)** | [`backend/`](./backend) |
-| **Shared TS Contract (`@janmitra/shared`)** | **Scaffolded & Verified (`tsc --noEmit`)** | [`frontend/shared/`](./frontend/shared) |
-| **Next.js Web App (`Phase 1` Skeleton + `apiClient`)** | **Scaffolded & Verified (`vitest` 5/5, `lint`, `next build`)** | [`frontend/web-app/`](./frontend/web-app) |
-| **PostgreSQL Migrations, Auth, Full UI, LangGraph AI & Expo App** | **Next Phases (Planned in build plans)** | `web docs/JanMitra_Web_StepByStep_Build_Plan.md` · `app docs/JanMitra_MobileApp_StepByStep_Build_Plan.md` |
+| **Web Specification Suite (`12` docs)** | **Complete & Synced (`v3.4` + Phases 0–14)** | [`web docs/`](./web%20docs) |
+| **React Native + `@janmitra/shared` Mobile Suite (`11` docs)** | **Planned & Documented (no mobile app code built yet)** | [`app docs/`](./app%20docs) |
+| **FastAPI Backend (`83` OpenAPI paths, `61` SQLAlchemy tables)** | **Implemented & Verified (`ruff` clean, `pytest` `46/46` passed)** | [`backend/`](./backend) |
+| **Shared TS Contract (`@janmitra/shared`)** | **Implemented & Verified (`tsc --noEmit`)** | [`frontend/shared/`](./frontend/shared) |
+| **Next.js `15.5.31` Web App (`33` routes)** | **Implemented & Verified (`typecheck`, `lint`, `vitest` `10/10` files / `32/32` tests, `next build` `33/33`)** | [`frontend/web-app/`](./frontend/web-app) |
+| **Playwright Browser E2E & Cloud Hosting / External Keys** | **Deferred** *(API-level Scenarios A/B/C verified via `TestClient`; PostgreSQL, SMTP, OAuth, ClamAV, KMS, LLM/Whisper & Langfuse keys configured per environment)* | [Deferred Items](#deferred-items--known-limits) |
 
-*This README documents strictly what exists in this repository today and what is planned — no simulated backend integrations or unexecuted tests are claimed as complete.*
+*This README documents strictly what is implemented and verified in this repository today — no live external integrations or unexecuted tests are claimed as complete.*
 
 ---
 
@@ -117,7 +117,7 @@ To keep authentication secure, simple, and free of role-confusion bugs, JanMitra
 
 ---
 
-## Quick Start (Active Phase 1 Workspace — `backend/` & `frontend/web-app/`)
+## Quick Start (Verified Local Web + API Workspace)
 
 **Prerequisites:** Node.js (`v24` verified, use `npm.cmd` on Windows PowerShell if `npm.ps1` is blocked) and Python `3.13` (`py -3` launcher).
 
@@ -166,23 +166,34 @@ Janmitra/
 
 ---
 
+### Implemented Web Routes (`33` Next.js App Router Routes)
+
+- **Public & Info:** `/`, `/help`, `/privacy`, `/terms`, `/rti`, `/accessibility`, `/track`
+- **Auth & Security:** `/login`, `/register`, `/staff/login`, `/profile/security`
+- **Intake & Citizen Portal:** `/submit`, `/submit/guest`, `/citizen`, `/citizen/drafts`, `/citizen/grievances`, `/citizen/grievances/[id]`, `/citizen/profile`
+- **District / Municipal Admin:** `/admin/local`, `/admin/local/queue`, `/admin/local/grievances/[id]`, `/admin/local/insights`
+- **State Admin & Updates Ticker (`APR-050`):** `/admin/state`, `/admin/state/announcements`, `/admin/state/admins`
+- **Developer Main Admin (`SA-01`–`05`, `DEV-01`–`06`) & AI Trace (`ADM-09`):** `/admin/main`, `/admin/main/users`, `/admin/main/rbac`, `/admin/main/config`, `/admin/main/audit`, `/admin/main/ops`, `/admin/observability`
+
+### Deferred Items & Known Limits
+
+- **Playwright browser E2E:** Not installed in `frontend/web-app/package.json`; end-to-end Scenarios A, B, and C are automated at the API layer (`backend/tests/test_phase13_e2e_scenarios.py`) alongside `vitest`/jsdom component tests.
+- **External production services (env-gated):** Live PostgreSQL `DATABASE_URL` + `pgvector`, SMTP transactional email, Google OAuth, ClamAV daemon, KMS AES-256-GCM envelope encryption (local demo uses placeholder prefix), Whisper/LLM API keys, and Langfuse keys (gracefully shows `"Observability not configured"`).
+- **Mobile app (`app docs/`):** Documented and planned separately; React Native app code has not been scaffolded yet.
+- **Cloud hosting / domain / DNS / SSL:** Deferred until explicitly requested.
+
+---
+
 ## Complete Documentation Index
 
-### Root / Web Specification Suite (`10` Documents)
-- [Master Consolidated PRD](./JanMitra_AI_Complete_Consolidated_PRD.md) — Complete Priorities `1–9` (AI Agents, Roles, Auth, Intake, Workflows, Architecture, Security/DPDP, Acceptance Gates, Universal Coding Agent Rules)
-- [TRD](./JanMitra_AI_TRD.md) — Backend/API/LangGraph/Retry/Observability architecture & Mermaid diagrams
-- [App Flow Documentation](./JanMitra_AI_App_Flow_Documentation.md) — `39` screen flows, 4-login routing & recovery paths
-- [04 · Design System](./JanMitra_AI_04_Design_System.md) — Maroon/Cream/Ginger-Cream tokens, `Manrope`/`Lato`, no-glass scale & micro-UX
-- [05 · Database Schema](./JanMitra_AI_05_Schema.md) — PostgreSQL + `pgvector` tables, optimistic locking (`409`) & RLS
-- [06 · Implementation Plan](./JanMitra_AI_06_ImplementationPlan.md) — Phased execution roadmap & verification gates
-- [07 · Project Tracker](./JanMitra_AI_07_Tracker.md) — Task register, risks & milestone status
-- [08 · System Rules](./JanMitra_AI_08_Rules.md) — Testable rules (`GEN`, `IAM`, `RBAC`, `INT`, `FILE`, `AI`, `HUM`, `SLA`, `AUD`, `SEC`, `UX`)
-- [09 · Component Library](./JanMitra_AI_09_ComponentLibrary.md) — Reusable Web, Mobile & `@janmitra/shared` components
-- [10 · Decision Register](./JanMitra_AI_10_Decisions.md) — Approved decisions (`APR-001`–`APR-046`) & open config log
+### Web Specification Suite (`12` Documents — [`web docs/`](./web%20docs))
+- [PRD](./web%20docs/JanMitra%20PRD.md) · [TRD](./web%20docs/JanMitra%20TRD.md) · [App Flow](./web%20docs/JanMitra%20App%20Flow.md) · [Design System](./web%20docs/JanMitra%20Design_System.md)
+- [Schema](./web%20docs/JanMitra%20Schema.md) · [Implementation Plan](./web%20docs/JanMitra%20ImplementationPlan.md) · [Tracker](./web%20docs/JanMitra%20Tracker.md) · [Rules](./web%20docs/JanMitra%20Rules.md)
+- [Component Library](./web%20docs/JanMitra%20ComponentLibrary.md) · [Decisions](./web%20docs/JanMitra%20Decisions.md) · [Phase 0 Audit & Freeze](./web%20docs/JanMitra_Web_Phase0_Audit_and_Freeze.md) · [Web Step-by-Step Build Plan](./web%20docs/JanMitra_Web_StepByStep_Build_Plan.md)
 
-### Mobile App Specification Suite (`10` Documents — Expo / React Native `0.74.5` + `@janmitra/shared`)
-- [Mobile App PRD](./mobile-app/JanMitra_AI_Mobile_App_PRD.md) · [01 TRD](./mobile-app/01_Mobile_TRD.md) · [02 App Flow](./mobile-app/02_Mobile_App_Flow.md) · [03 Design System](./mobile-app/03_Mobile_Design_System.md) · [04 Shared Schema & API](./mobile-app/04_Mobile_Shared_Schema_and_API.md)
-- [05 Implementation Plan](./mobile-app/05_Mobile_Implementation_Plan.md) · [06 Tracker](./mobile-app/06_Mobile_Tracker.md) · [07 Rules & Security](./mobile-app/07_Mobile_Rules_and_Security.md) · [08 Component Library](./mobile-app/08_Mobile_Component_Library.md) · [09 Decisions](./mobile-app/09_Mobile_Decisions.md)
+### Mobile App Specification Suite (`11` Documents — [`app docs/`](./app%20docs))
+- [Mobile App PRD](./app%20docs/JanMitra_AI_Mobile_App_PRD.md) · [01 TRD](./app%20docs/01_Mobile_TRD.md) · [02 App Flow](./app%20docs/02_Mobile_App_Flow.md) · [03 Design System](./app%20docs/03_Mobile_Design_System.md) · [04 Shared Schema & API](./app%20docs/04_Mobile_Shared_Schema_and_API.md)
+- [05 Implementation Plan](./app%20docs/05_Mobile_Implementation_Plan.md) · [06 Tracker](./app%20docs/06_Mobile_Tracker.md) · [07 Rules & Security](./app%20docs/07_Mobile_Rules_and_Security.md) · [08 Component Library](./app%20docs/08_Mobile_Component_Library.md) · [09 Decisions](./app%20docs/09_Mobile_Decisions.md) · [Mobile Step-by-Step Build Plan](./app%20docs/JanMitra_MobileApp_StepByStep_Build_Plan.md)
 
 ---
 

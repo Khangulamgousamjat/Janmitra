@@ -44,6 +44,18 @@ class CorrelationAndSecurityMiddleware(BaseHTTPMiddleware):
         )
         response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
 
+        no_store_prefixes = (
+            "/api/v1/auth",
+            "/api/v1/admin",
+            "/api/v1/me",
+            "/api/v1/grievances",
+            "/api/v1/officer",
+            "/api/v1/agents",
+            "/api/v1/clarifications",
+        )
+        if request.url.path.startswith(no_store_prefixes):
+            response.headers.setdefault("Cache-Control", "no-store")
+
         logger.info(
             "request_completed",
             extra={

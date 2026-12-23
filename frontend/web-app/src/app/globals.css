@@ -270,3 +270,33 @@ a,
     white-space: normal;
   }
 }
+
+/* Clean receipt & grievance detail print layout (Phase 13 QA) */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  header,
+  footer,
+  nav,
+  aside,
+  .jm-ticker-wrapper,
+  .jm-no-print,
+  button,
+  [role="status"],
+  [aria-hidden="true"] svg {
+    display: none !important;
+  }
+  main {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  section,
+  article {
+    break-inside: avoid;
+    box-shadow: none !important;
+    border-color: #cccccc !important;
+  }
+}
