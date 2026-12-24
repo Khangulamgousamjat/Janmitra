@@ -76,7 +76,7 @@ export default function MainOpsPage() {
               <p className="font-bold">AI Workflow Monitor (DEV-02 / ADM-09)</p>
               <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>{data.observability_message}</p>
             </div>
-            <Link href="/admin/observability" className="inline-flex min-h-9 items-center rounded-full px-4 text-xs font-semibold text-white" style={{ backgroundColor: "var(--jm-primary)" }}>
+            <Link href="/admin/observability" className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-xs font-semibold text-white" style={{ backgroundColor: "var(--jm-primary)" }}>
               Open AI Trace Monitor
             </Link>
           </section>

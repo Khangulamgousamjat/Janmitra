@@ -135,4 +135,22 @@ describe("Phase 3 Design System & Primitives", () => {
     expect(input).toHaveValue("hello");
     expect(input).toHaveFocus();
   });
+
+  it("renders ActionButton icon + label inline on one horizontal row (no vertical stacking)", () => {
+    render(
+      <ActionButton>
+        <svg aria-hidden="true" className="h-4 w-4" />
+        <span>Track Status</span>
+      </ActionButton>,
+    );
+    const btn = screen.getByRole("button", { name: "Track Status" });
+    expect(btn.className).toContain("whitespace-nowrap");
+    expect(btn.className).toContain("shrink-0");
+    const innerSpan = btn.firstElementChild;
+    expect(innerSpan).not.toBeNull();
+    expect(innerSpan!.className).toContain("inline-flex");
+    expect(innerSpan!.className).toContain("items-center");
+    expect(innerSpan!.className).toContain("gap-2");
+    expect(innerSpan!.className).toContain("whitespace-nowrap");
+  });
 });

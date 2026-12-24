@@ -172,7 +172,7 @@ export default function MainUsersPage() {
                     <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>{u.email} · {u.account_status} · {u.override_count} override(s)</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => void loadHistory(u.id)} className="inline-flex min-h-9 items-center rounded-full border px-3 text-xs font-semibold" style={{ borderColor: "var(--jm-border-strong)" }}>
+                    <button type="button" onClick={() => void loadHistory(u.id)} className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3 text-xs font-semibold" style={{ borderColor: "var(--jm-border-strong)" }}>
                       History
                     </button>
                     {u.role_code !== "developer_main_admin" && (
@@ -200,12 +200,12 @@ export default function MainUsersPage() {
                               >
                                 Confirm Block
                               </ActionButton>
-                              <button type="button" onClick={() => setConfirmBlockId(null)} className="inline-flex min-h-9 items-center rounded-full border px-3 text-xs font-semibold" style={{ borderColor: "var(--jm-border-strong)" }}>
+                              <button type="button" onClick={() => setConfirmBlockId(null)} className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3 text-xs font-semibold" style={{ borderColor: "var(--jm-border-strong)" }}>
                                 Cancel
                               </button>
                             </>
                           ) : (
-                            <button type="button" onClick={() => setConfirmBlockId(u.id)} className="inline-flex min-h-9 items-center rounded-full border px-3 text-xs font-semibold" style={{ borderColor: "var(--jm-status-danger)", color: "var(--jm-status-danger)" }}>
+                            <button type="button" onClick={() => setConfirmBlockId(u.id)} className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3 text-xs font-semibold" style={{ borderColor: "var(--jm-status-danger)", color: "var(--jm-status-danger)" }}>
                               Block
                             </button>
                           )

@@ -56,7 +56,7 @@ export default function StateAdminOverviewPage() {
       <AdminWorkspaceShell title="State Oversight" subtitle="State Admin Portal" navItems={STATE_NAV_ITEMS}>
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-6" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
           <p className="text-sm font-semibold" style={{ color: "var(--jm-status-danger)" }}>{error}</p>
-          <Link href="/staff/login" className="inline-flex min-h-10 items-center rounded-full px-5 text-sm font-semibold text-white" style={{ backgroundColor: "var(--jm-primary)" }}>
+          <Link href="/staff/login" className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-full px-5 text-sm font-semibold text-white" style={{ backgroundColor: "var(--jm-primary)" }}>
             Staff / Admin Login
           </Link>
         </div>

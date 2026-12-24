@@ -110,16 +110,20 @@ export function ActionButton({
       disabled={isDisabled}
       aria-busy={effectiveLoading}
       onClick={handleClick}
-      className={`inline-flex items-center justify-center gap-2 rounded-full border font-semibold transition-all duration-150 ${
+      className={`inline-flex max-w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full border font-semibold transition-all duration-150 ${
         HEIGHT_CLASS[size]
       } ${isDisabled ? "cursor-not-allowed opacity-55" : "cursor-pointer hover:opacity-95 active:scale-[0.99]"} ${className}`}
       style={styleByVariant[variant]}
     >
-      {effectiveLoading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-      {!effectiveLoading && state === "success" && <Check className="h-4 w-4" aria-hidden="true" />}
-      <span>{children}</span>
+      {effectiveLoading && <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />}
+      {!effectiveLoading && state === "success" && (
+        <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+      )}
+      <span className="inline-flex items-center justify-center gap-2 whitespace-nowrap [&>svg]:shrink-0">
+        {children}
+      </span>
       {showArrow && !effectiveLoading && state === "idle" && (
-        <ArrowRight className="h-4 w-4 transition-transform duration-150" aria-hidden="true" />
+        <ArrowRight className="h-4 w-4 shrink-0 transition-transform duration-150" aria-hidden="true" />
       )}
     </button>
   );

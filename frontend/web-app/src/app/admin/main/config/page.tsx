@@ -133,7 +133,7 @@ export default function MainConfigPage() {
               <p className="font-bold">Self-Service Updates Ticker (APR-050)</p>
               <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>Publish multilingual ticker updates live without redeploying.</p>
             </div>
-            <Link href="/admin/state/announcements" className="inline-flex min-h-9 items-center rounded-full px-4 text-xs font-semibold text-white" style={{ backgroundColor: "var(--jm-primary)" }}>
+            <Link href="/admin/state/announcements" className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-xs font-semibold text-white" style={{ backgroundColor: "var(--jm-primary)" }}>
               Manage Ticker
             </Link>
           </section>
@@ -387,7 +387,7 @@ export default function MainConfigPage() {
                     >
                       Publish Version
                     </ActionButton>
-                    <button type="button" onClick={() => setPolicyEditCatId(null)} className="inline-flex min-h-9 items-center rounded-full border px-3 font-semibold" style={{ borderColor: "var(--jm-border-strong)" }}>
+                    <button type="button" onClick={() => setPolicyEditCatId(null)} className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3 font-semibold" style={{ borderColor: "var(--jm-border-strong)" }}>
                       Cancel
                     </button>
                   </div>

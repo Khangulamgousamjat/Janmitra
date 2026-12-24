@@ -53,7 +53,7 @@ export default function MainAdminOverviewPage() {
       <AdminWorkspaceShell title="Main Admin Overview" subtitle="Developer Main Admin" navItems={MAIN_NAV_ITEMS}>
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-6" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
           <p className="text-sm font-semibold" style={{ color: "var(--jm-status-danger)" }}>{error}</p>
-          <Link href="/staff/login" className="inline-flex min-h-10 items-center rounded-full px-5 text-sm font-semibold text-white" style={{ backgroundColor: "var(--jm-primary)" }}>
+          <Link href="/staff/login" className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-full px-5 text-sm font-semibold text-white" style={{ backgroundColor: "var(--jm-primary)" }}>
             Staff / Admin Login
           </Link>
         </div>
@@ -94,10 +94,10 @@ export default function MainAdminOverviewPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/admin/main/ops" className="inline-flex min-h-9 items-center rounded-full px-4 text-xs font-semibold text-white" style={{ backgroundColor: "var(--jm-primary)" }}>
+          <Link href="/admin/main/ops" className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-xs font-semibold text-white" style={{ backgroundColor: "var(--jm-primary)" }}>
             Open Tech &amp; AI Ops
           </Link>
-          <Link href="/admin/main/audit" className="inline-flex min-h-9 items-center rounded-full border px-4 text-xs font-semibold" style={{ borderColor: "var(--jm-border-strong)" }}>
+          <Link href="/admin/main/audit" className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-4 text-xs font-semibold" style={{ borderColor: "var(--jm-border-strong)" }}>
             Audit Logs
           </Link>
         </div>
