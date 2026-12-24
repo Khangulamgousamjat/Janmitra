@@ -5,56 +5,58 @@ import { useAppUi } from "@/components/providers/AppUiProvider";
 interface JanMitraLogoProps {
   compact?: boolean;
   scrolled?: boolean;
+  variant?: "header" | "crest" | "seal";
 }
 
 /**
- * Sticky upper-bar horizontal JanMitra logo lockup:
- * - Desktop: 205×51px -> 180×45px on scroll
- * - Mobile: 114×28px compact sizing
+ * Approved JanMitra 4-Theme Brand Identity (NO "AI" text):
+ * - header: Upper-Bar Sovereign Lotus Crest horizontal lockup (matches active theme!)
+ * - crest:  Main Stacked Sovereign Lotus Crest with wheat laurels & जनमित्र
+ * - seal:   Official Circular Civic Seal (receipts, footer stamp, splash/app icon)
  */
-export function JanMitraLogo({ compact = false, scrolled = false }: JanMitraLogoProps) {
-  const { t, locale } = useAppUi();
-  const markSize = compact ? 28 : scrolled ? 36 : 42;
+export function JanMitraLogo({
+  compact = false,
+  scrolled = false,
+  variant = "header",
+}: JanMitraLogoProps) {
+  const { theme } = useAppUi();
+
+  if (variant === "crest") {
+    return (
+      /* eslint-disable-next-line @next/next/no-img-element */
+      <img
+        src={`/assets/brand/logo/crest-${theme}.png`}
+        alt="JanMitra — Public Grievance Portal"
+        className="h-36 w-auto select-none object-contain transition-opacity duration-150 sm:h-44"
+      />
+    );
+  }
+
+  if (variant === "seal") {
+    return (
+      <span className="inline-flex shrink-0 items-center justify-center rounded-full bg-white p-1">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={`/assets/brand/logo/seal-${theme}.png`}
+          alt="JanMitra Official Seal"
+          className="h-12 w-12 select-none object-contain"
+        />
+      </span>
+    );
+  }
+
+  const heightClass = compact
+    ? "h-8"
+    : scrolled
+      ? "h-10"
+      : "h-11 sm:h-12";
 
   return (
-    <span className="inline-flex min-w-0 items-center gap-2.5 select-none">
-      <svg
-        width={markSize}
-        height={markSize}
-        viewBox="0 0 64 64"
-        aria-hidden="true"
-        className="shrink-0 transition-all duration-150"
-      >
-        <rect width="64" height="64" rx="18" style={{ fill: "var(--jm-primary)" }} />
-        <circle cx="32" cy="32" r="9" style={{ fill: "var(--jm-bg-almond)" }} />
-        <path
-          d="M16 22a19 19 0 0 0 0 20M48 22a19 19 0 0 1 0 20"
-          fill="none"
-          stroke="#fcf8f3"
-          strokeWidth="5"
-          strokeLinecap="round"
-        />
-      </svg>
-      <span className="min-w-0">
-        <span
-          lang={locale}
-          className={`font-display block truncate font-extrabold leading-tight tracking-tight ${
-            compact ? "text-sm" : scrolled ? "text-base" : "text-lg"
-          }`}
-          style={{ color: "var(--jm-text-primary)" }}
-        >
-          {t.brandTitle}
-        </span>
-        {!compact && (
-          <span
-            lang={locale}
-            className="block truncate text-[11px] font-medium"
-            style={{ color: "var(--jm-text-muted)" }}
-          >
-            {t.brandSubtitle}
-          </span>
-        )}
-      </span>
-    </span>
+    /* eslint-disable-next-line @next/next/no-img-element */
+    <img
+      src={`/assets/brand/logo/header-${theme}.png`}
+      alt="JanMitra — Public Grievance Portal"
+      className={`${heightClass} w-auto shrink-0 select-none object-contain transition-all duration-150`}
+    />
   );
 }

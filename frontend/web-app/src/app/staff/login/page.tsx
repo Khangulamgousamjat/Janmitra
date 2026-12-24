@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Lock, ShieldCheck } from "lucide-react";
 import { OtpCodeInput } from "@/components/auth/OtpCodeInput";
 import { AshokaChakraBackdrop } from "@/components/brand/AshokaChakraBackdrop";
+import { JanMitraLogo } from "@/components/brand/JanMitraLogo";
 import { FooterBar } from "@/components/layout/FooterBar";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { useAppUi } from "@/components/providers/AppUiProvider";
@@ -118,6 +119,9 @@ export default function StaffLoginPage() {
         id="main-content"
         className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-10 sm:px-6"
       >
+        <div className="mb-5 flex justify-center">
+          <JanMitraLogo variant="crest" />
+        </div>
         <div
           className="rounded-3xl border p-6 sm:p-8"
           style={{

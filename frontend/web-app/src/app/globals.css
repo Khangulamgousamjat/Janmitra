@@ -252,6 +252,22 @@ a,
   animation: jm-shutter-down 180ms var(--jm-ease-out);
 }
 
+/* Accessible hand pointer on all clickable controls (Tailwind v4 Preflight reset fix) */
+a[href],
+button:not(:disabled),
+select:not(:disabled),
+summary,
+[role="button"],
+label:has(input[type="checkbox"]),
+label:has(input[type="radio"]) {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled {
+  cursor: not-allowed;
+}
+
 /* Reduced motion bypass (WCAG 2.2 AA) */
 @media (prefers-reduced-motion: reduce) {
   html {

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { JanMitraLogo } from "@/components/brand/JanMitraLogo";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 
 const FOOTER_COPY = {
@@ -43,7 +44,7 @@ const FOOTER_COPY = {
 } as const;
 
 export function FooterBar() {
-  const { locale, t } = useAppUi();
+  const { locale } = useAppUi();
   const c = FOOTER_COPY[locale];
 
   return (
@@ -57,13 +58,16 @@ export function FooterBar() {
       }}
     >
       <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-6 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <div>
-          <p lang={locale} className="font-display font-bold tracking-tight">
-            {t.brandTitle} <span className="font-normal opacity-80">· {c.tagline}</span>
-          </p>
-          <p lang={locale} className="mt-1 text-xs opacity-75">
-            {c.disclaimer}
-          </p>
+        <div className="flex items-center gap-3.5">
+          <JanMitraLogo variant="seal" />
+          <div>
+            <p lang={locale} className="font-display font-bold tracking-tight">
+              JanMitra <span className="font-normal opacity-80">· {c.tagline}</span>
+            </p>
+            <p lang={locale} className="mt-1 text-xs opacity-75">
+              {c.disclaimer}
+            </p>
+          </div>
         </div>
 
         <nav aria-label="Footer links" className="flex flex-wrap gap-x-5 gap-y-2">
