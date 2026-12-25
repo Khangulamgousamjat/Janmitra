@@ -453,3 +453,47 @@ def test_google_tokeninfo_verifier_checks_audience_and_expiry(
     ok = client.post("/api/v1/auth/google", json={"id_token": "valid-google-id-token"})
     assert ok.status_code == 200
     assert ok.json()["data"]["user"]["email"] == "realuser@example.com"
+
+
+def test_mobile_bearer_auth_and_csrf_separation(auth_client) -> None:
+    client, _ = auth_client
+    client.post(
+        "/api/v1/auth/register",
+        json={
+            "display_name": "Mobile Citizen",
+            "email": "mobile@example.com",
+            "mobile": "9822334455",
+            "password": "MobileUser1!",
+            "confirm_password": "MobileUser1!",
+        },
+    )
+    client.post(
+        "/api/v1/auth/verify-otp",
+        json={
+            "email": "mobile@example.com",
+            "purpose": "SIGNUP",
+            "otp": _extract_latest_otp("mobile@example.com"),
+        },
+    )
+
+    # Mobile Bearer login returns opaque session token & sets NO browser cookies
+    login_res = client.post(
+        "/api/v1/auth/login",
+        headers={"X-Client-Type": "MOBILE_BEARER"},
+        json={
+            "identifier": "mobile@example.com",
+            "password": "MobileUser1!",
+            "door": "citizen",
+            "device_label": "Android Phone",
+        },
+    )
+    assert login_res.status_code == 200
+    token = login_res.json()["data"]["session_token"]
+    assert token and login_res.json()["data"]["token_type"] == "bearer"
+    assert "jm_session" not in login_res.cookies
+
+    auth_hdr = {"Authorization": f"Bearer {token}"}
+    assert client.get("/api/v1/auth/me", headers=auth_hdr).status_code == 200
+    # Logout succeeds via Bearer token without CSRF header and revokes the session
+    assert client.post("/api/v1/auth/logout", headers=auth_hdr).status_code == 200
+    assert client.get("/api/v1/auth/me", headers=auth_hdr).status_code == 401

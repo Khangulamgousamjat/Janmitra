@@ -39,6 +39,32 @@ export function sanitizeGrievanceId(raw: string): string {
   return raw.replace(/\s+/g, "").toUpperCase();
 }
 
+/** Safe ISO timestamp parser + locale formatter (zero Invalid Date crashes). */
+export function normalizeTimestamp(
+  rawIso: string | null | undefined,
+  locale: "en" | "hi" | "mr" = "en",
+): { iso: string | null; display: string } {
+  if (!rawIso || typeof rawIso !== "string") {
+    return { iso: null, display: "—" };
+  }
+  const date = new Date(rawIso);
+  if (Number.isNaN(date.getTime())) {
+    return { iso: null, display: "—" };
+  }
+  const bcp47 = locale === "hi" ? "hi-IN" : locale === "mr" ? "mr-IN" : "en-IN";
+  try {
+    return {
+      iso: date.toISOString(),
+      display: new Intl.DateTimeFormat(bcp47, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(date),
+    };
+  } catch {
+    return { iso: date.toISOString(), display: date.toISOString() };
+  }
+}
+
 const INTERNAL_ONLY_CODES = new Set([
   "UNEXPECTED_INTERNAL_FAILURE",
   "MALFORMED_MODEL_OUTPUT",

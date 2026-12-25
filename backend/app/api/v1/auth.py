@@ -62,6 +62,25 @@ def _set_auth_cookies(response: Response, issued: auth_service.IssuedSession) ->
     )
 
 
+def _is_mobile_bearer(request: Request) -> bool:
+    return request.headers.get("x-client-type", "").strip().upper() == "MOBILE_BEARER"
+
+
+def _attach_session(
+    request: Request,
+    response: Response,
+    data: dict[str, Any],
+    issued: auth_service.IssuedSession | None,
+) -> None:
+    if issued is None:
+        return
+    if _is_mobile_bearer(request):
+        data["session_token"] = issued.raw_token
+        data["token_type"] = "bearer"
+    else:
+        _set_auth_cookies(response, issued)
+
+
 def _clear_auth_cookies(response: Response) -> None:
     settings = get_settings()
     response.delete_cookie(
@@ -115,6 +134,10 @@ def login(payload: LoginRequest, request: Request, db: DbDep) -> JSONResponse:
         if status_code == 202
         else "Signed in successfully."
     )
+    mobile_bearer = _is_mobile_bearer(request)
+    if issued is not None and mobile_bearer:
+        data["session_token"] = issued.raw_token
+        data["token_type"] = "bearer"
     response = JSONResponse(
         status_code=status_code,
         content=make_success_response(
@@ -124,7 +147,7 @@ def login(payload: LoginRequest, request: Request, db: DbDep) -> JSONResponse:
             schema_version=get_settings().schema_version,
         ),
     )
-    if issued is not None:
+    if issued is not None and not mobile_bearer:
         _set_auth_cookies(response, issued)
     return response
 
@@ -144,8 +167,7 @@ def verify_otp(
         device_label=payload.device_label,
         correlation_id=_cid(request),
     )
-    if issued is not None:
-        _set_auth_cookies(response, issued)
+    _attach_session(request, response, data, issued)
     return make_success_response(
         data=data,
         message="Verification successful.",
@@ -178,7 +200,7 @@ def google_login(
         device_label=payload.device_label,
         correlation_id=_cid(request),
     )
-    _set_auth_cookies(response, issued)
+    _attach_session(request, response, data, issued)
     return make_success_response(
         data=data,
         message="Signed in with Google.",

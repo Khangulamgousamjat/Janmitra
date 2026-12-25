@@ -5,34 +5,64 @@ export const JANMITRA_API_PATHS = {
   publicCategories: "/api/v1/public/categories",
   publicJurisdictions: "/api/v1/public/jurisdictions",
   publicAnnouncements: "/api/v1/public/announcements",
+  publicPortalConfig: "/api/v1/public/portal-config",
   // Auth & Account
   authRegister: "/api/v1/auth/register",
   authLogin: "/api/v1/auth/login",
   authVerifyOtp: "/api/v1/auth/verify-otp",
   authResendOtp: "/api/v1/auth/resend-otp",
   authGoogle: "/api/v1/auth/google",
+  authGoogleOnboarding: "/api/v1/auth/google/onboarding",
   authForgotPassword: "/api/v1/auth/forgot-password",
+  authResetPassword: "/api/v1/auth/reset-password",
   authChangePassword: "/api/v1/auth/change-password",
   authMe: "/api/v1/auth/me",
   authSessions: "/api/v1/auth/sessions",
   authLogout: "/api/v1/auth/logout",
+  accountDeleteRequestOtp: "/api/v1/account/delete/request-otp",
   deleteAccount: "/api/v1/account",
+  // Citizen Profile
+  citizenMe: "/api/v1/me",
+  citizenGrievances: "/api/v1/me/grievances",
   // Intake, Drafts & Grievances
   intakeMessages: "/api/v1/intake/messages",
   intakeTranscribe: "/api/v1/intake/transcribe",
   drafts: "/api/v1/grievances/drafts",
+  draftById: (id: string) => `/api/v1/grievances/drafts/${encodeURIComponent(id)}`,
+  draftAnalyse: (id: string) => `/api/v1/grievances/drafts/${encodeURIComponent(id)}/analyse`,
+  draftUploads: (id: string) => `/api/v1/grievances/drafts/${encodeURIComponent(id)}/uploads`,
   grievances: "/api/v1/grievances",
+  grievanceExports: "/api/v1/grievances/exports",
+  grievanceLinkGuest: "/api/v1/grievances/link-guest",
   grievanceById: (id: string) => `/api/v1/grievances/${encodeURIComponent(id)}`,
   grievanceTimeline: (id: string) => `/api/v1/grievances/${encodeURIComponent(id)}/timeline`,
   grievancePublicStatus: (id: string) => `/api/v1/grievances/${encodeURIComponent(id)}/public-status`,
+  grievanceWithdraw: (id: string) => `/api/v1/grievances/${encodeURIComponent(id)}/withdraw`,
+  grievanceFeedback: (id: string) => `/api/v1/grievances/${encodeURIComponent(id)}/feedback`,
   grievanceDisputes: (id: string) => `/api/v1/grievances/${encodeURIComponent(id)}/disputes`,
   grievanceReopen: (id: string) => `/api/v1/grievances/${encodeURIComponent(id)}/reopen`,
+  grievanceNotes: (id: string) => `/api/v1/grievances/${encodeURIComponent(id)}/notes`,
+  grievanceClarifications: (id: string) => `/api/v1/grievances/${encodeURIComponent(id)}/clarifications`,
+  clarificationResponse: (requestId: string) => `/api/v1/clarifications/${encodeURIComponent(requestId)}/response`,
   // Staff & Admin
+  staffDevices: "/api/v1/staff/devices",
+  officerDashboard: "/api/v1/officer/dashboard",
   officerQueue: "/api/v1/officer/queue",
+  officerGrievanceDetail: (id: string) => `/api/v1/officer/grievances/${encodeURIComponent(id)}`,
+  officerDuplicateCandidates: "/api/v1/officer/duplicate-candidates",
+  officerMapSummary: "/api/v1/officer/map-summary",
   grievanceAssign: (id: string) => `/api/v1/grievances/${encodeURIComponent(id)}/assign`,
   grievanceActions: (id: string) => `/api/v1/grievances/${encodeURIComponent(id)}/actions`,
   grievanceEscalate: (id: string) => `/api/v1/grievances/${encodeURIComponent(id)}/escalate`,
+  agentsStatus: "/api/v1/agents/status",
+  agentsRuns: "/api/v1/agents/runs",
   agentRun: (runId: string) => `/api/v1/agents/runs/${encodeURIComponent(runId)}`,
+  agentRunForGrievance: (id: string) => `/api/v1/agents/grievances/${encodeURIComponent(id)}/run`,
+  stateOverview: "/api/v1/admin/state/overview",
+  stateEscalations: "/api/v1/admin/state/escalations",
+  stateLocalAdmins: "/api/v1/admin/state/local-admins",
+  mainOverview: "/api/v1/admin/main/overview",
+  mainTechHealth: "/api/v1/admin/main/tech/health",
   adminAnalytics: "/api/v1/admin/analytics",
   adminAnnouncements: "/api/v1/admin/announcements",
 } as const;
@@ -87,6 +117,18 @@ export const UI_THEMES = [
 ] as const;
 
 export const THEME_STORAGE_KEY = "janmitra_theme_v1";
+export const LOCALE_STORAGE_KEY = "janmitra_locale_v1";
 export const CITIZEN_EDIT_WINDOW_MINUTES = 30;
 export const LOCKOUT_DEFAULTS = { maxAttempts: 5, cooldownSeconds: 300 } as const;
 export const OTP_RESEND_COOLDOWN_SECONDS = 60;
+
+/** Strict non-sensitive AsyncStorage allowlist (ZERO tokens/OTPs/passwords/staff notes!). */
+export const ASYNC_STORAGE_ALLOWLIST = [
+  "janmitra_locale_v1",
+  "janmitra_theme_v1",
+  "janmitra_tutorial_completed_v1",
+  "janmitra_biometric_lock_pref_v1",
+  "janmitra_push_device_id_v1",
+] as const;
+
+export const CITIZEN_DRAFT_KEY_PREFIX = "janmitra_drafts_";

@@ -36,13 +36,23 @@ class AuthContext:
     csrf_token: str
 
 
+def _extract_session_token(request: Request) -> tuple[str | None, bool]:
+    """Return (raw_token, is_bearer). Prefers explicit Authorization: Bearer for native mobile."""
+    auth_header = request.headers.get("authorization", "").strip()
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+        if token:
+            return token, True
+    return request.cookies.get(SESSION_COOKIE_NAME), False
+
+
 def get_optional_auth(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
 ) -> AuthContext | None:
-    """Resolve active session context if cookie present; return None for Guest requests."""
+    """Resolve active session via Bearer token (mobile) or HttpOnly cookie (web)."""
     settings = get_settings()
-    raw_token = request.cookies.get(SESSION_COOKIE_NAME)
+    raw_token, is_bearer = _extract_session_token(request)
     if not raw_token:
         return None
 
@@ -55,7 +65,8 @@ def get_optional_auth(
         return None
 
     expected_csrf = derive_csrf_token(settings.app_secret_key, raw_token)
-    if request.method.upper() not in SAFE_METHODS:
+    # CSRF double-submit is required for cookie auth; native Bearer headers cannot be CSRF-forged.
+    if not is_bearer and request.method.upper() not in SAFE_METHODS:
         supplied_csrf = request.headers.get(CSRF_HEADER_NAME, "")
         if not supplied_csrf or not constant_time_equals(supplied_csrf, expected_csrf):
             raise AppError(

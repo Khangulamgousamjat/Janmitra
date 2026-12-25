@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "JanMitra",
+    "slug": "janmitra",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "janmitra",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/brand/icon.png",
+    "splash": {
+      "image": "./assets/brand/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FCF8F3"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Record a voice note in English, Hindi, or Marathi to describe your grievance.",
+        "NSCameraUsageDescription": "Capture photo or video evidence to attach to your grievance.",
+        "NSPhotoLibraryUsageDescription": "Attach photos or videos as evidence for your grievance.",
+        "NSLocationWhenInUseUsageDescription": "Optionally capture the location of the issue you are reporting.",
+        "NSFaceIDUsageDescription": "Optionally unlock your active JanMitra session with Face ID."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/brand/icon.png",
+        "backgroundColor": "#FCF8F3"
+      },
+      "permissions": [
+        "RECORD_AUDIO",
+        "CAMERA",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
+      ]
+    },
+    "plugins": [
+      "expo-font",
+      "expo-secure-store",
+      "expo-local-authentication"
+    ]
+  }
+}
