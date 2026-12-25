@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Activity, AlertTriangle, CheckCircle2, Cpu, ShieldCheck } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, Cpu, Play, ShieldCheck } from "lucide-react";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
+import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
+import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 
@@ -57,10 +59,13 @@ interface AgentRunDetail {
  * - Shows honest "Observability not configured" notice when Langfuse is unset
  */
 export default function AgentObservabilityPage() {
+  const { showToast } = useAppUi();
   const [runs, setRuns] = useState<AgentRunSummary[]>([]);
   const [selected, setSelected] = useState<AgentRunDetail | null>(null);
   const [obsConfigured, setObsConfigured] = useState<boolean>(false);
   const [obsMessage, setObsMessage] = useState<string>("Observability not configured");
+  const [activeEngine, setActiveEngine] = useState<string>("");
+  const [runRefInput, setRunRefInput] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,21 +81,30 @@ export default function AgentObservabilityPage() {
     }
   }, []);
 
-  useEffect(() => {
-    Promise.all([
+  const loadAll = useCallback(async () => {
+    const [st, list] = await Promise.all([
       apiRequest<{
+        llm_provider?: string;
+        llm_model?: string;
         observability_configured: boolean;
         observability_message: string;
       }>("/api/v1/agents/status"),
       apiRequest<{ items: AgentRunSummary[] }>("/api/v1/agents/runs"),
-    ])
-      .then(async ([st, list]) => {
-        setObsConfigured(Boolean(st.data?.observability_configured));
-        setObsMessage(st.data?.observability_message ?? "Observability not configured");
-        const items = list.data?.items ?? [];
-        setRuns(items);
-        if (items.length > 0) await loadRun(items[0]!.id);
-      })
+    ]);
+    setObsConfigured(Boolean(st.data?.observability_configured));
+    setObsMessage(st.data?.observability_message ?? "Observability not configured");
+    if (st.data?.llm_provider) {
+      setActiveEngine(
+        st.data.llm_model ? `${st.data.llm_provider} · ${st.data.llm_model}` : st.data.llm_provider,
+      );
+    }
+    const items = list.data?.items ?? [];
+    setRuns(items);
+    if (items.length > 0) await loadRun(items[0]!.id);
+  }, [loadRun]);
+
+  useEffect(() => {
+    loadAll()
       .catch((err) => {
         setError(
           err instanceof Error
@@ -99,7 +113,7 @@ export default function AgentObservabilityPage() {
         );
       })
       .finally(() => setLoading(false));
-  }, [loadRun]);
+  }, [loadAll]);
 
   if (loading) {
     return (
@@ -159,8 +173,58 @@ export default function AgentObservabilityPage() {
           <Activity className="h-4 w-4" aria-hidden="true" />
           <span>{obsMessage}</span>
         </span>
-        {selected && <span className="tabular-nums">Model: {selected.model}</span>}
+        <span className="tabular-nums">
+          {selected
+            ? `Provider: ${selected.provider} · Model: ${selected.model}`
+            : activeEngine
+              ? `Engine: ${activeEngine}`
+              : ""}
+        </span>
       </div>
+
+      {/* On-demand 8-node pipeline trigger by Grievance ID */}
+      <section
+        className="flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center"
+        style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+      >
+        <input
+          type="text"
+          aria-label="Grievance ID to analyse"
+          value={runRefInput}
+          onChange={(e) => setRunRefInput(e.target.value)}
+          placeholder="Enter Grievance ID (e.g. GRV-2026-A1B2C3D4)"
+          className="tabular-nums min-h-10 flex-1 rounded-xl border px-3.5 text-sm uppercase"
+          style={{ borderColor: "var(--jm-border-strong)" }}
+        />
+        <ActionButton
+          size="sm"
+          disabled={runRefInput.trim().length < 6}
+          onAction={async () => {
+            try {
+              const res = await apiRequest<AgentRunDetail>(
+                `/api/v1/agents/grievances/${encodeURIComponent(runRefInput.trim())}/run`,
+                { method: "POST", csrfToken: readCsrfCookie() },
+              );
+              showToast(
+                "success",
+                `8-node pipeline finished (${res.data?.provider ?? "ok"} · ${res.data?.model ?? ""}).`,
+              );
+              setRunRefInput("");
+              if (res.data) {
+                setSelected(res.data);
+                const list = await apiRequest<{ items: AgentRunSummary[] }>("/api/v1/agents/runs");
+                setRuns(list.data?.items ?? []);
+              }
+            } catch (err) {
+              showToast("error", err instanceof Error ? err.message : "Could not run pipeline.");
+              throw err;
+            }
+          }}
+        >
+          <Play className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Run 8-Node Pipeline</span>
+        </ActionButton>
+      </section>
 
       {runs.length === 0 ? (
         <div

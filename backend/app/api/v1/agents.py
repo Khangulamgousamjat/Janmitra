@@ -41,10 +41,23 @@ def _cid(request: Request) -> str:
 @agents_router.get("/status")
 def agent_status(request: Request, _ctx: StaffAuthDep) -> dict[str, Any]:
     settings = get_settings()
+    gemini_ready = bool(settings.gemini_api_key)
+    openai_ready = bool(settings.openai_api_key)
+    active_provider = (
+        "gemini" if gemini_ready else ("openai" if openai_ready else "deterministic_fallback")
+    )
+    active_model = (
+        (settings.gemini_model or "gemini-2.5-flash")
+        if gemini_ready
+        else ((settings.openai_model or "gpt-4o-mini") if openai_ready else "rule-engine-v1")
+    )
     return make_success_response(
         data={
             "workflow_version": "langgraph-8node-v1",
-            "llm_provider": settings.llm_provider or "deterministic_fallback",
+            "llm_provider": active_provider,
+            "llm_model": active_model,
+            "gemini_configured": gemini_ready,
+            "openai_configured": openai_ready,
             "observability_configured": settings.observability_configured,
             "observability_message": (
                 "Langfuse connected."

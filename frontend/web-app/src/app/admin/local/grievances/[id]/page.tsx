@@ -149,10 +149,35 @@ export default function StaffGrievanceDetailPage() {
 
       {/* Visibly Separate AI Advisory Panel */}
       <section className="rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-bg-ginger-cream)", borderColor: "var(--jm-border-strong)" }}>
-        <p className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider" style={{ color: "var(--jm-primary)" }}>
-          <Sparkles className="h-4 w-4" aria-hidden="true" />
-          <span>AI Advisory (Human Decides)</span>
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider" style={{ color: "var(--jm-primary)" }}>
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            <span>AI Advisory (Human Decides)</span>
+          </p>
+          <ActionButton
+            variant="outline"
+            size="sm"
+            onAction={async () => {
+              try {
+                const res = await apiRequest<{ provider?: string; model?: string }>(
+                  `/api/v1/agents/grievances/${encodeURIComponent(detail.public_reference)}/run`,
+                  { method: "POST", csrfToken: readCsrfCookie() },
+                );
+                showToast(
+                  "success",
+                  `AI analysis updated (${res.data?.provider ?? "ok"} · ${res.data?.model ?? ""}).`,
+                );
+                await load();
+              } catch (err) {
+                showToast("error", err instanceof Error ? err.message : "Could not run AI pipeline.");
+                throw err;
+              }
+            }}
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Run AI Analysis</span>
+          </ActionButton>
+        </div>
         <p className="mt-1.5 text-sm">
           {detail.ai_advisory.rationale_summary ?? "No AI pipeline run recorded yet."}
         </p>

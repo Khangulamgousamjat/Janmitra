@@ -292,3 +292,91 @@ def test_citizen_blocked_403_from_agent_endpoints(agent_env) -> None:
     )
     assert client.get("/api/v1/agents/runs").status_code == 403
     assert client.get("/api/v1/agents/status").status_code == 403
+
+
+def test_gemini_adapter_powers_pipeline_and_cannot_override_policy_gate(
+    agent_env,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+    from urllib import request as urllib_request
+
+    from app.models.ai import AiRun
+
+    client, session_factory = agent_env
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-only")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-4-hydrogen")
+    get_settings.cache_clear()
+
+    class _FakeResp:
+        def __init__(self, payload: dict) -> None:
+            self._data = json.dumps(payload).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(
+        urllib_request,
+        "urlopen",
+        lambda *_a, **_kw: _FakeResp(
+            {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": json.dumps(
+                                        {
+                                            "category_id": "C010",
+                                            "confidence": 0.94,
+                                            "summary": "Citizen reports urgent safety issue.",
+                                            "rationale": "Matches official safety category C010.",
+                                        }
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ),
+    )
+
+    # Auto-runs on submit AND populates AiRun with real Gemini provider/model!
+    ref = _create_guest_grievance(
+        client,
+        title="Urgent safety issue at local school",
+        description="Reporting a serious safety concern requiring immediate official protection.",
+        category_id="C001",
+        idem_key="idem-p8-gemini-auto",
+    )
+    with session_factory() as db:
+        grv = db.scalar(select(Grievance).where(Grievance.public_reference == ref))
+        assert grv is not None
+        runs = db.scalars(select(AiRun).where(AiRun.grievance_id == grv.id)).all()
+        assert len(runs) >= 1
+        assert runs[-1].provider == "gemini"
+        assert runs[-1].model == "gemini-4-hydrogen"
+        assert runs[-1].status == "HUMAN_REVIEW_REQUIRED"
+
+    # Malformed model response falls back cleanly to deterministic rule engine without crashing
+    monkeypatch.setattr(
+        urllib_request,
+        "urlopen",
+        lambda *_a, **_kw: _FakeResp(
+            {"candidates": [{"content": {"parts": [{"text": "NOT JSON"}]}}]}
+        ),
+    )
+    with session_factory() as db:
+        grv = db.scalar(select(Grievance).where(Grievance.public_reference == ref))
+        detail = execute_eight_node_pipeline(db, grv=grv, correlation_id="cid-bad-json")
+        assert detail["provider"] == "deterministic_fallback"
+        assert detail["model"] == "rule-engine-v1"
+        assert len(detail["steps"]) == 8
