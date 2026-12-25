@@ -4,6 +4,7 @@ import {
   type ApiEnvelope,
   type HealthPayload,
 } from "@janmitra/shared";
+import { getCsrfToken, setCsrfToken } from "./csrfStore";
 import { webEnv } from "./env";
 
 export class ApiClientError extends Error {
@@ -80,8 +81,9 @@ export async function apiRequest<T>(
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
-  if (csrfToken) {
-    headers["X-CSRF-Token"] = csrfToken;
+  const effectiveCsrf = csrfToken ?? (method !== "GET" ? getCsrfToken() : undefined);
+  if (effectiveCsrf) {
+    headers["X-CSRF-Token"] = effectiveCsrf;
   }
   if (idempotencyKey) {
     headers["Idempotency-Key"] = idempotencyKey;
@@ -100,6 +102,42 @@ export async function apiRequest<T>(
 
     if (!response.ok || !parsed || parsed.status === "error") {
       const normalized = normalizeApiError(parsed);
+      // Cross-origin hard refresh recovery: hydrate in-memory CSRF token from /auth/me once & retry
+      if (
+        response.status === 403 &&
+        method !== "GET" &&
+        path !== JANMITRA_API_PATHS.authMe &&
+        normalized.message.toLowerCase().includes("security token") &&
+        !signal?.aborted
+      ) {
+        try {
+          const meResp = await fetch(`${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.authMe}`, {
+            method: "GET",
+            credentials: "include",
+            headers: { Accept: "application/json" },
+          });
+          const meJson = (await meResp.json().catch(() => null)) as {
+            data?: { csrf_token?: string };
+          } | null;
+          const refreshed = meJson?.data?.csrf_token;
+          if (meResp.ok && refreshed) {
+            setCsrfToken(refreshed);
+            const retryResp = await fetch(`${webEnv.apiBaseUrl}${path}`, {
+              method,
+              headers: { ...headers, "X-CSRF-Token": refreshed },
+              credentials: "include",
+              body: body !== undefined ? JSON.stringify(body) : undefined,
+              signal: controller.signal,
+            });
+            const retryParsed = (await retryResp.json().catch(() => null)) as ApiEnvelope<T> | null;
+            if (retryResp.ok && retryParsed && retryParsed.status !== "error") {
+              return retryParsed;
+            }
+          }
+        } catch {
+          // Fall through to original 403 error below.
+        }
+      }
       throw new ApiClientError({
         message: normalized.message,
         statusCode: response.status,

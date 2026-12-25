@@ -60,10 +60,13 @@ export default function MainAuditPage() {
   }, [load]);
 
   const handleExportCsv = async () => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 45_000);
     try {
       const res = await fetch(`${webEnv.apiBaseUrl}/api/v1/admin/main/audit-logs/export`, {
         method: "GET",
         credentials: "include",
+        signal: controller.signal,
       });
       if (!res.ok) {
         throw new Error(`Export failed (${res.status}).`);
@@ -79,7 +82,17 @@ export default function MainAuditPage() {
       URL.revokeObjectURL(url);
       showToast("success", "Audit CSV exported (action logged).");
     } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "Could not export CSV.");
+      const isAbort = err instanceof DOMException && err.name === "AbortError";
+      showToast(
+        "error",
+        isAbort
+          ? "Export timed out while server woke up. Please retry."
+          : err instanceof Error
+            ? err.message
+            : "Could not export CSV.",
+      );
+    } finally {
+      window.clearTimeout(timer);
     }
   };
 

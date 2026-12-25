@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Landmark, UserRound } from "lucide-react";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import type { PublicLeadershipItem } from "@/lib/publicApi";
@@ -73,6 +74,7 @@ const LOCALIZED_LEADER_LABELS: Record<
  */
 export function LeadershipBanner({ items }: { items?: PublicLeadershipItem[] }) {
   const { locale } = useAppUi();
+  const [brokenSlots, setBrokenSlots] = useState<Record<string, boolean>>({});
   const labels = LOCALIZED_LEADER_LABELS[locale];
   const list = items && items.length > 0 ? items : FALLBACK_LEADERS;
   const anyUnauthorised = list.some((item) => !item.authorised_for_prod);
@@ -134,11 +136,16 @@ export function LeadershipBanner({ items }: { items?: PublicLeadershipItem[] }) 
                 boxShadow: "var(--jm-shadow-xs)",
               }}
             >
-              {leader.authorised_for_prod && leader.portrait_asset_path ? (
+              {leader.authorised_for_prod &&
+              leader.portrait_asset_path &&
+              !brokenSlots[leader.slot_key] ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
                   src={leader.portrait_asset_path}
                   alt={leader.leader_name}
+                  onError={() =>
+                    setBrokenSlots((prev) => ({ ...prev, [leader.slot_key]: true }))
+                  }
                   className="h-20 w-20 shrink-0 rounded-2xl border object-cover object-top sm:h-24 sm:w-24"
                   style={{ borderColor: "var(--jm-border-strong)" }}
                 />

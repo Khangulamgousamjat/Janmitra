@@ -16,6 +16,7 @@ import {
   UI_DICTIONARIES,
   type UiDictionary,
 } from "@/lib/i18n";
+import { clearCsrfToken } from "@/lib/csrfStore";
 import { subscribeLogoutBroadcast } from "@/lib/logoutChannel";
 import { applyTheme, DEFAULT_THEME_ID, readStoredTheme } from "@/lib/theme";
 
@@ -62,6 +63,7 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
     window.addEventListener("offline", handleOffline);
 
     const unsubLogout = subscribeLogoutBroadcast(() => {
+      clearCsrfToken();
       setLastLogoutEventAt(Date.now());
     });
 

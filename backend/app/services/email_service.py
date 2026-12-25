@@ -1,5 +1,6 @@
 """Email delivery adapter (SMTP TLS or mock_outbox for dev/tests). Never logs raw OTPs."""
 
+import logging
 import smtplib
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -7,6 +8,8 @@ from email.message import EmailMessage
 
 from app.core.config import get_settings
 from app.core.errors import AppError, ErrorCode
+
+logger = logging.getLogger("janmitra.email")
 
 
 @dataclass(frozen=True)
@@ -64,9 +67,24 @@ def send_email(
     msg["Subject"] = subject
     msg.set_content(body_text)
 
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as client:
-        if settings.smtp_use_tls:
-            client.starttls()
-        if settings.smtp_username and settings.smtp_password:
-            client.login(settings.smtp_username, settings.smtp_password)
-        client.send_message(msg)
+    try:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=12) as client:
+            if settings.smtp_use_tls:
+                client.starttls()
+            if settings.smtp_username and settings.smtp_password:
+                client.login(settings.smtp_username, settings.smtp_password)
+            client.send_message(msg)
+    except smtplib.SMTPAuthenticationError as exc:
+        logger.warning("smtp_auth_failed")
+        raise AppError(
+            message="Email verification service rejected server credentials. Contact admin.",
+            error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
+            status_code=503,
+        ) from exc
+    except (OSError, smtplib.SMTPException) as exc:
+        logger.warning("smtp_delivery_failed: %s", type(exc).__name__)
+        raise AppError(
+            message="Could not send verification email right now. Please retry shortly.",
+            error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
+            status_code=503,
+        ) from exc

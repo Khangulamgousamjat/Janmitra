@@ -1,5 +1,6 @@
 import { JANMITRA_API_PATHS } from "@janmitra/shared";
 import { apiRequest } from "@/lib/apiClient";
+import { clearCsrfToken, getCsrfToken, setCsrfToken } from "@/lib/csrfStore";
 
 export interface AuthUserProfile {
   id: string;
@@ -32,14 +33,9 @@ export type OtpPurpose =
   | "CONTACT_CHANGE"
   | "ACCOUNT_DELETE";
 
-/** Read non-HttpOnly double-submit CSRF cookie (never holds auth bearer token). */
+/** Read active double-submit CSRF token (in-memory first for cross-origin, cookie fallback). */
 export function readCsrfCookie(): string | undefined {
-  if (typeof document === "undefined") return undefined;
-  const match = document.cookie
-    .split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith("jm_csrf="));
-  return match ? decodeURIComponent(match.slice("jm_csrf=".length)) : undefined;
+  return getCsrfToken();
 }
 
 export async function registerCitizen(payload: {
@@ -66,7 +62,7 @@ export async function loginWithPassword(payload: {
   door: "citizen" | "staff";
   device_label?: string;
 }) {
-  return apiRequest<{
+  const res = await apiRequest<{
     mfa_required: boolean;
     email_masked?: string;
     resend_cooldown_seconds?: number;
@@ -76,6 +72,8 @@ export async function loginWithPassword(payload: {
     method: "POST",
     body: payload,
   });
+  setCsrfToken(res.data?.csrf_token);
+  return res;
 }
 
 export async function verifyOtp(payload: {
@@ -84,7 +82,7 @@ export async function verifyOtp(payload: {
   otp: string;
   device_label?: string;
 }) {
-  return apiRequest<{
+  const res = await apiRequest<{
     verified: boolean;
     purpose: string;
     csrf_token?: string;
@@ -93,6 +91,8 @@ export async function verifyOtp(payload: {
     method: "POST",
     body: payload,
   });
+  setCsrfToken(res.data?.csrf_token);
+  return res;
 }
 
 export async function resendOtp(payload: { email: string; purpose: OtpPurpose }) {
@@ -157,7 +157,11 @@ export async function changePassword(payload: {
 }
 
 export async function fetchMe() {
-  return apiRequest<{ user: AuthUserProfile; csrf_token: string }>(JANMITRA_API_PATHS.authMe);
+  const res = await apiRequest<{ user: AuthUserProfile; csrf_token: string }>(
+    JANMITRA_API_PATHS.authMe,
+  );
+  setCsrfToken(res.data?.csrf_token);
+  return res;
 }
 
 export async function listActiveSessions() {
@@ -184,10 +188,14 @@ export async function revokeOtherSessions() {
 }
 
 export async function logoutAccount() {
-  return apiRequest<{ logged_out: boolean }>(JANMITRA_API_PATHS.authLogout, {
-    method: "POST",
-    csrfToken: readCsrfCookie(),
-  });
+  try {
+    return await apiRequest<{ logged_out: boolean }>(JANMITRA_API_PATHS.authLogout, {
+      method: "POST",
+      csrfToken: readCsrfCookie(),
+    });
+  } finally {
+    clearCsrfToken();
+  }
 }
 
 export async function requestDeleteAccountOtp() {
