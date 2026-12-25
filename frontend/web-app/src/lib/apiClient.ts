@@ -62,7 +62,7 @@ export async function apiRequest<T>(
     csrfToken,
     locale = "en",
     signal,
-    timeoutMs = 10_000,
+    timeoutMs = 30_000,
   } = options;
 
   const controller = new AbortController();

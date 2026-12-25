@@ -67,8 +67,11 @@ def test_public_jurisdictions_and_transcribe_fallback(intake_client) -> None:
     assert j_res.json()["data"]["total"] >= 18
 
     tr = client.post("/api/v1/intake/transcribe")
-    assert tr.status_code == 503
-    assert "type your complaint" in tr.json()["message"].lower()
+    if get_settings().openai_api_key:
+        assert tr.status_code == 422
+    else:
+        assert tr.status_code == 503
+        assert "type your complaint" in tr.json()["message"].lower()
 
 
 def test_guest_uploads_full_10_3_3_evidence_without_login_and_submits_idempotently(

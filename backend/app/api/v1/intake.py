@@ -1,9 +1,12 @@
 """Phase 6A FastAPI routes: Intake, Drafts, Evidence Uploads (10/3/3 Guest+Citizen), Submit."""
 
+import json
+import urllib.error
+import urllib.request
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Header, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -42,9 +45,49 @@ def _parse_uuid(raw: str, label: str = "ID") -> uuid.UUID:
         ) from exc
 
 
+_MAX_AUDIO_BYTES = 15 * 1024 * 1024
+
+
+def _build_whisper_multipart(
+    audio_bytes: bytes,
+    filename: str,
+    content_type: str,
+    language: str | None,
+) -> tuple[bytes, str]:
+    boundary = f"----JanMitraWhisper{uuid.uuid4().hex}"
+    parts: list[bytes] = []
+
+    def _add_field(name: str, value: str) -> None:
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'
+            f"{value}\r\n".encode()
+        )
+
+    _add_field("model", "whisper-1")
+    if language in {"en", "hi", "mr"}:
+        _add_field("language", language)
+
+    safe_name = (filename or "voice-note.webm").replace('"', "").replace("\r", "").replace("\n", "")
+    safe_ct = (content_type or "audio/webm").replace("\r", "").replace("\n", "")
+    parts.append(
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{safe_name}"\r\n'
+        f"Content-Type: {safe_ct}\r\n\r\n".encode()
+        + audio_bytes
+        + b"\r\n"
+    )
+    parts.append(f"--{boundary}--\r\n".encode())
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
 @intake_router.post("/intake/transcribe")
-def transcribe_voice(request: Request) -> JSONResponse:
-    """Honest Whisper adapter endpoint — falls back cleanly when unconfigured."""
+async def transcribe_voice(
+    request: Request,
+    audio: Annotated[UploadFile | None, File()] = None,
+    file: Annotated[UploadFile | None, File()] = None,
+    language: Annotated[str | None, Form()] = None,
+) -> JSONResponse:
+    """Real OpenAI Whisper API adapter with honest 503 fallback when unconfigured."""
     settings = get_settings()
     if not settings.openai_api_key:
         return JSONResponse(
@@ -63,10 +106,78 @@ def transcribe_voice(request: Request) -> JSONResponse:
                 },
             },
         )
-    raise AppError(
-        message="Audio upload pipeline not yet active on this profile.",
-        error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
-        status_code=503,
+
+    upload = audio or file
+    if upload is None:
+        raise AppError(
+            message="Please record or attach an audio file to transcribe.",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+        )
+    raw = await upload.read(_MAX_AUDIO_BYTES + 1)
+    if not raw:
+        raise AppError(
+            message="Recorded audio is empty. Please speak clearly and try again.",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+        )
+    if len(raw) > _MAX_AUDIO_BYTES:
+        raise AppError(
+            message="Audio file exceeds the 15 MB limit.",
+            error_code=ErrorCode.FILE_TOO_LARGE,
+            status_code=413,
+        )
+
+    body, ctype = _build_whisper_multipart(
+        raw,
+        upload.filename or "voice-note.webm",
+        upload.content_type or "audio/webm",
+        (language or "").strip().lower() or None,
+    )
+    req = urllib.request.Request(
+        "https://api.openai.com/v1/audio/transcriptions",
+        data=body,
+        headers={
+            "Authorization": f"Bearer {settings.openai_api_key}",
+            "Content-Type": ctype,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="ignore")[:240]
+        if exc.code in {401, 403, 429} or "quota" in detail.lower():
+            raise AppError(
+                message=(
+                    "Server voice transcription quota unavailable. "
+                    "Use live mic dictation or type your complaint below."
+                ),
+                error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
+                status_code=503,
+            ) from exc
+        raise AppError(
+            message="Voice transcription failed. Please retry or type your complaint.",
+            error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
+            status_code=502,
+        ) from exc
+    except Exception as exc:
+        raise AppError(
+            message="Voice transcription service unreachable. Please type your complaint below.",
+            error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
+            status_code=503,
+        ) from exc
+
+    transcript = str(payload.get("text") or "").strip()
+    return JSONResponse(
+        status_code=200,
+        content=make_success_response(
+            data={"transcript": transcript, "provider": "openai_whisper"},
+            message="Voice note transcribed.",
+            correlation_id=_cid(request),
+            schema_version=settings.schema_version,
+        ),
     )
 
 

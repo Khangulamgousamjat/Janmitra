@@ -45,7 +45,7 @@ interface RawAnnouncement {
 export async function fetchPublicDepartments(): Promise<PublicDepartment[]> {
   const res = await apiRequest<{ items: PublicDepartment[]; total: number; source: string }>(
     JANMITRA_API_PATHS.publicDepartments,
-    { timeoutMs: 5_000 },
+    { timeoutMs: 45_000 },
   );
   return res.data?.items ?? [];
 }
@@ -53,7 +53,7 @@ export async function fetchPublicDepartments(): Promise<PublicDepartment[]> {
 export async function fetchPublicAnnouncements(): Promise<TickerAnnouncement[]> {
   const res = await apiRequest<{ items: RawAnnouncement[]; total: number }>(
     JANMITRA_API_PATHS.publicAnnouncements,
-    { timeoutMs: 5_000 },
+    { timeoutMs: 45_000 },
   );
   return (res.data?.items ?? []).map((item) => ({
     id: item.id,
@@ -66,7 +66,7 @@ export async function fetchPublicAnnouncements(): Promise<TickerAnnouncement[]> 
 
 export async function fetchPublicPortalConfig(): Promise<PortalConfigPayload | null> {
   const res = await apiRequest<PortalConfigPayload>("/api/v1/public/portal-config", {
-    timeoutMs: 5_000,
+    timeoutMs: 45_000,
   });
   return res.data;
 }

@@ -44,6 +44,8 @@ def create_app() -> FastAPI:
             "X-Correlation-ID",
             "X-CSRF-Token",
             "Idempotency-Key",
+            "X-Guest-Draft-Token",
+            "X-Requested-With",
         ],
         expose_headers=["X-Correlation-ID"],
     )

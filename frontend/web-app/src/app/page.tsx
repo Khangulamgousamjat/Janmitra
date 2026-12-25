@@ -54,12 +54,33 @@ const OFFLINE_FALLBACK_TICKER: TickerAnnouncement[] = [
  * 7. IGOD 2-col section (How It Works + live 20 Departments from FastAPI + IN FOCUS sidebar)
  * 8. Solid theme-coloured footer with live /accessibility, /privacy, /rti, /terms, /help links
  */
+const INITIAL_PORTAL_LEADERS: PublicLeadershipItem[] = [
+  {
+    slot_key: "pm_india",
+    office_en: "Hon'ble Prime Minister of India",
+    leader_name: "Shri Narendra Modi",
+    organization_en: "Government of India",
+    portrait_asset_path: "/assets/brand/leader-pm-india.jpg",
+    display_order: 1,
+    authorised_for_prod: true,
+  },
+  {
+    slot_key: "cm_maharashtra",
+    office_en: "Hon'ble Chief Minister of Maharashtra",
+    leader_name: "Shri Devendra Fadnavis",
+    organization_en: "Government of Maharashtra",
+    portrait_asset_path: "/assets/brand/leader-cm-maharashtra.jpg",
+    display_order: 2,
+    authorised_for_prod: true,
+  },
+];
+
 export default function PublicMainPage() {
   const [announcements, setAnnouncements] = useState<TickerAnnouncement[]>(
     OFFLINE_FALLBACK_TICKER,
   );
-  const [leadership, setLeadership] = useState<PublicLeadershipItem[] | undefined>(
-    undefined,
+  const [leadership, setLeadership] = useState<PublicLeadershipItem[]>(
+    INITIAL_PORTAL_LEADERS,
   );
   const [departments, setDepartments] = useState<PublicDepartment[]>([]);
   const [deptLoading, setDeptLoading] = useState<boolean>(true);

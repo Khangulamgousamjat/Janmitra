@@ -112,9 +112,46 @@ export function MonumentHeroBanner() {
           <button
             type="button"
             aria-label={copy.micLabel}
-            onClick={() =>
-              showToast("info", "Multilingual voice recording (Whisper) arrives in Phase 6.")
-            }
+            onClick={() => {
+              const w =
+                typeof window !== "undefined"
+                  ? (window as unknown as {
+                      SpeechRecognition?: new () => {
+                        lang: string;
+                        onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+                        onerror: (() => void) | null;
+                        start: () => void;
+                      };
+                      webkitSpeechRecognition?: new () => {
+                        lang: string;
+                        onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+                        onerror: (() => void) | null;
+                        start: () => void;
+                      };
+                    })
+                  : null;
+              const Ctor = w?.SpeechRecognition ?? w?.webkitSpeechRecognition;
+              if (!Ctor) {
+                router.push("/submit/guest");
+                return;
+              }
+              try {
+                const rec = new Ctor();
+                rec.lang = locale === "mr" ? "mr-IN" : locale === "hi" ? "hi-IN" : "en-IN";
+                rec.onresult = (e) => {
+                  const text = e.results[0]?.[0]?.transcript?.trim();
+                  if (text) setQuery(text);
+                };
+                rec.onerror = () => {
+                  showToast("warning", "Microphone unavailable — use the complaint form.");
+                  router.push("/submit/guest");
+                };
+                rec.start();
+                showToast("info", copy.micLabel);
+              } catch {
+                router.push("/submit/guest");
+              }
+            }}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-opacity hover:opacity-90"
             style={{
               backgroundColor: "var(--jm-bg-ginger-cream)",

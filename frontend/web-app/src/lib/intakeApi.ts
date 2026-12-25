@@ -77,10 +77,30 @@ export interface CitizenDraftListItem {
   updated_at: string;
 }
 
+async function safeFetch(url: string, init: RequestInit, timeoutMs = 45_000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    const isAbort = err instanceof DOMException && err.name === "AbortError";
+    throw new ApiClientError({
+      message: isAbort
+        ? "The server is waking up or took too long. Your draft is safe — please retry."
+        : "Unable to reach the server. Please check your internet connection and retry.",
+      statusCode: 0,
+      errorCode: isAbort ? "TIMEOUT" : "UNAVAILABLE_DEPENDENCY",
+      correlationId: null,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchPublicJurisdictions(): Promise<JurisdictionOption[]> {
   const res = await apiRequest<{ items: JurisdictionOption[]; total: number }>(
     JANMITRA_API_PATHS.publicJurisdictions,
-    { timeoutMs: 5_000 },
+    { timeoutMs: 35_000 },
   );
   return res.data?.items ?? [];
 }
@@ -88,7 +108,7 @@ export async function fetchPublicJurisdictions(): Promise<JurisdictionOption[]> 
 export async function fetchPublicCategories(): Promise<CategoryOption[]> {
   const res = await apiRequest<{ items: CategoryOption[]; total: number }>(
     JANMITRA_API_PATHS.publicCategories,
-    { timeoutMs: 5_000 },
+    { timeoutMs: 35_000 },
   );
   return res.data?.items ?? [];
 }
@@ -112,7 +132,7 @@ export async function listCitizenDrafts() {
 }
 
 export async function getDraftById(draftId: string, guestDraftToken?: string | null) {
-  const response = await fetch(
+  const response = await safeFetch(
     `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}`,
     {
       method: "GET",
@@ -135,10 +155,14 @@ export async function getDraftById(draftId: string, guestDraftToken?: string | n
   return parsed.data as DraftPayload;
 }
 
-export async function transcribeVoiceNote(audioBlob: Blob): Promise<string> {
+export async function transcribeVoiceNote(
+  audioBlob: Blob,
+  language?: "en" | "hi" | "mr",
+): Promise<string> {
   const formData = new FormData();
   formData.append("audio", audioBlob, "voice-note.webm");
-  const response = await fetch(`${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.intakeTranscribe}`, {
+  if (language) formData.append("language", language);
+  const response = await safeFetch(`${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.intakeTranscribe}`, {
     method: "POST",
     credentials: "include",
     headers: {
@@ -168,7 +192,7 @@ export async function updateDraft(
 ) {
   const headers: Record<string, string> = {};
   if (guestDraftToken) headers["X-Guest-Draft-Token"] = guestDraftToken;
-  const response = await fetch(
+  const response = await safeFetch(
     `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}`,
     {
       method: "PATCH",
@@ -195,7 +219,7 @@ export async function updateDraft(
 }
 
 export async function deleteDraftById(draftId: string, guestDraftToken?: string | null) {
-  const response = await fetch(
+  const response = await safeFetch(
     `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}`,
     {
       method: "DELETE",
@@ -213,7 +237,7 @@ export async function deleteDraftById(draftId: string, guestDraftToken?: string 
 }
 
 export async function analyseDraft(draftId: string, guestDraftToken?: string | null) {
-  const response = await fetch(
+  const response = await safeFetch(
     `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}/analyse`,
     {
       method: "POST",
@@ -245,7 +269,7 @@ export async function uploadEvidenceFile(
   const formData = new FormData();
   formData.append("file", file);
 
-  const response = await fetch(
+  const response = await safeFetch(
     `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}/uploads`,
     {
       method: "POST",
@@ -257,6 +281,7 @@ export async function uploadEvidenceFile(
       },
       body: formData,
     },
+    60_000,
   );
   const parsed = await response.json().catch(() => null);
   if (!response.ok || !parsed || parsed.status === "error") {
@@ -275,7 +300,7 @@ export async function deleteEvidenceFile(
   fileId: string,
   guestDraftToken?: string | null,
 ): Promise<void> {
-  const response = await fetch(
+  const response = await safeFetch(
     `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}/uploads/${encodeURIComponent(fileId)}`,
     {
       method: "DELETE",
@@ -315,7 +340,7 @@ export async function submitGrievanceAtomic(params: {
     consequences_accepted: boolean;
   };
 }): Promise<ReceiptPayload> {
-  const response = await fetch(`${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.grievances}`, {
+  const response = await safeFetch(`${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.grievances}`, {
     method: "POST",
     credentials: "include",
     headers: {
