@@ -63,7 +63,7 @@ export async function apiRequest<T>(
     csrfToken,
     locale = "en",
     signal,
-    timeoutMs = 30_000,
+    timeoutMs = 45_000,
   } = options;
 
   const controller = new AbortController();
@@ -103,11 +103,13 @@ export async function apiRequest<T>(
     if (!response.ok || !parsed || parsed.status === "error") {
       const normalized = normalizeApiError(parsed);
       // Cross-origin hard refresh recovery: hydrate in-memory CSRF token from /auth/me once & retry
+      const rawServerMsg = typeof parsed?.message === "string" ? parsed.message.toLowerCase() : "";
       if (
         response.status === 403 &&
         method !== "GET" &&
         path !== JANMITRA_API_PATHS.authMe &&
-        normalized.message.toLowerCase().includes("security token") &&
+        (normalized.message.toLowerCase().includes("security token") ||
+          rawServerMsg.includes("security token")) &&
         !signal?.aborted
       ) {
         try {

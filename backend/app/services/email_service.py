@@ -81,6 +81,16 @@ def send_email(
             error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
             status_code=503,
         ) from exc
+    except TimeoutError as exc:
+        logger.warning("smtp_timeout")
+        raise AppError(
+            message=(
+                "Verification email server timed out (outbound SMTP port may be blocked "
+                "on this host). Please retry or contact admin."
+            ),
+            error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
+            status_code=503,
+        ) from exc
     except (OSError, smtplib.SMTPException) as exc:
         logger.warning("smtp_delivery_failed: %s", type(exc).__name__)
         raise AppError(

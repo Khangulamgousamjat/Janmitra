@@ -8,7 +8,10 @@ export function isValidEmail(value: string): boolean {
 }
 
 export function isValidIndianMobile(value: string): boolean {
-  const digits = value.replace(/\D/g, "");
+  let digits = value.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) {
+    digits = digits.slice(2);
+  }
   return INDIAN_MOBILE_RE.test(digits);
 }
 

@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowUpRight, ShieldAlert, UserCheck } from "lucide-react";
+import { ArrowUpRight, Lock, ShieldAlert, UserCheck } from "lucide-react";
 import { isValidEmail, isValidIndianMobile, sanitizeInternalRedirect } from "@janmitra/shared";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { OtpCodeInput } from "@/components/auth/OtpCodeInput";
 import { AshokaChakraBackdrop } from "@/components/brand/AshokaChakraBackdrop";
 import { FooterBar } from "@/components/layout/FooterBar";
@@ -17,6 +18,7 @@ import { ApiClientError } from "@/lib/apiClient";
 import {
   completeGoogleOnboarding,
   forgotPassword,
+  loginWithGoogle,
   loginWithPassword,
   registerCitizen,
   resendOtp,
@@ -24,6 +26,20 @@ import {
   verifyOtp,
   type AuthUserProfile,
 } from "@/lib/authApi";
+
+function formatMmSs(totalSeconds: number): string {
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function validatePasswordClient(pwd: string): string | null {
+  if (pwd.length < 8) return "Password must be at least 8 characters long.";
+  if (!/[A-Z]/.test(pwd)) return "Password must include at least one uppercase letter.";
+  if (!/[a-z]/.test(pwd)) return "Password must include at least one lowercase letter.";
+  if (!/\d/.test(pwd)) return "Password must include at least one number.";
+  return null;
+}
 
 function passwordStrengthLabel(pwd: string): { label: string; score: number } {
   let score = 0;
@@ -60,9 +76,19 @@ export function CitizenAuthCard({
   const [pendingEmail, setPendingEmail] = useState("");
   const [maskedEmail, setMaskedEmail] = useState("");
   const [cooldown, setCooldown] = useState(60);
+  const [lockoutSeconds, setLockoutSeconds] = useState(0);
+  const [showStaffHint, setShowStaffHint] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+
+  useEffect(() => {
+    if (lockoutSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setLockoutSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockoutSeconds]);
 
   // Login fields
   const [identifier, setIdentifier] = useState("");
@@ -83,6 +109,7 @@ export function CitizenAuthCard({
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotStep, setForgotStep] = useState<"email" | "reset">("email");
   const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotCooldown, setForgotCooldown] = useState(60);
   const [forgotNewPwd, setForgotNewPwd] = useState("");
   const [forgotConfirmPwd, setForgotConfirmPwd] = useState("");
   const [forgotError, setForgotError] = useState<string | null>(null);
@@ -100,8 +127,9 @@ export function CitizenAuthCard({
   };
 
   const handleLogin = async () => {
-    if (submittingRef.current) return;
+    if (submittingRef.current || lockoutSeconds > 0) return;
     setError(null);
+    setShowStaffHint(false);
     if (!identifier.trim() || !loginPassword) {
       setError("Enter your email or mobile number and password.");
       return;
@@ -119,21 +147,52 @@ export function CitizenAuthCard({
         handleSignedIn(res.data.user);
       }
     } catch (err) {
+      if (err instanceof ApiClientError && err.statusCode === 423) {
+        const dataRetry =
+          err.data && typeof err.data === "object" && "retry_after_seconds" in err.data
+            ? Number((err.data as { retry_after_seconds?: unknown }).retry_after_seconds)
+            : NaN;
+        if (Number.isFinite(dataRetry) && dataRetry > 0) {
+          setLockoutSeconds(Math.ceil(dataRetry));
+        } else {
+          const match = err.message.match(/(\d+)\s*seconds/i);
+          setLockoutSeconds(match ? Number(match[1]) : 300);
+        }
+      }
       if (err instanceof ApiClientError && err.statusCode === 403 && err.data && typeof err.data === "object") {
         const d = err.data as { verification_required?: boolean; email_masked?: string };
-        if (d.verification_required && identifier.includes("@")) {
-          setPendingEmail(identifier.trim().toLowerCase());
-          setMaskedEmail(d.email_masked ?? identifier.trim().toLowerCase());
-          setCooldown(0);
-          setStep("otp");
-          setError("Please verify your email with the OTP sent to you (or click Resend OTP).");
+        if (d.verification_required) {
+          if (identifier.includes("@")) {
+            setPendingEmail(identifier.trim().toLowerCase());
+            setMaskedEmail(d.email_masked ?? identifier.trim().toLowerCase());
+            setCooldown(0);
+            setStep("otp");
+            setError("Please verify your email with the OTP sent to you (or click Resend OTP).");
+            return;
+          }
+          setError(
+            `Please verify your email (${d.email_masked ?? "registered email"}) first — enter your email address above to enter the OTP.`,
+          );
           return;
         }
       }
-      setError(err instanceof Error ? err.message : "Sign in failed.");
+      const msg = err instanceof Error ? err.message : "Sign in failed.";
+      if (msg.toLowerCase().includes("staff / admin login") || msg.toLowerCase().includes("government officials")) {
+        setShowStaffHint(true);
+      }
+      setError(msg);
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
+    }
+  };
+
+  const handleGoogleCredential = async (idToken: string) => {
+    setError(null);
+    setShowStaffHint(false);
+    const res = await loginWithGoogle(idToken);
+    if (res.data?.user) {
+      handleSignedIn(res.data.user);
     }
   };
 
@@ -154,6 +213,11 @@ export function CitizenAuthCard({
     }
     if (regPassword !== confirmPassword) {
       setError("Password and confirm password do not match.");
+      return;
+    }
+    const policyErr = validatePasswordClient(regPassword);
+    if (policyErr) {
+      setError(policyErr);
       return;
     }
     submittingRef.current = true;
@@ -347,8 +411,25 @@ export function CitizenAuthCard({
                     </button>
                   </div>
 
-                  {error && (
-                    <p
+                  {lockoutSeconds > 0 && (
+                    <div
+                      role="alert"
+                      className="flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-bold"
+                      style={{
+                        backgroundColor: "var(--jm-status-danger-bg)",
+                        borderColor: "var(--jm-status-danger-border)",
+                        color: "var(--jm-status-danger)",
+                      }}
+                    >
+                      <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="tabular-nums">
+                        Account temporarily locked — retry in {formatMmSs(lockoutSeconds)}
+                      </span>
+                    </div>
+                  )}
+
+                  {error && lockoutSeconds === 0 && (
+                    <div
                       role="alert"
                       className="flex items-start gap-2 rounded-xl border px-3 py-2 text-xs font-semibold"
                       style={{
@@ -358,26 +439,36 @@ export function CitizenAuthCard({
                       }}
                     >
                       <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>{error}</span>
-                    </p>
+                      <div className="space-y-1">
+                        <p>{error}</p>
+                        {showStaffHint && (
+                          <Link
+                            href="/staff/login"
+                            className="inline-flex items-center gap-1 font-bold underline"
+                            style={{ color: "var(--jm-primary)" }}
+                          >
+                            <span>Go to Staff / Admin Login</span>
+                            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          </Link>
+                        )}
+                      </div>
+                    </div>
                   )}
 
-                  <ActionButton type="submit" isLoading={submitting} className="w-full">
+                  <ActionButton
+                    type="submit"
+                    disabled={lockoutSeconds > 0}
+                    isLoading={submitting}
+                    className="w-full"
+                  >
                     Sign In
                   </ActionButton>
 
-                  <ActionButton
-                    variant="outline"
-                    className="w-full"
-                    onClick={() =>
-                      showToast(
-                        "info",
-                        "Google Sign-In activates once OAuth credentials are configured on the server.",
-                      )
-                    }
-                  >
-                    Continue with Google
-                  </ActionButton>
+                  <GoogleSignInButton
+                    disabled={lockoutSeconds > 0 || submitting}
+                    onCredential={handleGoogleCredential}
+                    onError={(msg) => setError(msg)}
+                  />
                 </form>
               ) : (
                 <form
@@ -439,9 +530,14 @@ export function CitizenAuthCard({
                       value={regPassword}
                       onChange={(e) => setRegPassword(e.target.value)}
                     />
-                    {regPassword && (
+                    {regPassword ? (
                       <p className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>
-                        Strength: <span style={{ color: "var(--jm-primary)" }}>{strength.label}</span>
+                        Strength: <span style={{ color: "var(--jm-primary)" }}>{strength.label}</span>{" "}
+                        · Use 8+ chars with uppercase, lowercase &amp; a number
+                      </p>
+                    ) : (
+                      <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
+                        8+ characters with uppercase, lowercase, and a number.
                       </p>
                     )}
                   </div>
@@ -585,8 +681,14 @@ export function CitizenAuthCard({
                   setForgotError(msg);
                   throw new Error(msg);
                 }
-                await forgotPassword(forgotEmail.trim().toLowerCase());
-                setForgotStep("reset");
+                try {
+                  const res = await forgotPassword(forgotEmail.trim().toLowerCase());
+                  setForgotCooldown(res.data?.resend_cooldown_seconds ?? 60);
+                  setForgotStep("reset");
+                } catch (err) {
+                  setForgotError(err instanceof Error ? err.message : "Could not send reset OTP.");
+                  throw err;
+                }
               }}
             >
               Send Reset OTP
@@ -596,20 +698,36 @@ export function CitizenAuthCard({
           <div className="space-y-4">
             <PasswordInput
               label="New Password"
+              autoComplete="new-password"
               value={forgotNewPwd}
               onChange={(e) => setForgotNewPwd(e.target.value)}
             />
             <PasswordInput
               label="Confirm New Password"
+              autoComplete="new-password"
               value={forgotConfirmPwd}
               onChange={(e) => setForgotConfirmPwd(e.target.value)}
             />
+            <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
+              Use 8+ characters with uppercase, lowercase, and a number.
+            </p>
             <OtpCodeInput
               maskedEmail={forgotEmail}
+              initialCooldown={forgotCooldown}
               submitLabel="Reset Password"
               error={forgotError}
               onSubmit={async (otp) => {
                 setForgotError(null);
+                if (forgotNewPwd !== forgotConfirmPwd) {
+                  const msg = "New password and confirm password do not match.";
+                  setForgotError(msg);
+                  throw new Error(msg);
+                }
+                const policyErr = validatePasswordClient(forgotNewPwd);
+                if (policyErr) {
+                  setForgotError(policyErr);
+                  throw new Error(policyErr);
+                }
                 try {
                   await resetPassword({
                     email: forgotEmail.trim().toLowerCase(),

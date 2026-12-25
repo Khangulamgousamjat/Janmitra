@@ -385,3 +385,71 @@ def test_google_auth_safe_unconfigured_and_onboarding_gate(auth_client) -> None:
     assert onb.status_code == 200
     assert onb.json()["data"]["user"]["must_complete_profile"] is False
     assert onb.json()["data"]["user"]["mobile_e164"] == "+919898989898"
+
+
+def test_google_tokeninfo_verifier_checks_audience_and_expiry(
+    auth_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import time
+    from urllib import request as urllib_request
+
+    from app.core.config import get_settings
+
+    client, _ = auth_client
+    auth_service.set_google_token_verifier(None)
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id.apps.googleusercontent.com")
+    get_settings.cache_clear()
+
+    class _FakeResp:
+        def __init__(self, payload: dict) -> None:
+            self._data = json.dumps(payload).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    # Wrong audience must be rejected with 401
+    monkeypatch.setattr(
+        urllib_request,
+        "urlopen",
+        lambda *_a, **_kw: _FakeResp(
+            {
+                "aud": "other-client.apps.googleusercontent.com",
+                "iss": "https://accounts.google.com",
+                "sub": "g-bad-aud",
+                "email": "bad@example.com",
+                "email_verified": "true",
+                "exp": str(int(time.time()) + 3600),
+            }
+        ),
+    )
+    assert (
+        client.post("/api/v1/auth/google", json={"id_token": "token-with-bad-aud"}).status_code
+        == 401
+    )
+
+    # Matching audience & valid expiry succeeds
+    monkeypatch.setattr(
+        urllib_request,
+        "urlopen",
+        lambda *_a, **_kw: _FakeResp(
+            {
+                "aud": "test-client-id.apps.googleusercontent.com",
+                "iss": "https://accounts.google.com",
+                "sub": "g-good-123",
+                "email": "realuser@example.com",
+                "email_verified": "true",
+                "name": "Ravi Joshi",
+                "exp": str(int(time.time()) + 3600),
+            }
+        ),
+    )
+    ok = client.post("/api/v1/auth/google", json={"id_token": "valid-google-id-token"})
+    assert ok.status_code == 200
+    assert ok.json()["data"]["user"]["email"] == "realuser@example.com"

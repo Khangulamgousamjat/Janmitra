@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { isValidEmail } from "@janmitra/shared";
 import { ArrowLeft, Lock, ShieldCheck } from "lucide-react";
 import { OtpCodeInput } from "@/components/auth/OtpCodeInput";
 import { AshokaChakraBackdrop } from "@/components/brand/AshokaChakraBackdrop";
@@ -11,9 +12,16 @@ import { FooterBar } from "@/components/layout/FooterBar";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { ActionButton } from "@/components/ui/ActionButton";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { ApiClientError } from "@/lib/apiClient";
-import { loginWithPassword, resendOtp, verifyOtp } from "@/lib/authApi";
+import {
+  forgotPassword,
+  loginWithPassword,
+  resendOtp,
+  resetPassword,
+  verifyOtp,
+} from "@/lib/authApi";
 
 function formatMmSs(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60);
@@ -41,6 +49,15 @@ export default function StaffLoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submittingRef = useRef(false);
+
+  // Forgot password modal (official email OTP reset)
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotStep, setForgotStep] = useState<"email" | "reset">("email");
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotCooldown, setForgotCooldown] = useState(60);
+  const [forgotNewPwd, setForgotNewPwd] = useState("");
+  const [forgotConfirmPwd, setForgotConfirmPwd] = useState("");
+  const [forgotError, setForgotError] = useState<string | null>(null);
 
   useEffect(() => {
     if (lockoutSeconds <= 0) return;
@@ -201,6 +218,22 @@ export default function StaffLoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
               />
 
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotEmail(officialEmail.trim());
+                    setForgotStep("email");
+                    setForgotError(null);
+                    setForgotOpen(true);
+                  }}
+                  className="text-xs font-bold underline underline-offset-4 hover:no-underline"
+                  style={{ color: "var(--jm-primary)" }}
+                >
+                  Forgot Password?
+                </button>
+              </div>
+
               {error && lockoutSeconds === 0 && (
                 <p role="alert" className="text-xs font-semibold" style={{ color: "var(--jm-status-danger)" }}>
                   {error}
@@ -261,6 +294,119 @@ export default function StaffLoginPage() {
       </main>
 
       <FooterBar />
+
+      <ModalPortal
+        open={forgotOpen}
+        title="Reset Official Password"
+        onClose={() => setForgotOpen(false)}
+      >
+        {forgotStep === "email" ? (
+          <div className="space-y-4">
+            <p className="text-sm" style={{ color: "var(--jm-text-muted)" }}>
+              Enter your registered official email to receive a one-time reset code.
+            </p>
+            <input
+              type="email"
+              aria-label="Official registered email"
+              value={forgotEmail}
+              onChange={(e) => setForgotEmail(e.target.value)}
+              placeholder="officer@gov.in"
+              className="min-h-11 w-full rounded-xl border px-3.5 text-base"
+              style={{ borderColor: "var(--jm-border-strong)" }}
+            />
+            {forgotError && (
+              <p role="alert" className="text-xs font-semibold" style={{ color: "var(--jm-status-danger)" }}>
+                {forgotError}
+              </p>
+            )}
+            <ActionButton
+              className="w-full"
+              onAction={async () => {
+                setForgotError(null);
+                if (!isValidEmail(forgotEmail)) {
+                  const msg = "Enter a valid official email address.";
+                  setForgotError(msg);
+                  throw new Error(msg);
+                }
+                try {
+                  const res = await forgotPassword(forgotEmail.trim().toLowerCase());
+                  setForgotCooldown(res.data?.resend_cooldown_seconds ?? 60);
+                  setForgotStep("reset");
+                } catch (err) {
+                  setForgotError(err instanceof Error ? err.message : "Could not send reset OTP.");
+                  throw err;
+                }
+              }}
+            >
+              Send Reset OTP
+            </ActionButton>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <PasswordInput
+              label="New Password"
+              autoComplete="new-password"
+              value={forgotNewPwd}
+              onChange={(e) => setForgotNewPwd(e.target.value)}
+            />
+            <PasswordInput
+              label="Confirm New Password"
+              autoComplete="new-password"
+              value={forgotConfirmPwd}
+              onChange={(e) => setForgotConfirmPwd(e.target.value)}
+            />
+            <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
+              Use 8+ characters with uppercase, lowercase, and a number.
+            </p>
+            <OtpCodeInput
+              maskedEmail={forgotEmail}
+              initialCooldown={forgotCooldown}
+              submitLabel="Reset Password"
+              error={forgotError}
+              onSubmit={async (otp) => {
+                setForgotError(null);
+                if (forgotNewPwd !== forgotConfirmPwd) {
+                  const msg = "New password and confirm password do not match.";
+                  setForgotError(msg);
+                  throw new Error(msg);
+                }
+                if (
+                  forgotNewPwd.length < 8 ||
+                  !/[A-Z]/.test(forgotNewPwd) ||
+                  !/[a-z]/.test(forgotNewPwd) ||
+                  !/\d/.test(forgotNewPwd)
+                ) {
+                  const msg = "Password must be 8+ chars with uppercase, lowercase, and a number.";
+                  setForgotError(msg);
+                  throw new Error(msg);
+                }
+                try {
+                  await resetPassword({
+                    email: forgotEmail.trim().toLowerCase(),
+                    otp,
+                    new_password: forgotNewPwd,
+                    confirm_password: forgotConfirmPwd,
+                  });
+                  showToast("success", "Password reset successfully. Please sign in.");
+                  setForgotOpen(false);
+                  setForgotNewPwd("");
+                  setForgotConfirmPwd("");
+                } catch (err) {
+                  setForgotError(err instanceof Error ? err.message : "Reset failed.");
+                  throw err;
+                }
+              }}
+              onResend={async () => {
+                const res = await resendOtp({
+                  email: forgotEmail.trim().toLowerCase(),
+                  purpose: "PASSWORD_RESET",
+                });
+                return res.data?.resend_cooldown_seconds ?? 60;
+              }}
+            />
+          </div>
+        )}
+      </ModalPortal>
     </div>
   );
 }

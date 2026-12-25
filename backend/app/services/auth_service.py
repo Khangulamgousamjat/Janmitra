@@ -1,5 +1,9 @@
 """Domain logic for Phase 5 auth (4-Login Model, Email OTP MFA, Lockout, Sessions)."""
 
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -692,6 +696,8 @@ def verify_otp_action(
                 error_code=ErrorCode.FORBIDDEN,
                 status_code=403,
             )
+        if user.email_verified_at is None:
+            user.email_verified_at = now
         _clear_lockout(db, clean_email)
         issued = _issue_session(db, user, device_label)
         _write_audit(
@@ -738,6 +744,75 @@ def resend_otp_code(db: Session, *, email: str, purpose_str: str) -> dict[str, A
     }
 
 
+def _verify_google_id_token_via_tokeninfo(id_token: str) -> dict[str, Any]:
+    """Verify a Google Identity Services ID token over HTTPS against Google's tokeninfo endpoint."""
+    settings = get_settings()
+    if not settings.google_client_id:
+        raise AppError(
+            message="Google Sign-In is not configured on this server.",
+            error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
+            status_code=503,
+        )
+    url = "https://oauth2.googleapis.com/tokeninfo?" + urllib.parse.urlencode(
+        {"id_token": id_token}
+    )
+    req = urllib.request.Request(url, headers={"Accept": "application/json"}, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
+            claims = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise AppError(
+            message="Google sign-in token is invalid or expired. Please try again.",
+            error_code=ErrorCode.UNAUTHORIZED,
+            status_code=401,
+        ) from exc
+    except (OSError, ValueError) as exc:
+        raise AppError(
+            message="Could not verify Google sign-in right now. Please retry.",
+            error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
+            status_code=503,
+        ) from exc
+
+    aud = str(claims.get("aud", "")).strip()
+    iss = str(claims.get("iss", "")).strip()
+    exp_raw = claims.get("exp")
+    if aud != settings.google_client_id:
+        raise AppError(
+            message="Google token audience does not match this portal.",
+            error_code=ErrorCode.UNAUTHORIZED,
+            status_code=401,
+        )
+    if iss not in {"accounts.google.com", "https://accounts.google.com"}:
+        raise AppError(
+            message="Google identity issuer could not be verified.",
+            error_code=ErrorCode.UNAUTHORIZED,
+            status_code=401,
+        )
+    try:
+        exp_ts = int(exp_raw)
+    except (TypeError, ValueError) as exc:
+        raise AppError(
+            message="Google sign-in token expiry is invalid.",
+            error_code=ErrorCode.UNAUTHORIZED,
+            status_code=401,
+        ) from exc
+    if exp_ts <= int(datetime.now(UTC).timestamp()):
+        raise AppError(
+            message="Google sign-in token has expired. Please try again.",
+            error_code=ErrorCode.UNAUTHORIZED,
+            status_code=401,
+        )
+
+    email_verified_val = claims.get("email_verified")
+    email_verified = email_verified_val is True or str(email_verified_val).lower() == "true"
+    return {
+        "sub": str(claims.get("sub", "")).strip(),
+        "email": str(claims.get("email", "")).strip(),
+        "email_verified": email_verified,
+        "name": str(claims.get("name", "")).strip(),
+    }
+
+
 def login_with_google(
     db: Session,
     *,
@@ -745,13 +820,17 @@ def login_with_google(
     device_label: str,
     correlation_id: str,
 ) -> tuple[dict[str, Any], IssuedSession]:
-    if _google_verifier is None:
+    settings = get_settings()
+    if _google_verifier is not None:
+        claims = _google_verifier(id_token)
+    elif settings.google_client_id:
+        claims = _verify_google_id_token_via_tokeninfo(id_token)
+    else:
         raise AppError(
             message="Google Sign-In is not configured on this server.",
             error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
             status_code=503,
         )
-    claims = _google_verifier(id_token)
     subject = str(claims.get("sub", "")).strip()
     email = normalize_email(str(claims.get("email", "")))
     email_verified = bool(claims.get("email_verified"))

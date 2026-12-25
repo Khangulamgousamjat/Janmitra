@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
 import { JanMitraLogo } from "@/components/brand/JanMitraLogo";
 import { LanguageShutterDropdown } from "@/components/brand/LanguageShutterDropdown";
 import { ThemeSwatchPicker } from "@/components/brand/ThemeSwatchPicker";
 import { useAppUi } from "@/components/providers/AppUiProvider";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 
 /**
  * Clean Solid Sticky Header (APR-048, APR-051, APR-052):
@@ -20,6 +21,13 @@ export function SiteHeader() {
   const { t, locale } = useAppUi();
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const sessionUser = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const authHref = sessionUser?.workspace_path ?? "/login";
+  const authLabel = sessionUser ? "Dashboard" : t.signIn;
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -106,11 +114,11 @@ export function SiteHeader() {
           </div>
           <LanguageShutterDropdown />
           <Link
-            href="/login"
+            href={authHref}
             className="hidden min-h-10 items-center justify-center rounded-full px-4 text-sm font-semibold text-white transition-opacity hover:opacity-95 sm:inline-flex"
             style={{ backgroundColor: "var(--jm-primary)" }}
           >
-            {t.signIn}
+            {authLabel}
           </Link>
         </div>
       </div>
@@ -165,12 +173,12 @@ export function SiteHeader() {
           >
             <ThemeSwatchPicker />
             <Link
-              href="/login"
+              href={authHref}
               onClick={() => setDrawerOpen(false)}
               className="inline-flex min-h-10 items-center justify-center rounded-full px-5 text-sm font-semibold text-white"
               style={{ backgroundColor: "var(--jm-primary)" }}
             >
-              {t.signIn}
+              {authLabel}
             </Link>
           </div>
         </div>

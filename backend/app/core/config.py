@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     langfuse_secret_key: str = ""
     langfuse_host: str = ""
 
+    # Google Sign-In OAuth client ID (verified server-side via Google tokeninfo HTTPS)
+    google_client_id: str = ""
+
     # Storage & malware scan
     storage_backend: str = "local_private"
     storage_bucket: str = ""

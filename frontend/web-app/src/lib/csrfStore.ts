@@ -9,7 +9,19 @@
  *   makes every authenticated mutation work seamlessly across both same-origin and cross-origin.
  */
 
+export interface SessionPreview {
+  display_name: string;
+  role: string;
+  workspace_path: string;
+}
+
 let inMemoryCsrfToken: string | undefined;
+let inMemorySessionPreview: SessionPreview | null = null;
+const sessionListeners = new Set<() => void>();
+
+function notifySessionListeners(): void {
+  sessionListeners.forEach((fn) => fn());
+}
 
 export function setCsrfToken(token: string | null | undefined): void {
   if (token && token.trim()) {
@@ -19,6 +31,32 @@ export function setCsrfToken(token: string | null | undefined): void {
 
 export function clearCsrfToken(): void {
   inMemoryCsrfToken = undefined;
+  if (inMemorySessionPreview !== null) {
+    inMemorySessionPreview = null;
+    notifySessionListeners();
+  }
+}
+
+export function setSessionPreview(user: SessionPreview | null | undefined): void {
+  inMemorySessionPreview = user
+    ? {
+        display_name: user.display_name,
+        role: user.role,
+        workspace_path: user.workspace_path,
+      }
+    : null;
+  notifySessionListeners();
+}
+
+export function getSessionPreview(): SessionPreview | null {
+  return inMemorySessionPreview;
+}
+
+export function subscribeSessionPreview(listener: () => void): () => void {
+  sessionListeners.add(listener);
+  return () => {
+    sessionListeners.delete(listener);
+  };
 }
 
 export function getCsrfToken(): string | undefined {

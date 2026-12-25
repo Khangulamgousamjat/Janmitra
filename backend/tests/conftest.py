@@ -27,6 +27,7 @@ _TEST_ENV_DEFAULTS = {
     "LANGFUSE_PUBLIC_KEY": "",
     "LANGFUSE_SECRET_KEY": "",
     "LANGFUSE_HOST": "",
+    "GOOGLE_CLIENT_ID": "",
 }
 
 for _key, _value in _TEST_ENV_DEFAULTS.items():

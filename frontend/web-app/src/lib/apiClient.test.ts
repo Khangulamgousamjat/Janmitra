@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkEvidenceFileExtension,
   EVIDENCE_LIMITS,
+  isValidIndianMobile,
   normalizeApiError,
   normalizeRole,
   sanitizeGrievanceId,
@@ -48,5 +49,26 @@ describe("@janmitra/shared Phase 1 contracts", () => {
     expect(err.code).toBe("FORBIDDEN");
     expect(err.correlationId).toBe("cid-42");
     expect(err.message).toContain("permission");
+
+    // Preserves safe, actionable backend auth messages
+    const authErr = normalizeApiError({
+      error_code: "UNAUTHORIZED",
+      message: "Invalid credentials. Please check your details and try again.",
+    });
+    expect(authErr.message).toBe("Invalid credentials. Please check your details and try again.");
+
+    // Still blocks internal stack traces / SQL / internal error codes
+    const internalErr = normalizeApiError({
+      error_code: "UNEXPECTED_INTERNAL_FAILURE",
+      message: "Traceback (most recent call last): psycopg error",
+    });
+    expect(internalErr.message).not.toContain("Traceback");
+    expect(internalErr.message).not.toContain("psycopg");
+  });
+
+  it("accepts Indian mobile numbers with or without +91 prefix", () => {
+    expect(isValidIndianMobile("9876543210")).toBe(true);
+    expect(isValidIndianMobile("+91 98765 43210")).toBe(true);
+    expect(isValidIndianMobile("1234567890")).toBe(false);
   });
 });

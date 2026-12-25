@@ -29,6 +29,8 @@ export function OtpCodeInput({
   const [cooldown, setCooldown] = useState(initialCooldown);
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
+  const [resendError, setResendError] = useState<string | null>(null);
+  const [resendNotice, setResendNotice] = useState<string | null>(null);
   const submittingRef = useRef(false);
 
   useEffect(() => {
@@ -42,9 +44,16 @@ export function OtpCodeInput({
   const handleResend = async () => {
     if (cooldown > 0 || resending) return;
     setResending(true);
+    setResendError(null);
+    setResendNotice(null);
     try {
       const next = await onResend();
       setCooldown(next);
+      setResendNotice("A new 6-digit verification code has been sent.");
+    } catch (err) {
+      setResendError(
+        err instanceof Error ? err.message : "Could not resend OTP right now. Please retry.",
+      );
     } finally {
       setResending(false);
     }
@@ -126,7 +135,7 @@ export function OtpCodeInput({
         {submitLabel}
       </ActionButton>
 
-      <div className="flex items-center justify-center">
+      <div className="flex flex-col items-center gap-1.5">
         <button
           type="button"
           onClick={() => void handleResend()}
@@ -139,6 +148,16 @@ export function OtpCodeInput({
             {cooldown > 0 ? `Resend OTP in ${cooldown}s` : "Resend OTP"}
           </span>
         </button>
+        {resendNotice && (
+          <p className="text-xs font-semibold" style={{ color: "var(--jm-status-ok)" }}>
+            {resendNotice}
+          </p>
+        )}
+        {resendError && (
+          <p role="alert" className="text-center text-xs font-semibold" style={{ color: "var(--jm-status-danger)" }}>
+            {resendError}
+          </p>
+        )}
       </div>
     </form>
   );

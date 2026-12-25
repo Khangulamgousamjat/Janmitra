@@ -39,14 +39,36 @@ export function sanitizeGrievanceId(raw: string): string {
   return raw.replace(/\s+/g, "").toUpperCase();
 }
 
+const INTERNAL_ONLY_CODES = new Set([
+  "UNEXPECTED_INTERNAL_FAILURE",
+  "MALFORMED_MODEL_OUTPUT",
+]);
+
+const UNSAFE_MESSAGE_RE =
+  /traceback|sqlalchemy|psycopg|stack\s*trace|exception|syntax\s*error|\bselect\s+.+\s+from\b|\binsert\s+into\b|file\s+"|secret_key|smtp_password/i;
+
+function pickSafeServerMessage(raw: unknown, code: string): string | null {
+  if (INTERNAL_ONLY_CODES.has(code)) return null;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 240) return null;
+  if (UNSAFE_MESSAGE_RE.test(trimmed)) return null;
+  return trimmed;
+}
+
 export function normalizeApiError(payload: Partial<ApiEnvelope<unknown>> | null | undefined): {
   code: string;
   message: string;
   correlationId: string | null;
 } {
-  const code = typeof payload?.error_code === "string" ? payload.error_code : "UNEXPECTED_INTERNAL_FAILURE";
+  const code =
+    typeof payload?.error_code === "string"
+      ? payload.error_code
+      : "UNEXPECTED_INTERNAL_FAILURE";
   const mappedMessage =
-    ERROR_COPY_MAP[code] ?? "Something went wrong on our side. Your draft is safe — please retry.";
+    pickSafeServerMessage(payload?.message, code) ??
+    ERROR_COPY_MAP[code] ??
+    "Something went wrong on our side. Your draft is safe — please retry.";
   const correlationId =
     typeof payload?.metadata?.correlation_id === "string"
       ? payload.metadata.correlation_id

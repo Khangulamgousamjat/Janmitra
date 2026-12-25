@@ -1,6 +1,6 @@
 import { JANMITRA_API_PATHS } from "@janmitra/shared";
 import { apiRequest } from "@/lib/apiClient";
-import { clearCsrfToken, getCsrfToken, setCsrfToken } from "@/lib/csrfStore";
+import { clearCsrfToken, getCsrfToken, setCsrfToken, setSessionPreview } from "@/lib/csrfStore";
 
 export interface AuthUserProfile {
   id: string;
@@ -73,6 +73,9 @@ export async function loginWithPassword(payload: {
     body: payload,
   });
   setCsrfToken(res.data?.csrf_token);
+  if (res.data?.user) {
+    setSessionPreview(res.data.user);
+  }
   return res;
 }
 
@@ -92,6 +95,9 @@ export async function verifyOtp(payload: {
     body: payload,
   });
   setCsrfToken(res.data?.csrf_token);
+  if (payload.purpose === "STAFF_LOGIN_MFA" && res.data?.user) {
+    setSessionPreview(res.data.user);
+  }
   return res;
 }
 
@@ -104,6 +110,21 @@ export async function resendOtp(payload: { email: string; purpose: OtpPurpose })
     method: "POST",
     body: payload,
   });
+}
+
+export async function loginWithGoogle(idToken: string) {
+  const res = await apiRequest<{
+    csrf_token: string;
+    user: AuthUserProfile;
+  }>(JANMITRA_API_PATHS.authGoogle, {
+    method: "POST",
+    body: { id_token: idToken },
+  });
+  setCsrfToken(res.data?.csrf_token);
+  if (res.data?.user) {
+    setSessionPreview(res.data.user);
+  }
+  return res;
 }
 
 export async function completeGoogleOnboarding(payload: {
@@ -161,6 +182,7 @@ export async function fetchMe() {
     JANMITRA_API_PATHS.authMe,
   );
   setCsrfToken(res.data?.csrf_token);
+  setSessionPreview(res.data?.user ?? null);
   return res;
 }
 
