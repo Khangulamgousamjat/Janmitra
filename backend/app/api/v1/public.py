@@ -1,19 +1,22 @@
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.envelope import make_success_response
+from app.core.errors import AppError, ErrorCode
 from app.db.seed.csv_loader import NANDED_TALUKAS, load_categories_csv, load_departments_csv
 from app.db.session import get_session_factory
 from app.models.governance import PortalAnnouncement, PortalAsset, PortalLeadership
 from app.models.identity import Department, Jurisdiction
 from app.models.reference import Category, CategoryPolicyVersion
 from app.services.captcha_service import get_public_security_config
+from app.services.translate_service import translate_batch
 
 router = APIRouter(prefix="/public", tags=["public"])
 
@@ -310,6 +313,45 @@ async def get_public_portal_config(request: Request) -> dict[str, Any]:
             "profile": settings.app_profile,
         },
         message="Portal configuration loaded.",
+        correlation_id=_cid(request),
+        schema_version=settings.schema_version,
+    )
+
+
+class TranslateRequest(BaseModel):
+    texts: list[str] = Field(min_length=1, max_length=40)
+    target_lang: Literal["en", "hi", "mr"]
+
+    @field_validator("texts")
+    @classmethod
+    def _validate_texts(cls, values: list[str]) -> list[str]:
+        total = 0
+        for item in values:
+            if len(item) > 2000:
+                raise ValueError("Each text item must be 2000 characters or fewer.")
+            total += len(item)
+        if total > 12000:
+            raise ValueError("Combined translation request must not exceed 12,000 characters.")
+        return values
+
+
+@router.post("/translate")
+def translate_public_texts(payload: TranslateRequest, request: Request) -> dict[str, Any]:
+    """Free on-demand dynamic EN/HI/MR translation (Groq Llama 3.1 -> Gemini fallback, cached)."""
+    settings = get_settings()
+    try:
+        data = translate_batch(texts=payload.texts, target_lang=payload.target_lang)
+    except AppError:
+        raise
+    except Exception as exc:
+        raise AppError(
+            message="Translation service is temporarily unavailable.",
+            error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
+            status_code=503,
+        ) from exc
+    return make_success_response(
+        data=data,
+        message="Texts translated.",
         correlation_id=_cid(request),
         schema_version=settings.schema_version,
     )

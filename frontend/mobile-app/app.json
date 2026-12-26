@@ -28,6 +28,7 @@
     },
     "android": {
       "package": "in.janmitra.app",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/icon.png",
         "backgroundColor": "#FCF8F3"

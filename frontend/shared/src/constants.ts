@@ -6,6 +6,8 @@ export const JANMITRA_API_PATHS = {
   publicJurisdictions: "/api/v1/public/jurisdictions",
   publicAnnouncements: "/api/v1/public/announcements",
   publicPortalConfig: "/api/v1/public/portal-config",
+  publicSecurityConfig: "/api/v1/public/security-config",
+  publicTranslate: "/api/v1/public/translate",
   // Auth & Account
   authRegister: "/api/v1/auth/register",
   authLogin: "/api/v1/auth/login",
