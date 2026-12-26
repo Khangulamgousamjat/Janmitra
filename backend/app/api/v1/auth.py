@@ -181,7 +181,7 @@ def verify_otp(
 
 @auth_router.post("/resend-otp")
 def resend_otp(payload: ResendOtpRequest, request: Request, db: DbDep) -> dict[str, Any]:
-    verify_captcha_if_enabled(request, action="resend_otp")
+    # Protected by 60s per-email cooldown + 15/min IP rate limit after initial CAPTCHA.
     data = auth_service.resend_otp_code(db, email=payload.email, purpose_str=payload.purpose)
     return make_success_response(
         data=data,

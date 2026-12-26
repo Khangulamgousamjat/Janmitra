@@ -92,7 +92,7 @@ export function EvidenceUploader({
           type="file"
           multiple
           aria-label="Upload evidence files"
-          accept=".jpg,.jpeg,.png,.mp4,.pdf,image/jpeg,image/png,video/mp4,application/pdf"
+          accept=".jpg,.jpeg,.png,.jfif,.mp4,.m4v,.mov,.pdf,image/jpeg,image/png,video/mp4,application/pdf"
           disabled={disabled || uploading}
           onChange={(e) => void handleFiles(e.target.files)}
           className="sr-only"

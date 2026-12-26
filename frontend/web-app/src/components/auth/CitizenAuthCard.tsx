@@ -115,6 +115,8 @@ export function CitizenAuthCard({
   const [forgotCooldown, setForgotCooldown] = useState(60);
   const [forgotNewPwd, setForgotNewPwd] = useState("");
   const [forgotConfirmPwd, setForgotConfirmPwd] = useState("");
+  const [forgotCaptchaToken, setForgotCaptchaToken] = useState<string | null>(null);
+  const [forgotCaptchaReset, setForgotCaptchaReset] = useState(0);
   const [forgotError, setForgotError] = useState<string | null>(null);
 
   const safeRedirect = sanitizeInternalRedirect(searchParams?.get("redirect"), "/citizen");
@@ -188,7 +190,9 @@ export function CitizenAuthCard({
       }
       setError(msg);
     } finally {
-      setCaptchaReset((v) => v + 1);
+      if (captchaToken) {
+        setCaptchaReset((v) => v + 1);
+      }
       submittingRef.current = false;
       setSubmitting(false);
     }
@@ -251,7 +255,9 @@ export function CitizenAuthCard({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create account.");
     } finally {
-      setCaptchaReset((v) => v + 1);
+      if (captchaToken) {
+        setCaptchaReset((v) => v + 1);
+      }
       submittingRef.current = false;
       setSubmitting(false);
     }
@@ -374,6 +380,7 @@ export function CitizenAuthCard({
                       aria-selected={active}
                       onClick={() => {
                         setTab(key);
+                        setCaptchaToken(null);
                         setError(null);
                       }}
                       lang={locale}
@@ -443,6 +450,7 @@ export function CitizenAuthCard({
                       onClick={() => {
                         setForgotEmail(identifier.includes("@") ? identifier.trim() : "");
                         setForgotStep("email");
+                        setForgotCaptchaToken(null);
                         setForgotError(null);
                         setForgotOpen(true);
                       }}
@@ -726,6 +734,11 @@ export function CitizenAuthCard({
                 {forgotError}
               </p>
             )}
+            <TurnstileWidget
+              action="forgot_password"
+              onVerify={setForgotCaptchaToken}
+              resetSignal={forgotCaptchaReset}
+            />
             <ActionButton
               className="w-full"
               onAction={async () => {
@@ -736,12 +749,19 @@ export function CitizenAuthCard({
                   throw new Error(msg);
                 }
                 try {
-                  const res = await forgotPassword(forgotEmail.trim().toLowerCase());
+                  const res = await forgotPassword(
+                    forgotEmail.trim().toLowerCase(),
+                    forgotCaptchaToken,
+                  );
                   setForgotCooldown(res.data?.resend_cooldown_seconds ?? 60);
                   setForgotStep("reset");
                 } catch (err) {
                   setForgotError(err instanceof Error ? err.message : "Could not send reset OTP.");
                   throw err;
+                } finally {
+                  if (forgotCaptchaToken) {
+                    setForgotCaptchaReset((v) => v + 1);
+                  }
                 }
               }}
             >

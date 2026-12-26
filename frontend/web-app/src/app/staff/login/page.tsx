@@ -62,6 +62,8 @@ export default function StaffLoginPage() {
   const [forgotCooldown, setForgotCooldown] = useState(60);
   const [forgotNewPwd, setForgotNewPwd] = useState("");
   const [forgotConfirmPwd, setForgotConfirmPwd] = useState("");
+  const [forgotCaptchaToken, setForgotCaptchaToken] = useState<string | null>(null);
+  const [forgotCaptchaReset, setForgotCaptchaReset] = useState(0);
   const [forgotError, setForgotError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -113,7 +115,9 @@ export default function StaffLoginPage() {
       }
       setError(err instanceof Error ? err.message : "Authentication failed.");
     } finally {
-      setCaptchaReset((v) => v + 1);
+      if (captchaToken) {
+        setCaptchaReset((v) => v + 1);
+      }
       submittingRef.current = false;
       setSubmitting(false);
     }
@@ -232,6 +236,7 @@ export default function StaffLoginPage() {
                   onClick={() => {
                     setForgotEmail(officialEmail.trim());
                     setForgotStep("email");
+                    setForgotCaptchaToken(null);
                     setForgotError(null);
                     setForgotOpen(true);
                   }}
@@ -334,6 +339,11 @@ export default function StaffLoginPage() {
                 {forgotError}
               </p>
             )}
+            <TurnstileWidget
+              action="forgot_password"
+              onVerify={setForgotCaptchaToken}
+              resetSignal={forgotCaptchaReset}
+            />
             <ActionButton
               className="w-full"
               onAction={async () => {
@@ -344,12 +354,19 @@ export default function StaffLoginPage() {
                   throw new Error(msg);
                 }
                 try {
-                  const res = await forgotPassword(forgotEmail.trim().toLowerCase());
+                  const res = await forgotPassword(
+                    forgotEmail.trim().toLowerCase(),
+                    forgotCaptchaToken,
+                  );
                   setForgotCooldown(res.data?.resend_cooldown_seconds ?? 60);
                   setForgotStep("reset");
                 } catch (err) {
                   setForgotError(err instanceof Error ? err.message : "Could not send reset OTP.");
                   throw err;
+                } finally {
+                  if (forgotCaptchaToken) {
+                    setForgotCaptchaReset((v) => v + 1);
+                  }
                 }
               }}
             >

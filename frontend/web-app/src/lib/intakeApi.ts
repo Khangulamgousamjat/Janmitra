@@ -1,7 +1,33 @@
 import { JANMITRA_API_PATHS } from "@janmitra/shared";
 import { ApiClientError, apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
+import { getCsrfToken, setCsrfToken } from "@/lib/csrfStore";
 import { webEnv } from "@/lib/env";
+
+function activeCsrfToken(): string | undefined {
+  return getCsrfToken() ?? readCsrfCookie();
+}
+
+async function refreshCsrfToken(): Promise<string | undefined> {
+  try {
+    const meResp = await fetch(`${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.authMe}`, {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+    const meJson = (await meResp.json().catch(() => null)) as {
+      data?: { csrf_token?: string };
+    } | null;
+    const refreshed = meJson?.data?.csrf_token;
+    if (meResp.ok && refreshed) {
+      setCsrfToken(refreshed);
+      return refreshed;
+    }
+  } catch {
+    // Best-effort CSRF refresh.
+  }
+  return undefined;
+}
 
 export interface JurisdictionOption {
   code: string;
@@ -123,7 +149,7 @@ export async function createDraft(params: {
   return apiRequest<DraftPayload>(JANMITRA_API_PATHS.drafts, {
     method: "POST",
     body: params,
-    csrfToken: readCsrfCookie(),
+    csrfToken: activeCsrfToken(),
   });
 }
 
@@ -167,7 +193,7 @@ export async function transcribeVoiceNote(
     credentials: "include",
     headers: {
       Accept: "application/json",
-      ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
+      ...(activeCsrfToken() ? { "X-CSRF-Token": activeCsrfToken()! } : {}),
     },
     body: formData,
   });
@@ -200,7 +226,7 @@ export async function updateDraft(
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
-        ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
+        ...(activeCsrfToken() ? { "X-CSRF-Token": activeCsrfToken()! } : {}),
         ...headers,
       },
       body: JSON.stringify({ payload }),
@@ -226,7 +252,7 @@ export async function deleteDraftById(draftId: string, guestDraftToken?: string 
       credentials: "include",
       headers: {
         Accept: "application/json",
-        ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
+        ...(activeCsrfToken() ? { "X-CSRF-Token": activeCsrfToken()! } : {}),
         ...(guestDraftToken ? { "X-Guest-Draft-Token": guestDraftToken } : {}),
       },
     },
@@ -244,7 +270,7 @@ export async function analyseDraft(draftId: string, guestDraftToken?: string | n
       credentials: "include",
       headers: {
         Accept: "application/json",
-        ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
+        ...(activeCsrfToken() ? { "X-CSRF-Token": activeCsrfToken()! } : {}),
         ...(guestDraftToken ? { "X-Guest-Draft-Token": guestDraftToken } : {}),
       },
     },
@@ -266,27 +292,45 @@ export async function uploadEvidenceFile(
   file: File,
   guestDraftToken?: string | null,
 ): Promise<UploadedEvidenceItem> {
-  const formData = new FormData();
-  formData.append("file", file);
-
-  const response = await safeFetch(
-    `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}/uploads`,
-    {
-      method: "POST",
-      credentials: "include",
-      headers: {
-        Accept: "application/json",
-        ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
-        ...(guestDraftToken ? { "X-Guest-Draft-Token": guestDraftToken } : {}),
+  const buildFormData = () => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return fd;
+  };
+  const url = `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}/uploads`;
+  const sendOnce = (csrf?: string) =>
+    safeFetch(
+      url,
+      {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          Accept: "application/json",
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+          ...(guestDraftToken ? { "X-Guest-Draft-Token": guestDraftToken } : {}),
+        },
+        body: buildFormData(),
       },
-      body: formData,
-    },
-    60_000,
-  );
-  const parsed = await response.json().catch(() => null);
+      90_000,
+    );
+
+  let response = await sendOnce(activeCsrfToken());
+  let parsed = await response.json().catch(() => null);
+
+  const rawMsg = typeof parsed?.message === "string" ? parsed.message.toLowerCase() : "";
+  if (response.status === 403 && !guestDraftToken && rawMsg.includes("security token")) {
+    const refreshed = await refreshCsrfToken();
+    if (refreshed) {
+      response = await sendOnce(refreshed);
+      parsed = await response.json().catch(() => null);
+    }
+  }
+
   if (!response.ok || !parsed || parsed.status === "error") {
     throw new ApiClientError({
-      message: parsed?.message ?? "Upload failed. Check file format and limits.",
+      message:
+        parsed?.message ??
+        "Upload failed. Allowed: JPG/PNG photos (max 10 MB), PDF (max 10 MB), MP4 video (max 50 MB).",
       statusCode: response.status,
       errorCode: parsed?.error_code ?? "UNSUPPORTED_MEDIA",
       correlationId: parsed?.metadata?.correlation_id ?? null,
@@ -307,7 +351,7 @@ export async function deleteEvidenceFile(
       credentials: "include",
       headers: {
         Accept: "application/json",
-        ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
+        ...(activeCsrfToken() ? { "X-CSRF-Token": activeCsrfToken()! } : {}),
         ...(guestDraftToken ? { "X-Guest-Draft-Token": guestDraftToken } : {}),
       },
     },

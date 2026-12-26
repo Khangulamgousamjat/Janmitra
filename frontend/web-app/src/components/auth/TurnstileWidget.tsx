@@ -68,18 +68,22 @@ async function fetchPublicSecurityConfig(): Promise<SecurityConfigState> {
   return inflightConfigPromise;
 }
 
-function loadTurnstileScript(): Promise<void> {
-  if (typeof window === "undefined") return Promise.resolve();
-  if (window.turnstile) return Promise.resolve();
+function loadTurnstileScript(): Promise<boolean> {
+  if (typeof window === "undefined") return Promise.resolve(false);
+  if (window.turnstile) return Promise.resolve(true);
 
   const existing = document.querySelector<HTMLScriptElement>(
     'script[data-janmitra-turnstile="true"]',
   );
   if (existing) {
-    return new Promise((resolve) => {
-      existing.addEventListener("load", () => resolve(), { once: true });
-      existing.addEventListener("error", () => resolve(), { once: true });
-    });
+    if (existing.dataset.loadFailed === "true") {
+      existing.remove();
+    } else {
+      return new Promise((resolve) => {
+        existing.addEventListener("load", () => resolve(Boolean(window.turnstile)), { once: true });
+        existing.addEventListener("error", () => resolve(false), { once: true });
+      });
+    }
   }
 
   return new Promise((resolve) => {
@@ -88,8 +92,11 @@ function loadTurnstileScript(): Promise<void> {
     script.async = true;
     script.defer = true;
     script.dataset.janmitraTurnstile = "true";
-    script.onload = () => resolve();
-    script.onerror = () => resolve();
+    script.onload = () => resolve(Boolean(window.turnstile));
+    script.onerror = () => {
+      script.dataset.loadFailed = "true";
+      resolve(false);
+    };
     document.head.appendChild(script);
   });
 }
@@ -104,6 +111,7 @@ interface TurnstileWidgetProps {
  * Cloudflare Turnstile CAPTCHA widget (Web):
  * - Auto-syncs live enabled flag & public site key from GET /api/v1/public/security-config.
  * - Renders nothing cleanly when CAPTCHA_ENABLED=false (local dev before keys are configured).
+ * - Shows a clear warning pill + Retry button if blocked by an ad-blocker or domain mismatch.
  * - Never exposes secrets — verification happens strictly server-side in FastAPI.
  */
 export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: TurnstileWidgetProps) {
@@ -115,6 +123,9 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
   const [cfg, setCfg] = useState<SecurityConfigState>(
     cachedSecurityConfig ?? { loaded: false, enabled: false, siteKey: "" },
   );
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -129,9 +140,19 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
   useEffect(() => {
     if (!cfg.enabled || !cfg.siteKey || !containerRef.current) return;
     let cancelled = false;
+    setLoadFailed(false);
+    setErrorMessage(null);
 
-    void loadTurnstileScript().then(() => {
-      if (cancelled || !containerRef.current || !window.turnstile) return;
+    void loadTurnstileScript().then((loaded) => {
+      if (cancelled || !containerRef.current) return;
+      if (!loaded || !window.turnstile) {
+        setLoadFailed(true);
+        setErrorMessage(
+          "Security check could not load. Disable ad-blockers for this site or retry.",
+        );
+        onVerifyRef.current(null);
+        return;
+      }
       if (widgetIdRef.current) {
         try {
           window.turnstile.remove(widgetIdRef.current);
@@ -139,14 +160,30 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
           // Ignore teardown race.
         }
       }
-      widgetIdRef.current = window.turnstile.render(containerRef.current, {
-        sitekey: cfg.siteKey,
-        theme: "light",
-        action,
-        callback: (token) => onVerifyRef.current(token),
-        "expired-callback": () => onVerifyRef.current(null),
-        "error-callback": () => onVerifyRef.current(null),
-      });
+      try {
+        widgetIdRef.current = window.turnstile.render(containerRef.current, {
+          sitekey: cfg.siteKey,
+          theme: "light",
+          action,
+          callback: (token) => {
+            setLoadFailed(false);
+            setErrorMessage(null);
+            onVerifyRef.current(token);
+          },
+          "expired-callback": () => onVerifyRef.current(null),
+          "error-callback": () => {
+            setLoadFailed(true);
+            setErrorMessage(
+              "Security verification failed to load (domain or network issue). Please retry.",
+            );
+            onVerifyRef.current(null);
+          },
+        });
+      } catch {
+        setLoadFailed(true);
+        setErrorMessage("Security check could not initialize. Please retry.");
+        onVerifyRef.current(null);
+      }
     });
 
     return () => {
@@ -160,7 +197,7 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
         widgetIdRef.current = null;
       }
     };
-  }, [cfg.enabled, cfg.siteKey, action]);
+  }, [cfg.enabled, cfg.siteKey, action, retryNonce]);
 
   useEffect(() => {
     if (resetSignal > 0 && widgetIdRef.current && window.turnstile) {
@@ -178,8 +215,33 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
   }
 
   return (
-    <div className="py-1" aria-label="Security verification">
+    <div className="space-y-2 py-1" aria-label="Security verification">
       <div ref={containerRef} />
+      {loadFailed && errorMessage && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold"
+          style={{
+            backgroundColor: "var(--jm-status-warn-bg)",
+            borderColor: "var(--jm-status-warn-border)",
+            color: "var(--jm-status-warn)",
+          }}
+        >
+          <span>{errorMessage}</span>
+          <button
+            type="button"
+            onClick={() => setRetryNonce((v) => v + 1)}
+            className="rounded-full border px-2.5 py-1 text-[11px] font-bold"
+            style={{
+              backgroundColor: "var(--jm-surface)",
+              borderColor: "var(--jm-status-warn-border)",
+              color: "var(--jm-primary)",
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
     </div>
   );
 }

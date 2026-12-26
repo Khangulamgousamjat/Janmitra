@@ -6,10 +6,12 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Loader2,
   MapPin,
   Printer,
   ShieldCheck,
   Sparkles,
+  X,
 } from "lucide-react";
 import { isValidEmail, isValidIndianMobile } from "@janmitra/shared";
 import { EvidenceUploader } from "@/components/intake/EvidenceUploader";
@@ -101,6 +103,7 @@ export function GrievanceIntakeWizard({
   const [address, setAddress] = useState("");
   const [landmark, setLandmark] = useState("");
   const [gps, setGps] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsLoading, setGpsLoading] = useState(false);
   const [categoryId, setCategoryId] = useState("C001");
   const [uploads, setUploads] = useState<UploadedEvidenceItem[]>([]);
 
@@ -225,6 +228,8 @@ export function GrievanceIntakeWizard({
         address: address.trim(),
         landmark: landmark.trim(),
         category_id: categoryId,
+        latitude: gps?.lat ?? null,
+        longitude: gps?.lng ?? null,
       },
       d.token,
     );
@@ -276,7 +281,9 @@ export function GrievanceIntakeWizard({
       setStep(5);
       showToast("success", `Submitted! Grievance ID: ${rec.public_reference}`);
     } catch (err) {
-      setCaptchaReset((v) => v + 1);
+      if (mode === "GUEST" && captchaToken) {
+        setCaptchaReset((v) => v + 1);
+      }
       const msg = err instanceof Error ? err.message : "Submission failed. Please retry.";
       setError(msg);
       throw err;
@@ -526,26 +533,100 @@ export function GrievanceIntakeWizard({
               <button
                 type="button"
                 aria-label="Use optional GPS location"
+                disabled={gpsLoading}
                 onClick={() => {
                   if (!navigator.geolocation) {
-                    showToast("warning", "GPS is unavailable on this browser.");
+                    showToast("warning", "GPS is unavailable on this browser. Enter address manually.");
                     return;
                   }
+                  setGpsLoading(true);
+                  const onSuccess = (pos: GeolocationPosition) => {
+                    setGps({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+                    setGpsLoading(false);
+                    showToast(
+                      "success",
+                      `Coordinates captured: ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`,
+                    );
+                  };
+                  const onFinalError = (err: GeolocationPositionError) => {
+                    setGpsLoading(false);
+                    if (err.code === 1) {
+                      showToast(
+                        "warning",
+                        "Location permission denied. Allow location in browser settings or enter address manually.",
+                      );
+                    } else if (err.code === 2) {
+                      showToast(
+                        "warning",
+                        "Location unavailable. Turn on device GPS/Location and retry, or enter address manually.",
+                      );
+                    } else if (err.code === 3) {
+                      showToast(
+                        "warning",
+                        "Location request timed out. Move near an open window or enter address manually.",
+                      );
+                    } else {
+                      showToast("warning", "Could not capture location — enter address manually.");
+                    }
+                  };
                   navigator.geolocation.getCurrentPosition(
-                    (pos) => {
-                      setGps({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-                      showToast("success", "Optional issue coordinates captured.");
+                    onSuccess,
+                    (err) => {
+                      if (err.code === 2 || err.code === 3) {
+                        // Retry with network/coarse location (works indoors & faster on mobile).
+                        navigator.geolocation.getCurrentPosition(onSuccess, onFinalError, {
+                          enableHighAccuracy: false,
+                          timeout: 15_000,
+                          maximumAge: 300_000,
+                        });
+                        return;
+                      }
+                      onFinalError(err);
                     },
-                    () => showToast("warning", "Location permission denied — enter address manually."),
+                    {
+                      enableHighAccuracy: true,
+                      timeout: 10_000,
+                      maximumAge: 60_000,
+                    },
                   );
                 }}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border hover:bg-[#f4e9dc]"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border hover:bg-[#f4e9dc] disabled:opacity-60"
                 style={{ borderColor: "var(--jm-border-strong)", color: "var(--jm-primary)" }}
               >
-                <MapPin className="h-4 w-4" aria-hidden="true" />
+                {gpsLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <MapPin className="h-4 w-4" aria-hidden="true" />
+                )}
               </button>
             </div>
           </div>
+
+          {gps && (
+            <div className="flex items-center gap-2">
+              <span
+                className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold tabular-nums"
+                style={{
+                  backgroundColor: "var(--jm-status-ok-bg)",
+                  borderColor: "var(--jm-status-ok-border)",
+                  color: "var(--jm-status-ok)",
+                }}
+              >
+                <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  GPS: {gps.lat.toFixed(5)}, {gps.lng.toFixed(5)}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Clear captured GPS coordinates"
+                  onClick={() => setGps(null)}
+                  className="ml-1 rounded-full p-0.5 hover:opacity-75"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </span>
+            </div>
+          )}
 
           <EvidenceUploader
             items={uploads}

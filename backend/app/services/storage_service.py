@@ -42,20 +42,29 @@ class DetectedFileInfo:
 def detect_file_kind_from_bytes(filename: str, head: bytes) -> DetectedFileInfo:
     """Detect real media type via magic bytes — NEVER trust filename extension alone!"""
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    stripped_head = head.lstrip()
 
-    if head.startswith(b"\xff\xd8\xff") and ext in {"jpg", "jpeg"}:
+    # JPEG / PNG images (magic bytes authoritative; tolerates .jpg/.jpeg/.png aliases from phones)
+    if head.startswith(b"\xff\xd8\xff") and ext in {"jpg", "jpeg", "png", "jfif"}:
         return DetectedFileInfo(FileKind.IMAGE, "image/jpeg", MAX_IMAGE_BYTES, MAX_IMAGES)
-    if head.startswith(b"\x89PNG\r\n\x1a\n") and ext == "png":
+    if head.startswith(b"\x89PNG\r\n\x1a\n") and ext in {"png", "jpg", "jpeg"}:
         return DetectedFileInfo(FileKind.IMAGE, "image/png", MAX_IMAGE_BYTES, MAX_IMAGES)
-    if len(head) >= 12 and head[4:8] == b"ftyp" and ext == "mp4":
+    # MP4 videos (standard ISO BMFF ftyp box)
+    if len(head) >= 12 and head[4:8] == b"ftyp" and ext in {"mp4", "m4v", "mov"}:
         return DetectedFileInfo(FileKind.VIDEO, "video/mp4", MAX_VIDEO_BYTES, MAX_VIDEOS)
-    if head.startswith(b"%PDF-") and ext == "pdf":
+    # PDF documents (allow optional leading BOM/whitespace before %PDF-)
+    if (
+        head.startswith(b"%PDF-")
+        or stripped_head.startswith(b"%PDF-")
+        or stripped_head.startswith(b"\xef\xbb\xbf%PDF-")
+    ) and ext == "pdf":
         return DetectedFileInfo(FileKind.PDF, "application/pdf", MAX_PDF_BYTES, MAX_PDFS)
 
     raise AppError(
         message=(
-            "Unsupported or mismatched file content. Allowed: JPG/PNG photos (max 10), "
-            "MP4 videos (max 3), and PDF documents (max 3)."
+            f"Unsupported or mismatched file format ({ext or 'unknown'}). "
+            "Allowed: JPG/PNG photos (max 10, 10 MB), MP4 videos (max 3, 50 MB), "
+            "and PDF documents (max 3, 10 MB)."
         ),
         error_code=ErrorCode.UNSUPPORTED_MEDIA,
         status_code=415,

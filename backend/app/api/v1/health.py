@@ -28,7 +28,12 @@ async def get_health(request: Request) -> dict[str, Any]:
             "optional": {
                 "llm": settings.llm_provider or "not_configured",
                 "whisper": settings.whisper_provider,
-                "email": "smtp_configured" if settings.smtp_configured else "not_configured",
+                "email": (
+                    f"{settings.email_provider}_configured"
+                    if settings.smtp_configured
+                    else "not_configured"
+                ),
+                "storage": settings.storage_backend,
                 "observability": (
                     "langfuse_configured"
                     if settings.observability_configured
