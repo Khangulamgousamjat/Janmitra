@@ -13,7 +13,7 @@ module.exports = ({ config }) => {
   return {
     ...config,
     extra: {
-      // MOB-OPEN-001: owner must confirm final Android package / iOS bundleIdentifier / EAS projectId before store builds.
+      ...(config.extra || {}),
       apiBaseUrl,
       appProfile,
       googleClientId: (process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || "").trim(),

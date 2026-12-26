@@ -327,12 +327,28 @@ export function CitizenAuthCard({
               </p>
               <h1 className="font-display text-2xl font-extrabold tracking-tight">
                 {step === "otp"
-                  ? "Verify Your Email"
+                  ? locale === "hi"
+                    ? "अपना ईमेल सत्यापित करें"
+                    : locale === "mr"
+                      ? "तुमचा ईमेल पडताळा"
+                      : "Verify Your Email"
                   : step === "onboarding"
-                    ? "Complete Your Profile"
+                    ? locale === "hi"
+                      ? "अपनी प्रोफ़ाइल पूरी करें"
+                      : locale === "mr"
+                        ? "तुमची प्रोफाइल पूर्ण करा"
+                        : "Complete Your Profile"
                     : tab === "login"
-                      ? "Sign In"
-                      : "Create Account"}
+                      ? locale === "hi"
+                        ? "साइन इन करें"
+                        : locale === "mr"
+                          ? "साइन इन करा"
+                          : "Sign In"
+                      : locale === "hi"
+                        ? "खाता बनाएँ"
+                        : locale === "mr"
+                          ? "खाते तयार करा"
+                          : "Create Account"}
               </h1>
             </div>
           </div>
@@ -360,13 +376,24 @@ export function CitizenAuthCard({
                         setTab(key);
                         setError(null);
                       }}
+                      lang={locale}
                       className="min-h-10 rounded-full text-sm font-bold transition-colors"
                       style={{
                         backgroundColor: active ? "var(--jm-primary)" : "transparent",
                         color: active ? "#ffffff" : "var(--jm-text-primary)",
                       }}
                     >
-                      {key === "login" ? "Login" : "Register"}
+                      {key === "login"
+                        ? locale === "hi"
+                          ? "लॉगिन"
+                          : locale === "mr"
+                            ? "लॉगिन"
+                            : "Login"
+                        : locale === "hi"
+                          ? "पंजीकरण"
+                          : locale === "mr"
+                            ? "नोंदणी"
+                            : "Register"}
                     </button>
                   );
                 })}
@@ -381,8 +408,12 @@ export function CitizenAuthCard({
                   }}
                 >
                   <div className="space-y-1.5">
-                    <label htmlFor="citizen-identifier" className="block text-sm font-semibold">
-                      Email or 10-digit Mobile
+                    <label htmlFor="citizen-identifier" lang={locale} className="block text-sm font-semibold">
+                      {locale === "hi"
+                        ? "ईमेल या 10 अंकों का मोबाइल"
+                        : locale === "mr"
+                          ? "ईमेल किंवा 10 अंकी मोबाइल"
+                          : "Email or 10-digit Mobile"}
                     </label>
                     <input
                       id="citizen-identifier"
@@ -400,7 +431,7 @@ export function CitizenAuthCard({
                   </div>
 
                   <PasswordInput
-                    label="Password"
+                    label={locale === "hi" ? "पासवर्ड" : locale === "mr" ? "पासवर्ड" : "Password"}
                     autoComplete="current-password"
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}

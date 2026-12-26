@@ -23,6 +23,7 @@ import {
   resetPassword,
   verifyOtp,
 } from "@/lib/authApi";
+import { STAFF_LOGIN_COPY } from "@/lib/i18nCopy";
 
 function formatMmSs(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60);
@@ -39,7 +40,8 @@ function formatMmSs(totalSeconds: number): string {
  */
 export default function StaffLoginPage() {
   const router = useRouter();
-  const { showToast } = useAppUi();
+  const { locale, showToast } = useAppUi();
+  const c = STAFF_LOGIN_COPY[locale];
 
   const [step, setStep] = useState<"credentials" | "mfa">("credentials");
   const [officialEmail, setOfficialEmail] = useState("");
@@ -162,18 +164,17 @@ export default function StaffLoginPage() {
               <ShieldCheck className="h-5 w-5" aria-hidden="true" />
             </span>
             <div>
-              <p className="text-xs font-bold uppercase tracking-widest" style={{ color: "var(--jm-primary)" }}>
-                Authorised Officials Only
+              <p lang={locale} className="text-xs font-bold uppercase tracking-widest" style={{ color: "var(--jm-primary)" }}>
+                {c.eyebrow}
               </p>
-              <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                Staff / Admin Login
+              <h1 lang={locale} className="font-display text-2xl font-extrabold tracking-tight">
+                {c.title}
               </h1>
             </div>
           </div>
 
-          <p className="mt-3 text-xs leading-relaxed" style={{ color: "var(--jm-text-muted)" }}>
-            Single secure portal for District / Municipal Admin, State Admin, and Developer Main
-            Admin. Your workspace is assigned automatically after mandatory Email OTP verification.
+          <p lang={locale} className="mt-3 text-xs leading-relaxed" style={{ color: "var(--jm-text-muted)" }}>
+            {c.desc}
           </p>
 
           {lockoutSeconds > 0 && (
@@ -202,8 +203,8 @@ export default function StaffLoginPage() {
               }}
             >
               <div className="space-y-1.5">
-                <label htmlFor="staff-email" className="block text-sm font-semibold">
-                  Official Email
+                <label htmlFor="staff-email" lang={locale} className="block text-sm font-semibold">
+                  {c.emailLabel}
                 </label>
                 <input
                   id="staff-email"
@@ -218,7 +219,7 @@ export default function StaffLoginPage() {
               </div>
 
               <PasswordInput
-                label="Password"
+                label={c.passwordLabel}
                 autoComplete="current-password"
                 disabled={lockoutSeconds > 0}
                 value={password}
@@ -234,10 +235,11 @@ export default function StaffLoginPage() {
                     setForgotError(null);
                     setForgotOpen(true);
                   }}
+                  lang={locale}
                   className="text-xs font-bold underline underline-offset-4 hover:no-underline"
                   style={{ color: "var(--jm-primary)" }}
                 >
-                  Forgot Password?
+                  {c.forgot}
                 </button>
               </div>
 
@@ -259,7 +261,7 @@ export default function StaffLoginPage() {
                 isLoading={submitting}
                 className="w-full"
               >
-                Continue to Email OTP
+                {c.continueBtn}
               </ActionButton>
             </form>
           ) : (
@@ -274,13 +276,13 @@ export default function StaffLoginPage() {
                 style={{ color: "var(--jm-primary)" }}
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Back to Credentials</span>
+                <span lang={locale}>{c.backBtn}</span>
               </button>
 
               <OtpCodeInput
                 maskedEmail={maskedEmail}
                 initialCooldown={cooldown}
-                submitLabel="Verify & Sign In"
+                submitLabel={c.verifyBtn}
                 error={error}
                 onSubmit={handleVerifyMfa}
                 onResend={async () => {
@@ -298,9 +300,9 @@ export default function StaffLoginPage() {
             className="mt-6 border-t pt-4 text-center text-xs"
             style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-text-muted)" }}
           >
-            Citizen looking to file or track a complaint?{" "}
-            <Link href="/login" className="font-bold underline" style={{ color: "var(--jm-primary)" }}>
-              Citizen Login
+            <span lang={locale}>{c.citizenPrompt}</span>{" "}
+            <Link href="/login" lang={locale} className="font-bold underline" style={{ color: "var(--jm-primary)" }}>
+              {c.citizenLink}
             </Link>
           </div>
         </div>

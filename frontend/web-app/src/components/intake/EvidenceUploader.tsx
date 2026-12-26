@@ -3,6 +3,8 @@
 import { useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock, FileUp, ShieldAlert, Trash2 } from "lucide-react";
 import { EVIDENCE_LIMITS } from "@janmitra/shared";
+import { useAppUi } from "@/components/providers/AppUiProvider";
+import { UPLOADER_COPY } from "@/lib/i18nCopy";
 import type { UploadedEvidenceItem } from "@/lib/intakeApi";
 
 interface EvidenceUploaderProps {
@@ -30,6 +32,8 @@ export function EvidenceUploader({
   onRemoveFile,
   disabled = false,
 }: EvidenceUploaderProps) {
+  const { locale } = useAppUi();
+  const u = UPLOADER_COPY[locale];
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -57,10 +61,10 @@ export function EvidenceUploader({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-bold">Evidence Attachments (Optional)</p>
-        <p className="tabular-nums text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>
-          Images: {imageCount}/{EVIDENCE_LIMITS.maxImages} · Videos: {videoCount}/
-          {EVIDENCE_LIMITS.maxVideos} · PDFs: {pdfCount}/{EVIDENCE_LIMITS.maxPdfs}
+        <p lang={locale} className="text-sm font-bold">{u.heading}</p>
+        <p lang={locale} className="tabular-nums text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>
+          {u.images}: {imageCount}/{EVIDENCE_LIMITS.maxImages} · {u.videos}: {videoCount}/
+          {EVIDENCE_LIMITS.maxVideos} · {u.pdfs}: {pdfCount}/{EVIDENCE_LIMITS.maxPdfs}
         </p>
       </div>
 
@@ -77,11 +81,11 @@ export function EvidenceUploader({
         }}
       >
         <FileUp className="h-7 w-7" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
-        <p className="mt-2 text-sm font-semibold">
-          Attach photos, MP4 videos, or PDFs — no login required
+        <p lang={locale} className="mt-2 text-sm font-semibold">
+          {u.dropTitle}
         </p>
-        <p className="mt-1 text-xs" style={{ color: "var(--jm-text-muted)" }}>
-          Allowed: JPG/PNG (max 10) · MP4 (max 3) · PDF (max 3). Server-side malware scanned.
+        <p lang={locale} className="mt-1 text-xs" style={{ color: "var(--jm-text-muted)" }}>
+          {u.dropDesc}
         </p>
         <input
           ref={inputRef}
@@ -104,7 +108,7 @@ export function EvidenceUploader({
             color: "var(--jm-primary)",
           }}
         >
-          {uploading ? "Uploading & Scanning…" : "Choose Files"}
+          {uploading ? u.uploading : u.chooseFiles}
         </button>
       </div>
 
@@ -177,12 +181,12 @@ export function EvidenceUploader({
                     ) : (
                       <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
-                    <span>
+                    <span lang={locale}>
                       {isClean
-                        ? "VERIFIED CLEAN"
+                        ? u.badgeClean
                         : isRejected
-                          ? "QUARANTINED"
-                          : "UPLOADED · PENDING SCAN"}
+                          ? u.badgeRejected
+                          : u.badgePending}
                     </span>
                   </span>
 

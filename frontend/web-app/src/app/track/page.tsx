@@ -5,11 +5,15 @@ import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Clock, Search } from "lucide-react";
 import { sanitizeGrievanceId } from "@janmitra/shared";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
+import { useAppUi } from "@/components/providers/AppUiProvider";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
 import { fetchPublicStatus, type PublicTrackingPayload } from "@/lib/citizenApi";
+import { TRACK_COPY } from "@/lib/i18nCopy";
 
 function TrackInner() {
+  const { locale } = useAppUi();
+  const t = TRACK_COPY[locale];
   const params = useSearchParams();
   const initialRef = params?.get("id") ?? "";
   const [query, setQuery] = useState(initialRef);
@@ -20,7 +24,7 @@ function TrackInner() {
   const handleLookup = useCallback(async (raw: string) => {
     const cleaned = sanitizeGrievanceId(raw);
     if (!cleaned) {
-      setError("Enter a valid Grievance ID (e.g. GRV-2026-A1B2C3D4).");
+      setError(t.invalidId);
       return;
     }
     setError(null);
@@ -30,11 +34,11 @@ function TrackInner() {
       setResult(res.data ?? null);
     } catch (err) {
       setResult(null);
-      setError(err instanceof Error ? err.message : "No grievance found for that Grievance ID.");
+      setError(err instanceof Error ? err.message : t.notFound);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t.invalidId, t.notFound]);
 
   useEffect(() => {
     if (initialRef) void handleLookup(initialRef);
@@ -42,9 +46,9 @@ function TrackInner() {
 
   return (
     <PublicPageShell
-      eyebrow="Public Tracking"
-      title="Track Your Grievance by ID"
-      subtitle="Enter your unique Grievance ID to check public-safe progress and official SLA deadline. No login, no OTP, and no mobile-number lookup."
+      eyebrow={t.eyebrow}
+      title={t.title}
+      subtitle={t.subtitle}
     >
       <form
         onSubmit={(e) => {
@@ -55,20 +59,20 @@ function TrackInner() {
         style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
       >
         <label htmlFor="track-id-input" className="sr-only">
-          Grievance ID
+          {t.idLabel}
         </label>
         <input
           id="track-id-input"
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="e.g. GRV-2026-A1B2C3D4"
+          placeholder={t.placeholder}
           className="tabular-nums min-h-11 flex-1 rounded-xl border px-3.5 text-base font-semibold uppercase"
           style={{ borderColor: "var(--jm-border-strong)" }}
         />
         <ActionButton type="submit" isLoading={loading}>
           <Search className="h-4 w-4" aria-hidden="true" />
-          <span>Track Status</span>
+          <span lang={locale}>{t.cta}</span>
         </ActionButton>
       </form>
 
@@ -107,19 +111,19 @@ function TrackInner() {
           <dl className="grid gap-3 text-sm sm:grid-cols-3">
             <div>
               <dt className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>
-                Department
+                {t.department}
               </dt>
               <dd className="font-bold">{result.department_name}</dd>
             </div>
             <div>
               <dt className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>
-                Category
+                {t.category}
               </dt>
               <dd className="font-bold">{result.category_name}</dd>
             </div>
             <div>
               <dt className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>
-                Official SLA Date
+                {t.slaDate}
               </dt>
               <dd className="tabular-nums font-bold">
                 {result.resolution_due_at
@@ -130,7 +134,7 @@ function TrackInner() {
           </dl>
 
           <div>
-            <h2 className="font-display text-base font-bold">Public Status Timeline</h2>
+            <h2 className="font-display text-base font-bold">{t.timeline}</h2>
             <ol className="mt-3 space-y-3 border-l-2 pl-4" style={{ borderColor: "var(--jm-border-strong)" }}>
               {result.timeline.map((step, idx) => (
                 <li key={`${step.created_at}-${idx}`} className="relative text-sm">

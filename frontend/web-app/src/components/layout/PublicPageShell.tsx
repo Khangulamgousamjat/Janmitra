@@ -6,6 +6,8 @@ import { ArrowLeft } from "lucide-react";
 import { AshokaChakraBackdrop } from "@/components/brand/AshokaChakraBackdrop";
 import { FooterBar } from "@/components/layout/FooterBar";
 import { SiteHeader } from "@/components/layout/SiteHeader";
+import { useAppUi } from "@/components/providers/AppUiProvider";
+import { COMMON_COPY } from "@/lib/i18nCopy";
 
 interface PublicPageShellProps {
   eyebrow: string;
@@ -24,6 +26,9 @@ export function PublicPageShell({
   subtitle,
   children,
 }: PublicPageShellProps) {
+  const { locale } = useAppUi();
+  const c = COMMON_COPY[locale];
+
   return (
     <div id="top" className="relative flex min-h-dvh flex-col">
       <AshokaChakraBackdrop />
@@ -43,7 +48,7 @@ export function PublicPageShell({
           }}
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Back to Home</span>
+          <span lang={locale}>{c.backToHome}</span>
         </Link>
 
         <header

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { JANMITRA_POLICIES, POLICY_ORDER, type PolicyKey } from "@janmitra/shared";
 import { ShieldCheck } from "lucide-react";
 import { InfoSection, PublicPageShell } from "@/components/layout/PublicPageShell";
+import { useAppUi } from "@/components/providers/AppUiProvider";
+import { COMMON_COPY } from "@/lib/i18nCopy";
 
 interface PolicyDocumentViewProps {
   policyKey: PolicyKey;
@@ -14,6 +16,8 @@ interface PolicyDocumentViewProps {
  * Keeps Web & Mobile policies 100% consistent with zero drift and zero glassmorphism.
  */
 export function PolicyDocumentView({ policyKey }: PolicyDocumentViewProps) {
+  const { locale } = useAppUi();
+  const c = COMMON_COPY[locale];
   const doc = JANMITRA_POLICIES[policyKey];
 
   return (
@@ -26,10 +30,12 @@ export function PolicyDocumentView({ policyKey }: PolicyDocumentViewProps) {
       >
         <div className="inline-flex items-center gap-2 text-xs font-bold" style={{ color: "var(--jm-primary)" }}>
           <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>Last Updated: {doc.lastUpdated}</span>
+          <span lang={locale}>
+            {c.lastUpdated}: {doc.lastUpdated}
+          </span>
         </div>
-        <span className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>
-          Applies to JanMitra Web Portal &amp; Mobile App
+        <span lang={locale} className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>
+          {c.appliesBoth}
         </span>
       </div>
 
@@ -49,7 +55,7 @@ export function PolicyDocumentView({ policyKey }: PolicyDocumentViewProps) {
                 color: active ? "var(--jm-text-inverse)" : "var(--jm-text-primary)",
               }}
             >
-              {item.shortLabel}
+              {c.policyNavLabels[key]}
             </Link>
           );
         })}

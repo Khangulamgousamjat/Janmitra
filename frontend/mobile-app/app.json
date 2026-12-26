@@ -2,6 +2,7 @@
   "expo": {
     "name": "JanMitra",
     "slug": "janmitra",
+    "owner": "gouskhans-team",
     "version": "0.1.0",
     "orientation": "portrait",
     "scheme": "janmitra",
@@ -26,6 +27,7 @@
       }
     },
     "android": {
+      "package": "in.janmitra.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/icon.png",
         "backgroundColor": "#FCF8F3"
@@ -43,6 +45,16 @@
       "expo-font",
       "expo-secure-store",
       "expo-local-authentication"
-    ]
+    ],
+    "extra": {
+      "apiBaseUrl": "https://janmitra-gzz8.onrender.com",
+      "appProfile": "hackfusion_demo",
+      "googleClientId": "",
+      "turnstileSiteKey": "",
+      "sentryDsn": "",
+      "eas": {
+        "projectId": "745c252e-cb54-4f1a-881e-fd15b417b031"
+      }
+    }
   }
 }

@@ -17,6 +17,7 @@ import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { VoiceNoteRecorder } from "@/components/intake/VoiceNoteRecorder";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
 import { useAppUi } from "@/components/providers/AppUiProvider";
+import { INTAKE_COPY } from "@/lib/i18nCopy";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { CharCounterInput, CharCounterTextarea } from "@/components/ui/CharCounterInput";
 import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
@@ -80,6 +81,7 @@ export function GrievanceIntakeWizard({
   initialDraftId?: string | null;
 }) {
   const { locale, showToast } = useAppUi();
+  const i = INTAKE_COPY[locale];
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(mode === "GUEST" ? 1 : 2);
   const [draftId, setDraftId] = useState<string | null>(initialDraftId);
   const [guestDraftToken, setGuestDraftToken] = useState<string | null>(null);
@@ -285,23 +287,13 @@ export function GrievanceIntakeWizard({
 
   return (
     <PublicPageShell
-      eyebrow={mode === "GUEST" ? "Submit Without Login (Guest)" : "File a Grievance"}
-      title={
-        step === 5
-          ? "Official Submission Receipt"
-          : "File Your Public Grievance"
-      }
-      subtitle="Attach up to 10 photos, 3 MP4 videos, and 3 PDFs with zero login blockage. Review every detail before confirming."
+      eyebrow={mode === "GUEST" ? i.eyebrowGuest : i.eyebrowCitizen}
+      title={step === 5 ? i.titleReceipt : i.titleFiling}
+      subtitle={i.subtitle}
     >
       {/* 5-step progress indicator */}
       <ol aria-label="Submission steps" className="grid grid-cols-5 gap-2">
-        {[
-          { n: 1, label: "Contact" },
-          { n: 2, label: "Issue & Proof" },
-          { n: 3, label: "Review" },
-          { n: 4, label: "Declare" },
-          { n: 5, label: "Receipt" },
-        ].map((s) => {
+        {i.steps.map((label, idx) => ({ n: idx + 1, label })).map((s) => {
           const active = step === s.n;
           const done = step > s.n;
           return (
@@ -343,7 +335,7 @@ export function GrievanceIntakeWizard({
           }}
         >
           <ShieldCheck className="h-4 w-4 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
-          <span>No Grievance ID or SLA timer has started yet.</span>
+          <span lang={locale}>{i.noSlaYet}</span>
         </div>
       )}
 
@@ -354,24 +346,23 @@ export function GrievanceIntakeWizard({
           style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-xl font-bold">Step 1 — Contact for Your Receipt</h2>
+            <h2 lang={locale} className="font-display text-xl font-bold">{i.step1Title}</h2>
             <span
+              lang={locale}
               className="rounded-full px-3 py-1 text-[11px] font-bold"
               style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}
             >
-              No login · No OTP required
+              {i.step1Badge}
             </span>
           </div>
-          <p className="text-sm" style={{ color: "var(--jm-text-muted)" }}>
-            Enter your mobile number and email address to receive your Grievance ID receipt. Full
-            media evidence uploads (10 photos, 3 videos, 3 PDFs) are enabled in the next step with{" "}
-            <strong style={{ color: "var(--jm-text-primary)" }}>zero login blockage</strong>.
+          <p lang={locale} className="text-sm" style={{ color: "var(--jm-text-muted)" }}>
+            {i.step1Desc}
           </p>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <label htmlFor="guest-mobile" className="block text-sm font-semibold">
-                Mobile Number (10 digits)
+              <label htmlFor="guest-mobile" lang={locale} className="block text-sm font-semibold">
+                {i.mobileLabel}
               </label>
               <input
                 id="guest-mobile"
@@ -385,8 +376,8 @@ export function GrievanceIntakeWizard({
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="guest-email" className="block text-sm font-semibold">
-                Email Address (for receipt)
+              <label htmlFor="guest-email" lang={locale} className="block text-sm font-semibold">
+                {i.emailLabel}
               </label>
               <input
                 id="guest-email"
@@ -409,13 +400,14 @@ export function GrievanceIntakeWizard({
           <div className="flex flex-wrap justify-between gap-2 pt-2">
             <Link
               href="/login"
+              lang={locale}
               className="inline-flex min-h-11 items-center text-xs font-bold underline"
               style={{ color: "var(--jm-primary)" }}
             >
-              Have an account? Sign in instead
+              {i.haveAccount}
             </Link>
             <ActionButton onAction={handleStep1Next}>
-              <span>Continue to Issue &amp; Evidence</span>
+              <span lang={locale}>{i.toStep2}</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </ActionButton>
           </div>
@@ -429,7 +421,7 @@ export function GrievanceIntakeWizard({
           style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-xl font-bold">Step 2 — Issue, Location &amp; Evidence</h2>
+            <h2 lang={locale} className="font-display text-xl font-bold">{i.step2Title}</h2>
             <select
               aria-label="Complaint language"
               value={issueLanguage}
@@ -444,22 +436,22 @@ export function GrievanceIntakeWizard({
           </div>
 
           <CharCounterInput
-            label="Issue Title"
+            label={i.issueTitleLabel}
             maxLength={120}
             currentLength={title.length}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g. No drinking water supply for 3 days"
+            placeholder={i.issueTitlePlaceholder}
           />
 
           <div className="space-y-2">
             <CharCounterTextarea
-              label="Detailed Description"
+              label={i.descLabel}
               maxLength={2000}
               currentLength={description.length}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Describe what happened, where, and since when…"
+              placeholder={i.descPlaceholder}
             />
             <VoiceNoteRecorder
               onTranscript={(text) =>
@@ -470,8 +462,8 @@ export function GrievanceIntakeWizard({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <label htmlFor="intake-category" className="block text-sm font-semibold">
-                Category
+              <label htmlFor="intake-category" lang={locale} className="block text-sm font-semibold">
+                {i.categoryLabel}
               </label>
               <select
                 id="intake-category"
@@ -492,8 +484,8 @@ export function GrievanceIntakeWizard({
               </select>
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="intake-taluka" className="block text-sm font-semibold">
-                Taluka (Maharashtra · Nanded)
+              <label htmlFor="intake-taluka" lang={locale} className="block text-sm font-semibold">
+                {i.talukaLabel}
               </label>
               <select
                 id="intake-taluka"
@@ -517,7 +509,7 @@ export function GrievanceIntakeWizard({
               aria-label="Street address or locality"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              placeholder="Street / Ward / Locality"
+              placeholder={i.addressPlaceholder}
               className="min-h-11 w-full rounded-xl border px-3.5 text-sm"
               style={{ borderColor: "var(--jm-border-strong)" }}
             />
@@ -527,7 +519,7 @@ export function GrievanceIntakeWizard({
                 aria-label="Nearby landmark"
                 value={landmark}
                 onChange={(e) => setLandmark(e.target.value)}
-                placeholder="Nearby landmark"
+                placeholder={i.landmarkPlaceholder}
                 className="min-h-11 min-w-0 flex-1 rounded-xl border px-3.5 text-sm"
                 style={{ borderColor: "var(--jm-border-strong)" }}
               />
@@ -579,13 +571,13 @@ export function GrievanceIntakeWizard({
             {mode === "GUEST" ? (
               <ActionButton variant="outline" onClick={() => setStep(1)}>
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                <span>Back</span>
+                <span lang={locale}>{i.back}</span>
               </ActionButton>
             ) : (
               <span />
             )}
             <ActionButton onAction={handleStep2Next}>
-              <span>Review Draft</span>
+              <span lang={locale}>{i.reviewDraft}</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </ActionButton>
           </div>
@@ -600,7 +592,7 @@ export function GrievanceIntakeWizard({
         >
           <div className="flex items-center gap-2">
             <Sparkles className="h-5 w-5" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
-            <h2 className="font-display text-xl font-bold">Step 3 — Review Your Summary</h2>
+            <h2 lang={locale} className="font-display text-xl font-bold">{i.step3Title}</h2>
           </div>
 
           {analysis?.suggested_category_id && (
@@ -612,8 +604,8 @@ export function GrievanceIntakeWizard({
               }}
             >
               <div>
-                <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--jm-primary)" }}>
-                  AI Recommended Category (Advisory Only)
+                <p lang={locale} className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--jm-primary)" }}>
+                  {i.aiAdvisoryLabel}
                 </p>
                 <p className="mt-0.5 font-semibold">
                   {analysis.suggested_category_id} — {analysis.suggested_category_name}
@@ -625,14 +617,14 @@ export function GrievanceIntakeWizard({
                   size="sm"
                   onClick={() => setCategoryId(analysis.suggested_category_id!)}
                 >
-                  Apply Suggestion
+                  {i.applySuggestion}
                 </ActionButton>
               )}
             </div>
           )}
 
           <CharCounterTextarea
-            label="Editable Complaint Summary"
+            label={i.editableSummary}
             maxLength={2000}
             currentLength={reviewedSummary.length}
             value={reviewedSummary}
@@ -644,7 +636,7 @@ export function GrievanceIntakeWizard({
 
           {analysis && analysis.follow_up_questions.length > 0 && (
             <div className="rounded-xl border p-4 text-xs" style={{ borderColor: "var(--jm-border-subtle)" }}>
-              <p className="font-bold">Optional details that help staff respond faster:</p>
+              <p lang={locale} className="font-bold">{i.optionalFollowUp}</p>
               <ul className="mt-1.5 list-disc space-y-1 pl-5" style={{ color: "var(--jm-text-muted)" }}>
                 {analysis.follow_up_questions.map((q) => (
                   <li key={q}>{q}</li>
@@ -656,10 +648,10 @@ export function GrievanceIntakeWizard({
           <div className="flex flex-wrap justify-between gap-2 pt-2">
             <ActionButton variant="outline" onClick={() => setStep(2)}>
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Edit Details</span>
+              <span lang={locale}>{i.editDetails}</span>
             </ActionButton>
             <ActionButton onClick={() => setStep(4)}>
-              <span>Continue to Declarations</span>
+              <span lang={locale}>{i.toStep4}</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </ActionButton>
           </div>
@@ -672,10 +664,9 @@ export function GrievanceIntakeWizard({
           className="space-y-4 rounded-2xl border p-6"
           style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
         >
-          <h2 className="font-display text-xl font-bold">Step 4 — Confirm 3 Mandatory Declarations</h2>
-          <p className="text-sm" style={{ color: "var(--jm-text-muted)" }}>
-            All three boxes start unchecked. Final submission creates your official Grievance ID
-            and starts the SLA timer.
+          <h2 lang={locale} className="font-display text-xl font-bold">{i.step4Title}</h2>
+          <p lang={locale} className="text-sm" style={{ color: "var(--jm-text-muted)" }}>
+            {i.step4Desc}
           </p>
 
           <div className="space-y-3 text-sm">
@@ -683,17 +674,17 @@ export function GrievanceIntakeWizard({
               {
                 checked: declAccuracy,
                 onChange: setDeclAccuracy,
-                text: "I confirm that the facts stated in this grievance are accurate to the best of my knowledge.",
+                text: i.decl1,
               },
               {
                 checked: declEvidence,
                 onChange: setDeclEvidence,
-                text: "I confirm that any attached evidence relates directly to this grievance and is authentic.",
+                text: i.decl2,
               },
               {
                 checked: declConsequences,
                 onChange: setDeclConsequences,
-                text: "I understand the consequences of submitting a false or misleading complaint.",
+                text: i.decl3,
               },
             ].map((item) => (
               <label
@@ -732,10 +723,10 @@ export function GrievanceIntakeWizard({
           <div className="flex flex-wrap justify-between gap-2 pt-2">
             <ActionButton variant="outline" onClick={() => setStep(3)}>
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Back</span>
+              <span lang={locale}>{i.back}</span>
             </ActionButton>
             <ActionButton disabled={!allDeclarationsChecked} onAction={handleFinalSubmit}>
-              Submit Grievance Officially
+              {i.submitOfficial}
             </ActionButton>
           </div>
         </section>
@@ -753,8 +744,8 @@ export function GrievanceIntakeWizard({
           <div className="flex items-center gap-3">
             <CheckCircle2 className="h-8 w-8 shrink-0" style={{ color: "var(--jm-status-ok)" }} aria-hidden="true" />
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--jm-status-ok)" }}>
-                Confirmed &amp; Logged
+              <p lang={locale} className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--jm-status-ok)" }}>
+                {i.confirmed}
               </p>
               <h2 className="font-display text-2xl font-extrabold">{receipt.title}</h2>
             </div>
@@ -763,29 +754,28 @@ export function GrievanceIntakeWizard({
           <div className="flex flex-wrap items-center gap-3">
             <CopyableIdPill value={receipt.public_reference} />
             <span className="tabular-nums text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>
-              SLA Target: {new Date(receipt.resolution_due_at).toLocaleDateString()} ({receipt.sla_days}{" "}
-              days)
+              {i.slaTarget}: {new Date(receipt.resolution_due_at).toLocaleDateString()} ({receipt.sla_days}d)
             </span>
           </div>
 
           <dl className="grid gap-3 rounded-xl border p-4 text-sm sm:grid-cols-2" style={{ borderColor: "var(--jm-border-subtle)" }}>
             <div>
-              <dt className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>Department</dt>
+              <dt lang={locale} className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>{i.department}</dt>
               <dd className="font-bold">{receipt.department_name}</dd>
             </div>
             <div>
-              <dt className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>Category</dt>
+              <dt lang={locale} className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>{i.category}</dt>
               <dd className="font-bold">{receipt.category_name}</dd>
             </div>
             <div>
-              <dt className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>Status</dt>
+              <dt lang={locale} className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>{i.status}</dt>
               <dd className="font-bold">{receipt.status}</dd>
             </div>
             <div>
-              <dt className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>Evidence Attached</dt>
+              <dt lang={locale} className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>{i.evidenceAttached}</dt>
               <dd className="tabular-nums font-bold">
-                {receipt.evidence_counts.IMAGE} Photos · {receipt.evidence_counts.VIDEO} Videos ·{" "}
-                {receipt.evidence_counts.PDF} PDFs
+                {receipt.evidence_counts.IMAGE} · {receipt.evidence_counts.VIDEO} ·{" "}
+                {receipt.evidence_counts.PDF} PDF
               </dd>
             </div>
           </dl>
@@ -806,14 +796,15 @@ export function GrievanceIntakeWizard({
           <div className="flex flex-wrap gap-2 print:hidden">
             <ActionButton variant="outline" onClick={() => window.print()}>
               <Printer className="h-4 w-4" aria-hidden="true" />
-              <span>Print / Save PDF Receipt</span>
+              <span lang={locale}>{i.printReceipt}</span>
             </ActionButton>
             <Link
               href="/"
+              lang={locale}
               className="inline-flex min-h-11 items-center rounded-full px-5 text-sm font-semibold text-white"
               style={{ backgroundColor: "var(--jm-primary)" }}
             >
-              Return Home
+              {i.returnHome}
             </Link>
           </div>
         </section>
