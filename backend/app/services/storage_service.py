@@ -1,6 +1,12 @@
-"""Private object storage & magic-byte MIME/malware verification (APR-047: 10/3/3 limits)."""
+"""Private object storage & magic-byte MIME/malware verification (APR-047: 10/3/3 limits).
+
+Supports:
+- STORAGE_BACKEND=s3 (Neon S3 / AWS S3 / R2 with path-style addressing for persistent cloud storage)
+- STORAGE_BACKEND=local_private (safe local disk root for dev/tests)
+"""
 
 import hashlib
+import logging
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,12 +15,14 @@ from app.core.config import get_settings
 from app.core.errors import AppError, ErrorCode
 from app.db.enums import FileKind, ScanStatus
 
+logger = logging.getLogger("janmitra.storage")
+
 # Exact locked evidence limits — IDENTICAL for Logged-In Citizens AND Guests (APR-047)
 MAX_IMAGES = 10
 MAX_VIDEOS = 3
 MAX_PDFS = 3
 
-# Conservative reference per-file byte caps for safe local/demo processing
+# Conservative reference per-file byte caps for safe processing
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_VIDEO_BYTES = 50 * 1024 * 1024  # 50 MB
 MAX_PDF_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -64,21 +72,65 @@ def scan_bytes_for_malware(content: bytes) -> tuple[ScanStatus, str | None]:
     if mode == "mock_dev":
         return ScanStatus.CLEAN, None
     if mode == "clamav":
-        # ClamAV daemon not connected locally -> fail safely
         return ScanStatus.ERROR, "Antivirus scanner daemon is unreachable."
-    # Default fail_closed: refuse marking unverified bytes CLEAN without active scanner
-    return ScanStatus.PENDING, "Malware scanner is not configured (fail_closed policy)."
+    # Default fail_closed: honestly record PENDING without claiming unverified bytes are CLEAN.
+    return ScanStatus.PENDING, "Uploaded safely — awaiting active antivirus scan."
+
+
+def _is_s3_configured() -> bool:
+    settings = get_settings()
+    return bool(
+        settings.storage_backend.strip().lower() == "s3"
+        and settings.aws_endpoint_url_s3
+        and settings.aws_access_key_id
+        and settings.aws_secret_access_key
+        and settings.storage_bucket
+    )
+
+
+def _build_s3_client():
+    import boto3
+    from botocore.config import Config
+
+    settings = get_settings()
+    return boto3.client(
+        "s3",
+        endpoint_url=settings.aws_endpoint_url_s3,
+        aws_access_key_id=settings.aws_access_key_id,
+        aws_secret_access_key=settings.aws_secret_access_key,
+        region_name=settings.aws_region or "ap-southeast-1",
+        config=Config(s3={"addressing_style": "path"}, signature_version="s3v4"),
+    )
 
 
 def store_private_evidence_bytes(content: bytes, suffix: str) -> tuple[str, str]:
-    """Write bytes to private storage directory using random UUID key (blocks path traversal)."""
+    """Store bytes in private Neon/AWS S3 object storage or safe local disk root."""
     settings = get_settings()
-    root = Path(settings.storage_local_root).resolve()
-    root.mkdir(parents=True, exist_ok=True)
     safe_suffix = (
         suffix.lower() if suffix.lower() in {".jpg", ".jpeg", ".png", ".mp4", ".pdf"} else ""
     )
     object_key = f"evidence/{uuid.uuid4().hex}{safe_suffix}"
+    sha256 = hashlib.sha256(content).hexdigest()
+
+    if _is_s3_configured():
+        try:
+            client = _build_s3_client()
+            client.put_object(
+                Bucket=settings.storage_bucket,
+                Key=object_key,
+                Body=content,
+            )
+            return object_key, sha256
+        except Exception as exc:
+            logger.warning("s3_upload_failed: %s", type(exc).__name__)
+            raise AppError(
+                message="Could not save attachment to private cloud storage. Please retry.",
+                error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
+                status_code=503,
+            ) from exc
+
+    root = Path(settings.storage_local_root).resolve()
+    root.mkdir(parents=True, exist_ok=True)
     target = (root / object_key).resolve()
     if not str(target).startswith(str(root)):
         raise AppError(
@@ -88,12 +140,19 @@ def store_private_evidence_bytes(content: bytes, suffix: str) -> tuple[str, str]
         )
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(content)
-    sha256 = hashlib.sha256(content).hexdigest()
     return object_key, sha256
 
 
 def delete_private_evidence_object(object_key: str) -> None:
     settings = get_settings()
+    if _is_s3_configured():
+        try:
+            client = _build_s3_client()
+            client.delete_object(Bucket=settings.storage_bucket, Key=object_key)
+        except Exception as exc:
+            logger.warning("s3_delete_failed: %s", type(exc).__name__)
+        return
+
     root = Path(settings.storage_local_root).resolve()
     target = (root / object_key).resolve()
     if str(target).startswith(str(root)) and target.exists():

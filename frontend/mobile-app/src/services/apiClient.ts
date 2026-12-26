@@ -13,6 +13,7 @@ export class MobileApiError extends Error {
   readonly statusCode: number;
   readonly errorCode: string;
   readonly correlationId: string | null;
+  readonly retryAfterSeconds: number | null;
   readonly isConflict: boolean;
   readonly data: unknown;
 
@@ -21,6 +22,7 @@ export class MobileApiError extends Error {
     statusCode: number;
     errorCode: string;
     correlationId: string | null;
+    retryAfterSeconds?: number | null;
     data?: unknown;
   }) {
     super(params.message);
@@ -28,6 +30,7 @@ export class MobileApiError extends Error {
     this.statusCode = params.statusCode;
     this.errorCode = params.errorCode;
     this.correlationId = params.correlationId;
+    this.retryAfterSeconds = params.retryAfterSeconds ?? null;
     this.isConflict = params.statusCode === 409;
     this.data = params.data ?? null;
   }
@@ -38,6 +41,7 @@ export interface MobileRequestOptions {
   body?: unknown;
   idempotencyKey?: string;
   guestDraftToken?: string | null;
+  captchaToken?: string | null;
   locale?: LocaleCode;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -85,9 +89,10 @@ export async function apiRequest<T>(
     body,
     idempotencyKey,
     guestDraftToken,
+    captchaToken,
     locale = "en",
     signal,
-    timeoutMs = 30_000,
+    timeoutMs = 45_000,
     skipAuth = false,
     requireNetwork = method !== "GET",
     onSlow,
@@ -118,8 +123,12 @@ export async function apiRequest<T>(
       signal.addEventListener("abort", onExternalAbort, { once: true });
     }
 
+    let timedOut = false;
     const slowTimer = setTimeout(() => onSlow?.(), Timings.slowNetworkMs);
-    const timeoutTimer = setTimeout(() => controller.abort(), timeoutMs);
+    const timeoutTimer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
 
     const correlationId = makeUuid();
     const headers: Record<string, string> = {
@@ -143,6 +152,9 @@ export async function apiRequest<T>(
     }
     if (idempotencyKey) {
       headers["Idempotency-Key"] = idempotencyKey;
+    }
+    if (captchaToken && captchaToken.trim()) {
+      headers["X-Captcha-Token"] = captchaToken.trim();
     }
 
     try {
@@ -178,11 +190,15 @@ export async function apiRequest<T>(
           correlationId: normalized.correlationId ?? correlationId,
         });
 
+        const retryHeader = resp.headers.get("Retry-After");
+        const retryAfterSeconds =
+          retryHeader && /^\d+$/.test(retryHeader.trim()) ? Number(retryHeader.trim()) : null;
         throw new MobileApiError({
           message: normalized.message,
           statusCode: resp.status,
           errorCode: normalized.code,
           correlationId: normalized.correlationId ?? resp.headers.get("X-Correlation-ID"),
+          retryAfterSeconds,
           data: parsed?.data ?? null,
         });
       }
@@ -198,6 +214,14 @@ export async function apiRequest<T>(
         continue;
       }
       const isAbort = err instanceof Error && err.name === "AbortError";
+      if (isAbort && !timedOut) {
+        throw new MobileApiError({
+          message: "Request cancelled.",
+          statusCode: 0,
+          errorCode: "CANCELLED",
+          correlationId,
+        });
+      }
       throw new MobileApiError({
         message: isAbort
           ? "The request took too long. Your draft is safe — please retry."

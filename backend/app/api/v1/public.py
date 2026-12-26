@@ -13,6 +13,7 @@ from app.db.session import get_session_factory
 from app.models.governance import PortalAnnouncement, PortalAsset, PortalLeadership
 from app.models.identity import Department, Jurisdiction
 from app.models.reference import Category, CategoryPolicyVersion
+from app.services.captcha_service import get_public_security_config
 
 router = APIRouter(prefix="/public", tags=["public"])
 
@@ -309,6 +310,18 @@ async def get_public_portal_config(request: Request) -> dict[str, Any]:
             "profile": settings.app_profile,
         },
         message="Portal configuration loaded.",
+        correlation_id=_cid(request),
+        schema_version=settings.schema_version,
+    )
+
+
+@router.get("/security-config")
+async def get_security_config(request: Request) -> dict[str, Any]:
+    """Public non-secret WAF/RateLimit/CAPTCHA config for Web & Mobile auto-sync."""
+    settings = get_settings()
+    return make_success_response(
+        data=get_public_security_config(),
+        message="Security configuration loaded.",
         correlation_id=_cid(request),
         schema_version=settings.schema_version,
     )

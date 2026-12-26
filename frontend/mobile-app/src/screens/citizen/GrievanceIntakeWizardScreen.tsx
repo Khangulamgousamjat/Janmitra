@@ -1,0 +1,798 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import {
+  isValidEmail,
+  isValidIndianMobile,
+  SUPPORTED_LOCALES,
+  type EvidenceItem,
+  type LocaleCode,
+} from "@janmitra/shared";
+import {
+  ActionButton,
+  CharCounterInput,
+  ConfirmationModal,
+  CopyableIdPill,
+  EvidencePickerNative,
+  FeedbackNotice,
+  FormScreenContainer,
+  TurnstileWidgetNative,
+  VoiceRecorderNative,
+  useToast,
+} from "@/components";
+import {
+  intakeService,
+  type AdvisoryAnalysis,
+  type CategoryOption,
+  type JurisdictionOption,
+} from "@/services/intakeService";
+import { pdfExportService, type ReceiptPdfData } from "@/services/pdfExportService";
+import { Radii, resolveFont, tabularNums, useAppTheme } from "@/theme";
+
+const FALLBACK_TALUKAS: JurisdictionOption[] = [
+  "Nanded",
+  "Ardhapur",
+  "Mudkhed",
+  "Bhokar",
+  "Loha",
+  "Kandhar",
+  "Mukhed",
+  "Degloor",
+].map((name) => ({
+  code: `IN-MH-NANDED-${name.toUpperCase()}`,
+  name,
+  type: "TALUKA",
+  parent_code: "IN-MH-NANDED",
+}));
+
+function makeIdempotencyKey(): string {
+  return `jm-sub-${Date.now()}-${Math.random().toString(16).slice(2)}-${Math.random().toString(16).slice(2)}`;
+}
+
+interface GrievanceIntakeWizardScreenProps {
+  mode: "GUEST" | "REGISTERED_CITIZEN";
+  initialTitle?: string;
+  onExit: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  onSubmitted?: (publicRef: string) => void;
+}
+
+/**
+ * 5-Step Guided Grievance Intake Wizard (MOB-B01, MOB-B02, MOB-B04, APR-047):
+ * 1. Guest Contact (zero OTP / zero login blockage)
+ * 2. Language, Issue, Voice Note (Whisper) & 10/3/3 Evidence Picker
+ * 3. Pre-Submission AI Review (NO duplicate question/warning per PRD v6.0!)
+ * 4. 3 Mandatory Unticked Declarations & Idempotent Submit
+ * 5. Official Receipt PDF (Copyable GRV ID + Print/Share + Guest warning)
+ */
+export function GrievanceIntakeWizardScreen({
+  mode,
+  initialTitle = "",
+  onExit,
+  onDirtyChange,
+  onSubmitted,
+}: GrievanceIntakeWizardScreenProps) {
+  const { colors, locale, fontsLoaded } = useAppTheme();
+  const { showToast } = useToast();
+
+  const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(mode === "GUEST" ? 1 : 2);
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [guestDraftToken, setGuestDraftToken] = useState<string | null>(null);
+
+  const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [talukas, setTalukas] = useState<JurisdictionOption[]>(FALLBACK_TALUKAS);
+
+  // Step 1: Guest contact
+  const [guestEmail, setGuestEmail] = useState("");
+  const [guestMobile, setGuestMobile] = useState("");
+
+  // Step 2: Issue, Location & Evidence
+  const [issueLang, setIssueLang] = useState<LocaleCode>(locale);
+  const [title, setTitle] = useState(initialTitle);
+  const [description, setDescription] = useState("");
+  const [categoryId, setCategoryId] = useState("C001");
+  const [talukaCode, setTalukaCode] = useState("IN-MH-NANDED-NANDED");
+  const [address, setAddress] = useState("");
+  const [landmark, setLandmark] = useState("");
+  const [uploads, setUploads] = useState<EvidenceItem[]>([]);
+
+  // Step 3: Advisory Review (editable; NO duplicate warning!)
+  const [analysis, setAnalysis] = useState<AdvisoryAnalysis | null>(null);
+  const [reviewedSummary, setReviewedSummary] = useState("");
+
+  // Step 4: 3 Mandatory Unticked Declarations
+  const [declAccuracy, setDeclAccuracy] = useState(false);
+  const [declEvidence, setDeclEvidence] = useState(false);
+  const [declConsequences, setDeclConsequences] = useState(false);
+
+  // Step 5: Receipt
+  const [receipt, setReceipt] = useState<(ReceiptPdfData & { guest_receipt_warning: string | null }) | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  const idempotencyKeyRef = useRef<string>(makeIdempotencyKey());
+  const isDirty = step < 5 && Boolean(title || description || guestEmail || guestMobile || uploads.length > 0);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    intakeService
+      .fetchCategories()
+      .then((items) => {
+        if (items.length > 0) {
+          setCategories(items);
+          setCategoryId(items[0]!.category_id);
+        }
+      })
+      .catch(() => {});
+    intakeService
+      .fetchJurisdictions()
+      .then((items) => {
+        const list = items.filter((i) => i.type === "TALUKA");
+        if (list.length > 0) setTalukas(list);
+      })
+      .catch(() => {});
+  }, []);
+
+  const ensureDraft = async (): Promise<{ id: string; token: string | null }> => {
+    if (draftId) return { id: draftId, token: guestDraftToken };
+    const res = await intakeService.createDraft({
+      submission_mode: mode,
+      locale: issueLang,
+      guest_email: mode === "GUEST" ? guestEmail.trim().toLowerCase() : undefined,
+      guest_mobile: mode === "GUEST" ? guestMobile.trim() : undefined,
+      payload: { title, description, address, landmark, taluka_code: talukaCode },
+    });
+    const createdId = res.data?.id;
+    const tok = res.data?.guest_draft_token ?? null;
+    if (!createdId) throw new Error("Could not initialize complaint draft.");
+    setDraftId(createdId);
+    setGuestDraftToken(tok);
+    return { id: createdId, token: tok };
+  };
+
+  const handleRequestExit = () => {
+    if (isDirty) {
+      setConfirmDiscard(true);
+    } else {
+      onExit();
+    }
+  };
+
+  const handleStep1Next = async () => {
+    setError(null);
+    if (!isValidEmail(guestEmail)) {
+      const msg = "Please enter a valid email address for your receipt.";
+      setError(msg);
+      throw new Error(msg);
+    }
+    if (!isValidIndianMobile(guestMobile)) {
+      const msg = "Please enter a valid 10-digit Indian mobile number.";
+      setError(msg);
+      throw new Error(msg);
+    }
+    try {
+      await ensureDraft();
+      setStep(2);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start draft.");
+      throw err;
+    }
+  };
+
+  const handleStep2Next = async () => {
+    setError(null);
+    if (title.trim().length < 4) {
+      const msg = "Please provide a clear title (at least 4 characters).";
+      setError(msg);
+      throw new Error(msg);
+    }
+    if (description.trim().length < 10) {
+      const msg = "Please describe the problem in at least 10 characters.";
+      setError(msg);
+      throw new Error(msg);
+    }
+    if (uploads.some((u) => u.scan_status === "REJECTED")) {
+      const msg = "Remove quarantined/rejected files before continuing.";
+      setError(msg);
+      throw new Error(msg);
+    }
+
+    try {
+      const d = await ensureDraft();
+      await intakeService.updateDraft(
+        d.id,
+        {
+          title: title.trim(),
+          description: description.trim(),
+          address: address.trim(),
+          landmark: landmark.trim(),
+          category_id: categoryId,
+          taluka_code: talukaCode,
+        },
+        d.token,
+        issueLang,
+      );
+      try {
+        const adv = await intakeService.analyseDraft(d.id, d.token);
+        setAnalysis(adv);
+        setReviewedSummary(adv.ai_summary || description.trim());
+      } catch {
+        setAnalysis(null);
+        setReviewedSummary(description.trim());
+      }
+      setStep(3);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not prepare draft review.");
+      throw err;
+    }
+  };
+
+  const handleFinalSubmit = async () => {
+    setError(null);
+    if (!(declAccuracy && declEvidence && declConsequences)) {
+      const msg = "Please accept all three mandatory declarations before submitting.";
+      setError(msg);
+      throw new Error(msg);
+    }
+    try {
+      const d = await ensureDraft();
+      const rec = await intakeService.submitGrievanceAtomic({
+        idempotencyKey: idempotencyKeyRef.current,
+        guestDraftToken: d.token,
+        captchaToken: mode === "GUEST" ? captchaToken : null,
+        payload: {
+          draft_id: d.id,
+          title: title.trim(),
+          description: reviewedSummary.trim() || description.trim(),
+          language: issueLang,
+          category_id: categoryId,
+          state_code: "IN-MH",
+          district_code: "IN-MH-NANDED",
+          taluka_code: talukaCode,
+          address: address.trim(),
+          landmark: landmark.trim(),
+          guest_email: mode === "GUEST" ? guestEmail.trim().toLowerCase() : undefined,
+          guest_mobile: mode === "GUEST" ? guestMobile.trim() : undefined,
+          accuracy_accepted: declAccuracy,
+          evidence_relevance_accepted: declEvidence,
+          consequences_accepted: declConsequences,
+        },
+      });
+      setReceipt(rec);
+      setStep(5);
+      showToast("success", `Submitted — ${rec.public_reference}`);
+      onSubmitted?.(rec.public_reference);
+    } catch (err) {
+      setCaptchaReset((v) => v + 1);
+      setError(err instanceof Error ? err.message : "Submission failed. Your draft is safe.");
+      throw err;
+    }
+  };
+
+  const header = (
+    <View
+      style={[
+        styles.wizardHeader,
+        { backgroundColor: colors.surface, borderBottomColor: colors.borderSubtle },
+      ]}
+    >
+      <Pressable onPress={handleRequestExit} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close intake wizard">
+        <Feather name="arrow-left" size={20} color={colors.primary} />
+      </Pressable>
+      <View style={styles.headerCol}>
+        <Text style={[styles.headerTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+          {mode === "GUEST" ? "Submit Without Login" : "File New Grievance"}
+        </Text>
+        <Text style={[styles.headerSub, tabularNums, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+          Step {step} of 5 · No Grievance ID until submitted
+        </Text>
+      </View>
+    </View>
+  );
+
+  const footer =
+    step === 5 ? (
+      <>
+        <ActionButton
+          variant="outline"
+          size="sm"
+          onAction={async () => {
+            if (!receipt) return;
+            await pdfExportService.printAndShareReceipt(receipt);
+          }}
+        >
+          <Feather name="printer" size={14} color={colors.primary} />
+          <Text style={{ color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold"), fontSize: 13 }}>
+            PDF Receipt
+          </Text>
+        </ActionButton>
+        <ActionButton size="sm" onPress={onExit}>
+          Done
+        </ActionButton>
+      </>
+    ) : (
+      <>
+        <ActionButton
+          variant="outline"
+          size="sm"
+          onPress={() => {
+            if (step === 1 || (mode === "REGISTERED_CITIZEN" && step === 2)) {
+              handleRequestExit();
+            } else {
+              setError(null);
+              setStep((prev) => (prev - 1) as 1 | 2 | 3 | 4);
+            }
+          }}
+        >
+          {step === 1 || (mode === "REGISTERED_CITIZEN" && step === 2) ? "Cancel" : "Back"}
+        </ActionButton>
+
+        {step === 1 && (
+          <ActionButton size="sm" showArrow onAction={handleStep1Next}>
+            Continue
+          </ActionButton>
+        )}
+        {step === 2 && (
+          <ActionButton size="sm" showArrow onAction={handleStep2Next}>
+            Review Draft
+          </ActionButton>
+        )}
+        {step === 3 && (
+          <ActionButton size="sm" showArrow onPress={() => setStep(4)}>
+            Declarations
+          </ActionButton>
+        )}
+        {step === 4 && (
+          <ActionButton
+            size="sm"
+            disabled={!(declAccuracy && declEvidence && declConsequences)}
+            showArrow
+            onAction={handleFinalSubmit}
+          >
+            Submit Grievance
+          </ActionButton>
+        )}
+      </>
+    );
+
+  return (
+    <>
+      <FormScreenContainer header={header} footer={footer}>
+        {step === 1 && (
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+            <View
+              style={[
+                styles.badge,
+                { backgroundColor: colors.statusSuccessBg, borderColor: colors.statusSuccessBorder },
+              ]}
+            >
+              <Feather name="upload-cloud" size={14} color={colors.statusSuccess} />
+              <Text style={[styles.badgeText, { color: colors.statusSuccess, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                Full media evidence upload enabled — no login blockage
+              </Text>
+            </View>
+            <Text style={[styles.stepHeading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+              Contact Details (No OTP Required)
+            </Text>
+            <Text style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+              Enter your email and 10-digit mobile number strictly to receive your official
+              acknowledgement receipt. Zero login or SMS OTP is required.
+            </Text>
+            <TextInput
+              value={guestEmail}
+              onChangeText={setGuestEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="Email address (you@example.com)"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+            />
+            <TextInput
+              value={guestMobile}
+              onChangeText={setGuestMobile}
+              keyboardType="phone-pad"
+              placeholder="10-digit mobile number (9876543210)"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.input, tabularNums, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+            />
+          </View>
+        )}
+
+        {step === 2 && (
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+            <Text style={[styles.stepHeading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+              Describe Issue, Location &amp; Evidence
+            </Text>
+
+            <View style={styles.chipRow}>
+              {SUPPORTED_LOCALES.map((loc) => {
+                const active = issueLang === loc.code;
+                return (
+                  <Pressable
+                    key={loc.code}
+                    onPress={() => setIssueLang(loc.code)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? colors.primary : colors.bgGingerCream,
+                        borderColor: active ? colors.primary : colors.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: active ? "#FFFFFF" : colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold"), fontSize: 12 }}>
+                      {loc.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <CharCounterInput
+              label="Issue Title"
+              value={title}
+              onChangeText={setTitle}
+              maxLength={200}
+              placeholder="Short summary (e.g. Water pipeline leakage)"
+            />
+            <CharCounterInput
+              label="Detailed Description"
+              value={description}
+              onChangeText={setDescription}
+              maxLength={2000}
+              multiline
+              placeholder="Explain what happened, since when, and exact locality…"
+            />
+
+            <VoiceRecorderNative
+              language={issueLang}
+              onTranscript={(text) =>
+                setDescription((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text))
+              }
+            />
+
+            {categories.length > 0 && (
+              <View style={styles.selectorWrap}>
+                <Text style={[styles.smallLbl, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                  Category
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                  {categories.slice(0, 12).map((cat) => {
+                    const active = categoryId === cat.category_id;
+                    return (
+                      <Pressable
+                        key={cat.category_id}
+                        onPress={() => setCategoryId(cat.category_id)}
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: active ? colors.primary : colors.surface,
+                            borderColor: active ? colors.primary : colors.borderStrong,
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: active ? "#FFFFFF" : colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold"), fontSize: 12 }}>
+                          {cat.category_id} · {cat.category_name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
+
+            <View style={styles.selectorWrap}>
+              <Text style={[styles.smallLbl, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                Taluka (Maharashtra · Nanded)
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                {talukas.map((t) => {
+                  const active = talukaCode === t.code;
+                  return (
+                    <Pressable
+                      key={t.code}
+                      onPress={() => setTalukaCode(t.code)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: active ? colors.primary : colors.surface,
+                          borderColor: active ? colors.primary : colors.borderStrong,
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: active ? "#FFFFFF" : colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold"), fontSize: 12 }}>
+                        {t.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+
+            <TextInput
+              value={address}
+              onChangeText={setAddress}
+              placeholder="Street / Ward / Locality"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+            />
+            <TextInput
+              value={landmark}
+              onChangeText={setLandmark}
+              placeholder="Nearby landmark (optional)"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+            />
+
+            <EvidencePickerNative
+              items={uploads}
+              onUploadFile={async (file) => {
+                const d = await ensureDraft();
+                const uploaded = await intakeService.uploadEvidence(d.id, file, d.token);
+                setUploads((prev) => [...prev, uploaded]);
+              }}
+              onRemoveFile={async (fileId) => {
+                const d = await ensureDraft();
+                await intakeService.deleteEvidence(d.id, fileId, d.token);
+                setUploads((prev) => prev.filter((item) => item.id !== fileId));
+              }}
+            />
+          </View>
+        )}
+
+        {step === 3 && (
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+            <Text style={[styles.stepHeading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+              Pre-Submission Review
+            </Text>
+
+            {analysis?.suggested_category_id ? (
+              <FeedbackNotice
+                label={`AI Recommended Category: ${analysis.suggested_category_id}`}
+                message={`${analysis.suggested_category_name ?? ""} — ${analysis.disclaimer}`}
+              />
+            ) : (
+              <FeedbackNotice
+                label="Advisory Only"
+                message="You may edit the summary below before confirming submission. No Grievance ID or SLA starts until you submit."
+              />
+            )}
+
+            {analysis?.suggested_category_id && analysis.suggested_category_id !== categoryId && (
+              <ActionButton
+                variant="outline"
+                size="sm"
+                onPress={() => {
+                  setCategoryId(analysis.suggested_category_id!);
+                  showToast("success", `Updated category to ${analysis.suggested_category_id}.`);
+                }}
+              >
+                Use {analysis.suggested_category_id}
+              </ActionButton>
+            )}
+
+            <CharCounterInput
+              label="Editable Summary"
+              value={reviewedSummary}
+              onChangeText={setReviewedSummary}
+              maxLength={2000}
+              multiline
+            />
+
+            {analysis?.follow_up_questions && analysis.follow_up_questions.length > 0 && (
+              <View style={styles.selectorWrap}>
+                <Text style={[styles.smallLbl, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                  Optional Details to Clarify
+                </Text>
+                {analysis.follow_up_questions.map((q) => (
+                  <Text key={q} style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                    • {q}
+                  </Text>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
+
+        {step === 4 && (
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+            <Text style={[styles.stepHeading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+              Mandatory Declarations
+            </Text>
+            <Text style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+              Tick all three declarations to submit your grievance and start the official SLA clock.
+            </Text>
+
+            {mode === "GUEST" && (
+              <TurnstileWidgetNative
+                action="guest_submit"
+                onVerify={setCaptchaToken}
+                resetSignal={captchaReset}
+              />
+            )}
+
+            {[
+              {
+                key: "acc",
+                checked: declAccuracy,
+                toggle: () => setDeclAccuracy((v) => !v),
+                text: "All details entered in this complaint are accurate to the best of my knowledge.",
+              },
+              {
+                key: "ev",
+                checked: declEvidence,
+                toggle: () => setDeclEvidence((v) => !v),
+                text: "Any attached photos, videos, or PDFs relate directly to this grievance.",
+              },
+              {
+                key: "con",
+                checked: declConsequences,
+                toggle: () => setDeclConsequences((v) => !v),
+                text: "I understand the consequences of filing false or intentionally misleading complaints.",
+              },
+            ].map((item) => (
+              <Pressable
+                key={item.key}
+                onPress={item.toggle}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: item.checked }}
+                style={[
+                  styles.declRow,
+                  {
+                    backgroundColor: item.checked ? colors.bgGingerCream : colors.bgCream,
+                    borderColor: item.checked ? colors.primary : colors.borderSubtle,
+                  },
+                ]}
+              >
+                <Feather
+                  name={item.checked ? "check-square" : "square"}
+                  size={20}
+                  color={item.checked ? colors.primary : colors.textMuted}
+                />
+                <Text style={[styles.declText, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                  {item.text}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+
+        {step === 5 && receipt && (
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.statusSuccessBorder }]}>
+            <View style={styles.receiptHead}>
+              <Feather name="check-circle" size={28} color={colors.statusSuccess} />
+              <Text style={[styles.stepHeading, { color: colors.statusSuccess, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") }]}>
+                Grievance Submitted
+              </Text>
+            </View>
+            <CopyableIdPill value={receipt.public_reference} />
+            <Text style={[styles.copy, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+              {receipt.title}
+            </Text>
+            <Text style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+              Department: {receipt.department_name} · SLA: {receipt.sla_days} day(s)
+            </Text>
+            {receipt.guest_receipt_warning ? (
+              <FeedbackNotice label="Save Receipt Now" message={receipt.guest_receipt_warning} />
+            ) : null}
+          </View>
+        )}
+
+        {error ? (
+          <Text accessibilityLiveRegion="polite" style={[styles.err, { color: colors.statusDanger, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+            {error}
+          </Text>
+        ) : null}
+      </FormScreenContainer>
+
+      <ConfirmationModal
+        visible={confirmDiscard}
+        title="Discard unsaved changes?"
+        message="Closing now will discard your current unsaved complaint entries."
+        confirmLabel="Discard"
+        destructive
+        onCancel={() => setConfirmDiscard(false)}
+        onConfirm={() => {
+          setConfirmDiscard(false);
+          onExit();
+        }}
+      />
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  wizardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    borderBottomWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  headerCol: {
+    flex: 1,
+  },
+  headerTitle: {
+    fontSize: 17,
+  },
+  headerSub: {
+    fontSize: 12,
+  },
+  card: {
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    padding: 16,
+    gap: 12,
+  },
+  badge: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  badgeText: {
+    fontSize: 11,
+  },
+  stepHeading: {
+    fontSize: 18,
+  },
+  copy: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  smallLbl: {
+    fontSize: 13,
+  },
+  input: {
+    minHeight: 46,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 15,
+  },
+  selectorWrap: {
+    gap: 6,
+  },
+  chipRow: {
+    flexDirection: "row",
+    gap: 8,
+    flexWrap: "wrap",
+  },
+  chip: {
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  declRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    padding: 12,
+  },
+  declText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  receiptHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  err: {
+    fontSize: 13,
+  },
+});

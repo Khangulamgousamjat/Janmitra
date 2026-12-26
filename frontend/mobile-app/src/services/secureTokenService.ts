@@ -29,10 +29,10 @@ export const secureTokenService = {
   async setToken(token: string): Promise<void> {
     const clean = token.trim();
     if (!clean) return;
-    cachedToken = clean;
     await SecureStore.setItemAsync(SESSION_TOKEN_KEY, clean, {
       keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
     });
+    cachedToken = clean;
   },
 
   async clearToken(): Promise<void> {

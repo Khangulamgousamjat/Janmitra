@@ -35,13 +35,15 @@ class Settings(BaseSettings):
     otp_expiry_seconds: int = 600
     otp_resend_cooldown_seconds: int = 60
 
-    # Email / SMTP (real creds supplied strictly via local .env)
-    email_provider: Literal["smtp", "mock_outbox"] = "smtp"
+    # Email delivery: use 'brevo' or 'resend' (HTTPS 443) on Render Free (SMTP 587 blocked).
+    email_provider: Literal["smtp", "brevo", "resend", "mock_outbox"] = "smtp"
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""
     smtp_password: str = ""
     smtp_use_tls: bool = True
+    resend_api_key: str = ""
+    brevo_api_key: str = ""
     email_from_address: str = ""
     email_from_name: str = "JanMitra AI"
 
@@ -63,10 +65,31 @@ class Settings(BaseSettings):
     # Google Sign-In OAuth client ID (verified server-side via Google tokeninfo HTTPS)
     google_client_id: str = ""
 
-    # Storage & malware scan
+    # Security Layers: In-App WAF, Global Rate Limiting & Cloudflare Turnstile CAPTCHA
+    waf_enabled: bool = True
+    waf_max_body_bytes: int = 2 * 1024 * 1024  # 2 MB JSON/default cap
+    waf_max_upload_body_bytes: int = 55 * 1024 * 1024  # 55 MB cap for MP4/media/audio routes
+    rate_limit_enabled: bool = True
+    rate_limit_global_per_minute: int = 120
+    rate_limit_auth_per_minute: int = 15
+    rate_limit_submit_per_minute: int = 10
+    rate_limit_uploads_per_minute: int = 25
+    rate_limit_tracker_per_minute: int = 30
+    captcha_enabled: bool = False
+    captcha_provider: Literal["turnstile"] = "turnstile"
+    turnstile_site_key: str = ""
+    turnstile_secret_key: str = ""
+    turnstile_verify_url: str = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+    trusted_proxy_hops: int = 1
+
+    # Storage & malware scan (supports 'local_private' or S3-compatible / Neon Object Storage 's3')
     storage_backend: str = "local_private"
     storage_bucket: str = ""
     storage_local_root: str = "./private_uploads"
+    aws_endpoint_url_s3: str = ""
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+    aws_region: str = "ap-southeast-1"
     malware_scan_mode: Literal["fail_closed", "clamav", "mock_dev"] = "fail_closed"
 
     mock_webhook_base_url: str = "http://localhost:8000/mock-webhooks"
@@ -83,6 +106,10 @@ class Settings(BaseSettings):
 
     @property
     def smtp_configured(self) -> bool:
+        if self.email_provider == "brevo":
+            return bool(self.brevo_api_key and self.email_from_address)
+        if self.email_provider == "resend":
+            return bool(self.resend_api_key and self.email_from_address)
         return bool(self.smtp_host and self.email_from_address)
 
 

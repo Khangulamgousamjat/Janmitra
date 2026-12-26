@@ -38,14 +38,17 @@ export function readCsrfCookie(): string | undefined {
   return getCsrfToken();
 }
 
-export async function registerCitizen(payload: {
-  display_name: string;
-  email: string;
-  mobile: string;
-  password: string;
-  confirm_password: string;
-  preferred_language: "en" | "hi" | "mr";
-}) {
+export async function registerCitizen(
+  payload: {
+    display_name: string;
+    email: string;
+    mobile: string;
+    password: string;
+    confirm_password: string;
+    preferred_language: "en" | "hi" | "mr";
+  },
+  captchaToken?: string | null,
+) {
   return apiRequest<{
     email_masked: string;
     verification_required: boolean;
@@ -53,15 +56,19 @@ export async function registerCitizen(payload: {
   }>(JANMITRA_API_PATHS.authRegister, {
     method: "POST",
     body: payload,
+    captchaToken,
   });
 }
 
-export async function loginWithPassword(payload: {
-  identifier: string;
-  password: string;
-  door: "citizen" | "staff";
-  device_label?: string;
-}) {
+export async function loginWithPassword(
+  payload: {
+    identifier: string;
+    password: string;
+    door: "citizen" | "staff";
+    device_label?: string;
+  },
+  captchaToken?: string | null,
+) {
   const res = await apiRequest<{
     mfa_required: boolean;
     email_masked?: string;
@@ -71,6 +78,7 @@ export async function loginWithPassword(payload: {
   }>(JANMITRA_API_PATHS.authLogin, {
     method: "POST",
     body: payload,
+    captchaToken,
   });
   setCsrfToken(res.data?.csrf_token);
   if (res.data?.user) {
@@ -101,7 +109,10 @@ export async function verifyOtp(payload: {
   return res;
 }
 
-export async function resendOtp(payload: { email: string; purpose: OtpPurpose }) {
+export async function resendOtp(
+  payload: { email: string; purpose: OtpPurpose },
+  captchaToken?: string | null,
+) {
   return apiRequest<{
     sent: boolean;
     email_masked?: string;
@@ -109,6 +120,7 @@ export async function resendOtp(payload: { email: string; purpose: OtpPurpose })
   }>(JANMITRA_API_PATHS.authResendOtp, {
     method: "POST",
     body: payload,
+    captchaToken,
   });
 }
 
@@ -138,7 +150,7 @@ export async function completeGoogleOnboarding(payload: {
   });
 }
 
-export async function forgotPassword(email: string) {
+export async function forgotPassword(email: string, captchaToken?: string | null) {
   return apiRequest<{
     sent: boolean;
     message: string;
@@ -146,6 +158,7 @@ export async function forgotPassword(email: string) {
   }>(JANMITRA_API_PATHS.authForgotPassword, {
     method: "POST",
     body: { email },
+    captchaToken,
   });
 }
 

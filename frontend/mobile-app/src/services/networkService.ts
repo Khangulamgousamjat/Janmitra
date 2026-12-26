@@ -22,21 +22,32 @@ class NetworkServiceImpl {
   private online = true;
   private listeners = new Set<NetworkListener>();
   private unsubscribeNetInfo: (() => void) | null = null;
+  private refCount = 0;
 
   start(): () => void {
-    if (this.unsubscribeNetInfo) return () => {};
-    this.unsubscribeNetInfo = NetInfo.addEventListener((state) => {
-      const next = deriveOnline(state);
-      const recovered = !this.online && next;
-      const changed = next !== this.online;
-      this.online = next;
-      if (changed) {
-        this.listeners.forEach((fn) => fn(next, recovered));
-      }
-    });
+    this.refCount += 1;
+    if (!this.unsubscribeNetInfo) {
+      this.unsubscribeNetInfo = NetInfo.addEventListener((state) => {
+        const next = deriveOnline(state);
+        const recovered = !this.online && next;
+        const changed = next !== this.online;
+        this.online = next;
+        if (changed) {
+          this.listeners.forEach((fn) => fn(next, recovered));
+        }
+      });
+      // Immediately probe on initial start so offline cold launches are caught accurately.
+      void this.probeNetwork();
+    }
+    let released = false;
     return () => {
-      this.unsubscribeNetInfo?.();
-      this.unsubscribeNetInfo = null;
+      if (released) return;
+      released = true;
+      this.refCount = Math.max(0, this.refCount - 1);
+      if (this.refCount === 0 && this.unsubscribeNetInfo) {
+        this.unsubscribeNetInfo();
+        this.unsubscribeNetInfo = null;
+      }
     };
   }
 

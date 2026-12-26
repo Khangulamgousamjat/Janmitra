@@ -10,10 +10,12 @@ const FOOTER_COPY = {
     disclaimer:
       "HackFusion 4 prototype — official government emblems, seals & portraits require authority approval before live public deployment.",
     links: [
-      { href: "/accessibility", label: "Accessibility" },
       { href: "/privacy", label: "Privacy" },
-      { href: "/rti", label: "RTI" },
       { href: "/terms", label: "Terms" },
+      { href: "/security", label: "Security" },
+      { href: "/cookies", label: "Cookies" },
+      { href: "/rti", label: "RTI" },
+      { href: "/accessibility", label: "Accessibility" },
       { href: "/help", label: "Help" },
     ],
   },
@@ -22,10 +24,12 @@ const FOOTER_COPY = {
     disclaimer:
       "हैकफ्यूज़न 4 प्रोटोटाइप — सार्वजनिक उपयोग से पूर्व आधिकारिक शासकीय चिह्नों, मुहरों और चित्रों की अनुमति आवश्यक है।",
     links: [
-      { href: "/accessibility", label: "सुगम्यता" },
       { href: "/privacy", label: "गोपनीयता" },
-      { href: "/rti", label: "आरटीआई" },
       { href: "/terms", label: "नियम" },
+      { href: "/security", label: "सुरक्षा" },
+      { href: "/cookies", label: "कुकीज़" },
+      { href: "/rti", label: "आरटीआई" },
+      { href: "/accessibility", label: "सुगम्यता" },
       { href: "/help", label: "सहायता" },
     ],
   },
@@ -34,10 +38,12 @@ const FOOTER_COPY = {
     disclaimer:
       "हॅकफ्यूजन 4 प्रोटोटाइप — सार्वजनिक वापरापूर्वी अधिकृत शासकीय चिन्हे, मुद्रा व छायाचित्रांना मंजुरी आवश्यक आहे.",
     links: [
-      { href: "/accessibility", label: "सुगम्यता" },
       { href: "/privacy", label: "गोपनीयता" },
-      { href: "/rti", label: "माहितीचा अधिकार" },
       { href: "/terms", label: "अटी" },
+      { href: "/security", label: "सुरक्षा" },
+      { href: "/cookies", label: "कुकीज" },
+      { href: "/rti", label: "माहितीचा अधिकार" },
+      { href: "/accessibility", label: "सुगम्यता" },
       { href: "/help", label: "मदत" },
     ],
   },

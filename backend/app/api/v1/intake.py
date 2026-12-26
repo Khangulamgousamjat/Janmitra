@@ -21,6 +21,7 @@ from app.schemas.intake import (
     UpdateDraftRequest,
 )
 from app.services import intake_service
+from app.services.captcha_service import verify_captcha_if_enabled
 from app.services.storage_service import MAX_VIDEO_BYTES
 
 intake_router = APIRouter(tags=["intake"])
@@ -402,6 +403,9 @@ def submit_grievance(
             error_code=ErrorCode.VALIDATION_ERROR,
             status_code=422,
         )
+    # Require CAPTCHA on unauthenticated Guest submission when enabled (zero login blockage!).
+    if ctx is None:
+        verify_captcha_if_enabled(request, action="guest_submit")
     receipt, status_code = intake_service.submit_grievance_atomic(
         db,
         idempotency_key=idempotency_key,

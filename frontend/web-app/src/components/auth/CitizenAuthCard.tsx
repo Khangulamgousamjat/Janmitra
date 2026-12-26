@@ -7,6 +7,7 @@ import { ArrowUpRight, Lock, ShieldAlert, UserCheck } from "lucide-react";
 import { isValidEmail, isValidIndianMobile, sanitizeInternalRedirect } from "@janmitra/shared";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { OtpCodeInput } from "@/components/auth/OtpCodeInput";
+import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { AshokaChakraBackdrop } from "@/components/brand/AshokaChakraBackdrop";
 import { FooterBar } from "@/components/layout/FooterBar";
 import { SiteHeader } from "@/components/layout/SiteHeader";
@@ -77,6 +78,8 @@ export function CitizenAuthCard({
   const [maskedEmail, setMaskedEmail] = useState("");
   const [cooldown, setCooldown] = useState(60);
   const [lockoutSeconds, setLockoutSeconds] = useState(0);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
   const [showStaffHint, setShowStaffHint] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -137,11 +140,14 @@ export function CitizenAuthCard({
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      const res = await loginWithPassword({
-        identifier: identifier.trim(),
-        password: loginPassword,
-        door: "citizen",
-      });
+      const res = await loginWithPassword(
+        {
+          identifier: identifier.trim(),
+          password: loginPassword,
+          door: "citizen",
+        },
+        captchaToken,
+      );
       if (res.data?.user) {
         setLoginPassword("");
         handleSignedIn(res.data.user);
@@ -182,6 +188,7 @@ export function CitizenAuthCard({
       }
       setError(msg);
     } finally {
+      setCaptchaReset((v) => v + 1);
       submittingRef.current = false;
       setSubmitting(false);
     }
@@ -223,14 +230,17 @@ export function CitizenAuthCard({
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      const res = await registerCitizen({
-        display_name: fullName.trim(),
-        email: email.trim().toLowerCase(),
-        mobile: mobile.trim(),
-        password: regPassword,
-        confirm_password: confirmPassword,
-        preferred_language: locale,
-      });
+      const res = await registerCitizen(
+        {
+          display_name: fullName.trim(),
+          email: email.trim().toLowerCase(),
+          mobile: mobile.trim(),
+          password: regPassword,
+          confirm_password: confirmPassword,
+          preferred_language: locale,
+        },
+        captchaToken,
+      );
       setPendingEmail(email.trim().toLowerCase());
       setMaskedEmail(res.data?.email_masked ?? email.trim().toLowerCase());
       setCooldown(res.data?.resend_cooldown_seconds ?? 60);
@@ -241,6 +251,7 @@ export function CitizenAuthCard({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create account.");
     } finally {
+      setCaptchaReset((v) => v + 1);
       submittingRef.current = false;
       setSubmitting(false);
     }
@@ -455,6 +466,12 @@ export function CitizenAuthCard({
                     </div>
                   )}
 
+                  <TurnstileWidget
+                    action="login_citizen"
+                    onVerify={setCaptchaToken}
+                    resetSignal={captchaReset}
+                  />
+
                   <ActionButton
                     type="submit"
                     disabled={lockoutSeconds > 0}
@@ -561,6 +578,12 @@ export function CitizenAuthCard({
                       {error}
                     </p>
                   )}
+
+                  <TurnstileWidget
+                    action="register"
+                    onVerify={setCaptchaToken}
+                    resetSignal={captchaReset}
+                  />
 
                   <ActionButton type="submit" isLoading={submitting} className="w-full">
                     Register &amp; Send Email OTP

@@ -1,0 +1,255 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  Modal,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { Feather } from "@expo/vector-icons";
+import {
+  ActionButton,
+  EmptyState,
+  ErrorState,
+  FeedbackNotice,
+  SkeletonCard,
+} from "@/components";
+import {
+  staffOpsService,
+  type AgentRunDetail,
+  type AgentRunSummary,
+  type AgentRuntimeStatus,
+} from "@/services/staffOpsService";
+import { Radii, resolveFont, tabularNums, useAppTheme } from "@/theme";
+
+interface AgentTraceModalProps {
+  visible: boolean;
+  onClose: () => void;
+}
+
+/**
+ * 8-Node AI Agent Trace Inspector (Phase M9 / MOB-15):
+ * Displays runtime status, step sequence, RAG retrieval scores, policy rule_ids & duplicate count.
+ * ZERO hidden chain-of-thought (CoT) and ZERO fabricated Langfuse URLs!
+ * Cleanly shows "Observability not configured" when Langfuse is unset.
+ */
+export function AgentTraceModal({ visible, onClose }: AgentTraceModalProps) {
+  const { colors, fontsLoaded } = useAppTheme();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<AgentRuntimeStatus | null>(null);
+  const [runs, setRuns] = useState<AgentRunSummary[]>([]);
+  const [selectedDetail, setSelectedDetail] = useState<AgentRunDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [stRes, runsRes] = await Promise.all([
+        staffOpsService.fetchAgentsStatus(),
+        staffOpsService.fetchAgentRuns(),
+      ]);
+      setStatus(stRes.data ?? null);
+      setRuns(runsRes.data?.items ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load agent traces.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (visible) {
+      setSelectedDetail(null);
+      void loadData();
+    }
+  }, [visible, loadData]);
+
+  const openRun = async (runId: string) => {
+    setDetailLoading(true);
+    try {
+      const res = await staffOpsService.fetchAgentRunDetail(runId);
+      setSelectedDetail(res.data ?? null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load run detail.");
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: colors.bgCream }]}>
+        <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.borderSubtle }]}>
+          <View style={styles.headerLeft}>
+            {selectedDetail && (
+              <Pressable onPress={() => setSelectedDetail(null)} hitSlop={10} accessibilityLabel="Back to runs">
+                <Feather name="arrow-left" size={20} color={colors.textPrimary} />
+              </Pressable>
+            )}
+            <Text style={[styles.headerTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") }]}>
+              {selectedDetail ? "8-Node Trace Detail" : "AI Agent Traces"}
+            </Text>
+          </View>
+          <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close agent trace inspector">
+            <Feather name="x" size={22} color={colors.textPrimary} />
+          </Pressable>
+        </View>
+
+        <ScrollView contentContainerStyle={styles.pad}>
+          {status && (
+            <FeedbackNotice
+              label={status.observability_configured ? "Observability Active" : "Observability not configured"}
+              message={`Engine: ${status.workflow_version} · Provider: ${status.llm_provider} (${status.llm_model}). Structured outputs only — zero hidden chain-of-thought.`}
+            />
+          )}
+
+          {loading || detailLoading ? (
+            <SkeletonCard height={120} />
+          ) : error ? (
+            <ErrorState message={error} onRetry={() => void loadData()} />
+          ) : selectedDetail ? (
+            <>
+              <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+                <Text style={[styles.cardTitle, tabularNums, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                  {selectedDetail.grievance_public_reference ?? "Standalone Run"}
+                </Text>
+                <Text style={[styles.meta, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                  Status: {selectedDetail.status} · Provider: {selectedDetail.provider} ({selectedDetail.model})
+                </Text>
+                <Text style={[styles.meta, tabularNums, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                  Duplicates linked: {selectedDetail.duplicate_candidates_count}
+                </Text>
+                {!selectedDetail.observability_configured && (
+                  <Text style={[styles.warnText, { color: colors.statusWarning, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                    Observability not configured — external trace URL unavailable.
+                  </Text>
+                )}
+              </View>
+
+              <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+                <Text style={[styles.cardTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                  Pipeline Nodes ({selectedDetail.steps.length})
+                </Text>
+                {selectedDetail.steps.map((step) => (
+                  <View key={`${step.sequence_no}-${step.agent_name}`} style={[styles.subBox, { backgroundColor: colors.bgCream, borderColor: colors.borderSubtle }]}>
+                    <Text style={[styles.rowTitle, tabularNums, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                      #{step.sequence_no} {step.step_name} ({step.status})
+                    </Text>
+                    <Text style={[styles.meta, tabularNums, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                      Agent: {step.agent_name}
+                      {step.confidence != null ? ` · Confidence ${Math.round(step.confidence * 100)}%` : ""}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+
+              {selectedDetail.recommendations.length > 0 && (
+                <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+                  <Text style={[styles.cardTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                    Policy Rules &amp; Recommendations
+                  </Text>
+                  {selectedDetail.recommendations.map((rec, idx) => (
+                    <View key={`${rec.recommendation_type}-${idx}`} style={[styles.subBox, { backgroundColor: colors.bgCream, borderColor: colors.borderSubtle }]}>
+                      <Text style={[styles.rowTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                        {rec.recommendation_type} · {rec.review_state}
+                      </Text>
+                      <Text style={[styles.meta, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                        {rec.rationale_summary}
+                      </Text>
+                      {rec.policy_rule_ref && (
+                        <Text style={[styles.meta, tabularNums, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                          Rule ID: {rec.policy_rule_ref}
+                        </Text>
+                      )}
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {selectedDetail.rag_retrievals.length > 0 && (
+                <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+                  <Text style={[styles.cardTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                    RAG Supporting Context ({selectedDetail.rag_retrievals.length})
+                  </Text>
+                  {selectedDetail.rag_retrievals.map((rag) => (
+                    <View key={`${rag.rank}-${rag.source_record_id}`} style={[styles.subBox, { backgroundColor: colors.bgCream, borderColor: colors.borderSubtle }]}>
+                      <Text style={[styles.rowTitle, tabularNums, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                        Rank #{rag.rank} · {rag.source_dataset} ({Math.round(rag.similarity_score * 100)}%)
+                      </Text>
+                      <Text style={[styles.meta, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                        Ref: {rag.source_record_id}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </>
+          ) : runs.length === 0 ? (
+            <EmptyState
+              title="No AI runs recorded yet."
+              description="Open any grievance detail and run AI analysis to inspect its 8-node trace."
+            />
+          ) : (
+            runs.map((run) => (
+              <Pressable
+                key={run.id}
+                onPress={() => void openRun(run.id)}
+                style={[styles.runRow, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}
+              >
+                <View style={styles.flex}>
+                  <Text style={[styles.rowTitle, tabularNums, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                    {run.grievance_public_reference ?? run.workflow_version}
+                  </Text>
+                  <Text style={[styles.meta, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                    {run.provider} · {run.status}
+                  </Text>
+                </View>
+                <Feather name="chevron-right" size={18} color={colors.textMuted} />
+              </Pressable>
+            ))
+          )}
+
+          {!selectedDetail && (
+            <ActionButton variant="outline" onAction={loadData}>
+              Refresh Traces
+            </ActionButton>
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  flex: { flex: 1 },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+  },
+  headerLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
+  headerTitle: { fontSize: 18 },
+  pad: { padding: 14, gap: 12, paddingBottom: 32 },
+  card: { borderRadius: Radii.lg, borderWidth: 1, padding: 14, gap: 8 },
+  cardTitle: { fontSize: 15 },
+  subBox: { borderRadius: Radii.md, borderWidth: 1, padding: 10, gap: 3 },
+  runRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    padding: 14,
+    gap: 10,
+  },
+  rowTitle: { fontSize: 13 },
+  meta: { fontSize: 12, lineHeight: 17 },
+  warnText: { fontSize: 12 },
+});

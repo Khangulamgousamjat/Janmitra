@@ -17,6 +17,7 @@ module.exports = ({ config }) => {
       apiBaseUrl,
       appProfile,
       googleClientId: (process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || "").trim(),
+      turnstileSiteKey: (process.env.EXPO_PUBLIC_TURNSTILE_SITE_KEY || "").trim(),
       sentryDsn: (process.env.EXPO_PUBLIC_SENTRY_DSN || "").trim(),
     },
   };

@@ -27,6 +27,7 @@ from app.schemas.auth import (
     VerifyOtpRequest,
 )
 from app.services import auth_service
+from app.services.captcha_service import verify_captcha_if_enabled
 
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
 account_router = APIRouter(prefix="/account", tags=["account"])
@@ -101,6 +102,7 @@ def _clear_auth_cookies(response: Response) -> None:
 
 @auth_router.post("/register", status_code=201)
 def register(payload: CitizenRegisterRequest, request: Request, db: DbDep) -> dict[str, Any]:
+    verify_captcha_if_enabled(request, action="register")
     data = auth_service.register_citizen(
         db,
         display_name=payload.display_name,
@@ -121,6 +123,7 @@ def register(payload: CitizenRegisterRequest, request: Request, db: DbDep) -> di
 
 @auth_router.post("/login")
 def login(payload: LoginRequest, request: Request, db: DbDep) -> JSONResponse:
+    verify_captcha_if_enabled(request, action=f"login_{payload.door}")
     data, issued, status_code = auth_service.login_with_password(
         db,
         identifier=payload.identifier,
@@ -178,6 +181,7 @@ def verify_otp(
 
 @auth_router.post("/resend-otp")
 def resend_otp(payload: ResendOtpRequest, request: Request, db: DbDep) -> dict[str, Any]:
+    verify_captcha_if_enabled(request, action="resend_otp")
     data = auth_service.resend_otp_code(db, email=payload.email, purpose_str=payload.purpose)
     return make_success_response(
         data=data,
@@ -233,6 +237,7 @@ def google_onboarding(
 
 @auth_router.post("/forgot-password")
 def forgot_password(payload: ForgotPasswordRequest, request: Request, db: DbDep) -> dict[str, Any]:
+    verify_captcha_if_enabled(request, action="forgot_password")
     data = auth_service.request_forgot_password(db, email=payload.email)
     return make_success_response(
         data=data,

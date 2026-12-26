@@ -33,7 +33,7 @@ describe("Phase 5 Auth & Account Security UI", () => {
   it("renders Staff / Admin Login with NO signup link, NO role dropdown, handles 423 lockout, and submits ONCE", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn(
-      async () =>
+      async (_url: RequestInfo | URL, _init?: RequestInit) =>
         new Response(
           JSON.stringify({
             status: "error",
@@ -59,7 +59,10 @@ describe("Phase 5 Auth & Account Security UI", () => {
       await screen.findByText(/account temporarily locked — retry in 05:00/i),
     ).toBeInTheDocument();
     // Regression guard: button click must NOT fire both onAction + form onSubmit!
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const loginCalls = fetchMock.mock.calls.filter(([url]) =>
+      String(url).includes("/api/v1/auth/login"),
+    );
+    expect(loginCalls).toHaveLength(1);
   });
 
   it("transitions Staff Login into mandatory Email OTP step on 202 MFA_REQUIRED", async () => {

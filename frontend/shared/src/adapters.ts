@@ -25,14 +25,18 @@ export function normalizeRole(raw: unknown): OperationalRole {
   return "citizen";
 }
 
+const STATUS_BY_NORMALIZED_KEY = new Map<string, OfficialGrievanceStatus>(
+  OFFICIAL_GRIEVANCE_STATUSES.map((s) => [s.toUpperCase().replace(/\s+/g, "_"), s]),
+);
+
 export function normalizeGrievanceStatus(raw: unknown): OfficialGrievanceStatus | null {
-  if (
-    typeof raw === "string" &&
-    (OFFICIAL_GRIEVANCE_STATUSES as readonly string[]).includes(raw)
-  ) {
-    return raw as OfficialGrievanceStatus;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if ((OFFICIAL_GRIEVANCE_STATUSES as readonly string[]).includes(trimmed)) {
+    return trimmed as OfficialGrievanceStatus;
   }
-  return null;
+  const key = trimmed.toUpperCase().replace(/[\s-]+/g, "_");
+  return STATUS_BY_NORMALIZED_KEY.get(key) ?? null;
 }
 
 export function sanitizeGrievanceId(raw: string): string {

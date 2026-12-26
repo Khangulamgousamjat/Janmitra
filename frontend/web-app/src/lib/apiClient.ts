@@ -11,6 +11,7 @@ export class ApiClientError extends Error {
   readonly statusCode: number;
   readonly errorCode: string;
   readonly correlationId: string | null;
+  readonly retryAfterSeconds: number | null;
   readonly data: unknown;
 
   constructor(params: {
@@ -18,6 +19,7 @@ export class ApiClientError extends Error {
     statusCode: number;
     errorCode: string;
     correlationId: string | null;
+    retryAfterSeconds?: number | null;
     data?: unknown;
   }) {
     super(params.message);
@@ -25,6 +27,7 @@ export class ApiClientError extends Error {
     this.statusCode = params.statusCode;
     this.errorCode = params.errorCode;
     this.correlationId = params.correlationId;
+    this.retryAfterSeconds = params.retryAfterSeconds ?? null;
     this.data = params.data ?? null;
   }
 }
@@ -34,6 +37,7 @@ export interface ApiRequestOptions {
   body?: unknown;
   idempotencyKey?: string;
   csrfToken?: string;
+  captchaToken?: string | null;
   locale?: "en" | "hi" | "mr";
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -61,6 +65,7 @@ export async function apiRequest<T>(
     body,
     idempotencyKey,
     csrfToken,
+    captchaToken,
     locale = "en",
     signal,
     timeoutMs = 45_000,
@@ -87,6 +92,9 @@ export async function apiRequest<T>(
   }
   if (idempotencyKey) {
     headers["Idempotency-Key"] = idempotencyKey;
+  }
+  if (captchaToken && captchaToken.trim()) {
+    headers["X-Captcha-Token"] = captchaToken.trim();
   }
 
   try {
@@ -140,11 +148,15 @@ export async function apiRequest<T>(
           // Fall through to original 403 error below.
         }
       }
+      const retryHeader = response.headers.get("Retry-After");
+      const retryAfterSeconds =
+        retryHeader && /^\d+$/.test(retryHeader.trim()) ? Number(retryHeader.trim()) : null;
       throw new ApiClientError({
         message: normalized.message,
         statusCode: response.status,
         errorCode: normalized.code,
         correlationId: normalized.correlationId ?? response.headers.get("X-Correlation-ID"),
+        retryAfterSeconds,
         data: parsed?.data ?? null,
       });
     }

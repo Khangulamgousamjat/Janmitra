@@ -13,6 +13,8 @@ from app.core.envelope import make_error_response
 from app.core.errors import AppError, ErrorCode
 from app.core.logging import configure_logging
 from app.core.middleware import CorrelationAndSecurityMiddleware
+from app.core.rate_limit import RateLimitMiddleware
+from app.core.waf import WafMiddleware
 
 logger = logging.getLogger("janmitra.app")
 
@@ -32,6 +34,12 @@ def create_app() -> FastAPI:
         redoc_url="/redoc" if settings.app_env != "production" else None,
     )
 
+    # Starlette executes middleware in LIFO order:
+    # CORSMiddleware (1st, wraps 403/429!) -> CorrelationAndSecurityMiddleware (2nd)
+    # -> WafMiddleware (3rd) -> RateLimitMiddleware (4th) -> Route handler
+    app.add_middleware(RateLimitMiddleware)
+    app.add_middleware(WafMiddleware)
+    app.add_middleware(CorrelationAndSecurityMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
@@ -47,10 +55,16 @@ def create_app() -> FastAPI:
             "X-Guest-Draft-Token",
             "X-Requested-With",
             "X-Client-Type",
+            "X-Captcha-Token",
         ],
-        expose_headers=["X-Correlation-ID"],
+        expose_headers=[
+            "X-Correlation-ID",
+            "Retry-After",
+            "X-RateLimit-Limit",
+            "X-RateLimit-Remaining",
+            "X-WAF-Action",
+        ],
     )
-    app.add_middleware(CorrelationAndSecurityMiddleware)
 
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:

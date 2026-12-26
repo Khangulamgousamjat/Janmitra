@@ -27,26 +27,29 @@ interface FiveTierBackOptions {
  * 5. Double-press within 2000ms to exit app
  */
 export function useAndroidBackHandler(opts: FiveTierBackOptions): void {
+  const optsRef = useRef<FiveTierBackOptions>(opts);
+  optsRef.current = opts;
   const lastBackAtRef = useRef<number>(0);
 
   useEffect(() => {
     if (Platform.OS !== "android") return;
 
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (opts.hasSheetOpen) {
-        opts.onCloseSheet();
+      const current = optsRef.current;
+      if (current.hasSheetOpen) {
+        current.onCloseSheet();
         return true;
       }
-      if (opts.hasModalOpen) {
-        opts.onCloseModal();
+      if (current.hasModalOpen) {
+        current.onCloseModal();
         return true;
       }
-      if (opts.hasIntakeOpen) {
-        opts.onRequestCloseIntake();
+      if (current.hasIntakeOpen) {
+        current.onRequestCloseIntake();
         return true;
       }
-      if (opts.activeTab !== 0) {
-        opts.onResetToRootTab();
+      if (current.activeTab !== 0) {
+        current.onResetToRootTab();
         return true;
       }
 
@@ -60,5 +63,5 @@ export function useAndroidBackHandler(opts: FiveTierBackOptions): void {
     });
 
     return () => sub.remove();
-  }, [opts]);
+  }, []);
 }

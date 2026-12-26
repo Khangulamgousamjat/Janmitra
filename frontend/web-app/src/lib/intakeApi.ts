@@ -320,6 +320,7 @@ export async function deleteEvidenceFile(
 export async function submitGrievanceAtomic(params: {
   idempotencyKey: string;
   guestDraftToken?: string | null;
+  captchaToken?: string | null;
   payload: {
     draft_id: string;
     title: string;
@@ -349,6 +350,7 @@ export async function submitGrievanceAtomic(params: {
       "Idempotency-Key": params.idempotencyKey,
       ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
       ...(params.guestDraftToken ? { "X-Guest-Draft-Token": params.guestDraftToken } : {}),
+      ...(params.captchaToken ? { "X-Captcha-Token": params.captchaToken } : {}),
     },
     body: JSON.stringify(params.payload),
   });

@@ -177,7 +177,13 @@ export function EvidenceUploader({
                     ) : (
                       <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
-                    <span>{item.scan_status}</span>
+                    <span>
+                      {isClean
+                        ? "VERIFIED CLEAN"
+                        : isRejected
+                          ? "QUARANTINED"
+                          : "UPLOADED · PENDING SCAN"}
+                    </span>
                   </span>
 
                   <button

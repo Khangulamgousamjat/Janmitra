@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { isValidEmail, isValidIndianMobile } from "@janmitra/shared";
 import { EvidenceUploader } from "@/components/intake/EvidenceUploader";
+import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { VoiceNoteRecorder } from "@/components/intake/VoiceNoteRecorder";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
 import { useAppUi } from "@/components/providers/AppUiProvider";
@@ -109,6 +110,8 @@ export function GrievanceIntakeWizard({
   const [declAccuracy, setDeclAccuracy] = useState(false);
   const [declEvidence, setDeclEvidence] = useState(false);
   const [declConsequences, setDeclConsequences] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
 
   // Step 5: Receipt
   const [receipt, setReceipt] = useState<ReceiptPayload | null>(null);
@@ -246,6 +249,7 @@ export function GrievanceIntakeWizard({
       const rec = await submitGrievanceAtomic({
         idempotencyKey: idempotencyKeyRef.current,
         guestDraftToken: d.token,
+        captchaToken: mode === "GUEST" ? captchaToken : null,
         payload: {
           draft_id: d.id,
           title: title.trim(),
@@ -270,6 +274,7 @@ export function GrievanceIntakeWizard({
       setStep(5);
       showToast("success", `Submitted! Grievance ID: ${rec.public_reference}`);
     } catch (err) {
+      setCaptchaReset((v) => v + 1);
       const msg = err instanceof Error ? err.message : "Submission failed. Please retry.";
       setError(msg);
       throw err;
@@ -709,6 +714,14 @@ export function GrievanceIntakeWizard({
               </label>
             ))}
           </div>
+
+          {mode === "GUEST" && (
+            <TurnstileWidget
+              action="guest_submit"
+              onVerify={setCaptchaToken}
+              resetSignal={captchaReset}
+            />
+          )}
 
           {error && (
             <p role="alert" className="text-xs font-semibold" style={{ color: "var(--jm-status-danger)" }}>

@@ -1,48 +1,74 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { StyleSheet, View } from "react-native";
+import * as Notifications from "expo-notifications";
+import type { AuthUser } from "@janmitra/shared";
 import {
-  ActionButton,
+  ActiveSessionsModal,
   AppTopHeader,
   BrandedTransitionLoader,
   BrandToastHost,
-  CharCounterInput,
-  ConfirmationModal,
-  CopyableIdPill,
-  EmptyState,
-  ErrorState,
-  FeedbackNotice,
+  ChangePasswordModal,
+  DeleteAccountOtpModal,
   LanguageShutterButton,
-  OfflineBanner,
-  PasswordInput,
-  PermissionDeniedState,
-  ScreenContainer,
+  NotificationCenterModal,
   SessionExpiredDialog,
-  SkeletonCard,
-  SlowNetworkNotice,
-  ThemeSwatchPicker,
   ToastProvider,
-  UpdatesTickerBar,
   useToast,
 } from "@/components";
 import { useAndroidBackHandler } from "@/hooks/useAndroidBackHandler";
 import { useAppFonts } from "@/hooks/useAppFonts";
 import { useAppStateSessionCheck } from "@/hooks/useAppStateSessionCheck";
+import { CitizenAuthScreen, GuestTrackScreen, StaffLoginScreen, WelcomeScreen } from "@/screens/auth";
+import { CitizenWorkspaceScreen, GrievanceIntakeWizardScreen } from "@/screens/citizen";
+import { StaffWorkspaceScreen } from "@/screens/staff";
 import {
+  authService,
+  biometricService,
+  configureNotificationHandler,
+  isStaffPushEligible,
   NetworkService,
+  parseIncomingNotification,
+  pushNotificationService,
+  resolveStaffDeepLink,
   secureTokenService,
   setSessionExpiredHandler,
+  type PushRegistrationResult,
+  type StaffNotificationItem,
 } from "@/services";
-import { AppThemeProvider, devanagariLineHeight, Radii, resolveFont, useAppTheme } from "@/theme";
+import { AppThemeProvider } from "@/theme";
 
-function DesignSystemAndLifecycleShell() {
-  const { colors, locale, isDevanagari, fontsLoaded } = useAppTheme();
+configureNotificationHandler();
+
+type UnauthRoute = "welcome" | "citizen" | "staff" | "guest-intake" | "guest-track";
+
+function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
   const { showToast } = useToast();
-  const [samplePwd, setSamplePwd] = useState("");
-  const [sampleNote, setSampleNote] = useState("");
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [sessionExpiredOpen, setSessionExpiredOpen] = useState(false);
+
+  const [user, setUser] = useState<AuthUser | null>(initialUser);
+  const [route, setRoute] = useState<UnauthRoute>("welcome");
+  const [prefillTitle, setPrefillTitle] = useState("");
+  const [prefillTrackId, setPrefillTrackId] = useState("");
+  const [citizenTab, setCitizenTab] = useState<0 | 1 | 2 | 3 | 4>(0);
+  const [staffTab, setStaffTab] = useState<0 | 1 | 2 | 3 | 4>(0);
+  const [intakeDirty, setIntakeDirty] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(NetworkService.isOnline());
-  const [activeTab, setActiveTab] = useState(0);
+  const [sessionExpiredOpen, setSessionExpiredOpen] = useState(false);
+
+  const [pwdOpen, setPwdOpen] = useState(false);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+
+  // Phase M10: Staff-only operational alerts & deep-link state (ZERO citizen push prompts!).
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [staffAlerts, setStaffAlerts] = useState<StaffNotificationItem[]>([]);
+  const [pushReg, setPushReg] = useState<PushRegistrationResult | null>(null);
+  const [deepLinkCaseRef, setDeepLinkCaseRef] = useState<string | null>(null);
+
+  const isStaff = isStaffPushEligible(user?.role);
+  const unreadAlertsCount = useMemo(
+    () => staffAlerts.filter((a) => !a.read).length,
+    [staffAlerts],
+  );
 
   useEffect(() => {
     const stopNet = NetworkService.start();
@@ -54,7 +80,11 @@ function DesignSystemAndLifecycleShell() {
         showToast("offline", "No internet connection.");
       }
     });
-    setSessionExpiredHandler(() => setSessionExpiredOpen(true));
+    setSessionExpiredHandler(() => {
+      setUser(null);
+      setRoute("citizen");
+      setSessionExpiredOpen(true);
+    });
     return () => {
       setSessionExpiredHandler(null);
       unsub();
@@ -62,157 +92,337 @@ function DesignSystemAndLifecycleShell() {
     };
   }, [showToast]);
 
-  const handleRevalidate = useCallback((_bgMs: number) => {
-    // Phase M4 wires silent GET /api/v1/auth/me check when token is present.
-    void NetworkService.probeNetwork();
+  const handleForeground = useCallback(
+    (bgMs: number) => {
+      if (!user || !secureTokenService.getCachedToken()) return;
+      void biometricService.loadPreference().then(async (pref) => {
+        if (pref.enabled && bgMs >= pref.autoLockMinutes * 60_000) {
+          const ok = await biometricService.promptUnlock("Unlock your JanMitra session");
+          if (!ok) {
+            showToast("warning", "Biometric unlock cancelled.");
+          }
+        }
+      });
+    },
+    [user, showToast],
+  );
+
+  const handleRevalidate = useCallback(() => {
+    if (!secureTokenService.getCachedToken()) return;
+    void authService
+      .fetchMe()
+      .then((res) => {
+        if (res.data?.user) setUser(res.data.user);
+      })
+      .catch(() => {
+        // 401 handled globally; offline keeps cached session cleanly.
+      });
   }, []);
 
   useAppStateSessionCheck({
-    enabled: true,
+    enabled: Boolean(user),
+    onForeground: handleForeground,
     onRevalidate: handleRevalidate,
   });
 
+  const handleRouteToDeepLink = useCallback(
+    (rawData: unknown) => {
+      if (!isStaff) return;
+      const target = resolveStaffDeepLink(rawData);
+      if (!target) {
+        showToast("warning", "Ignored unrecognized or invalid alert link.");
+        return;
+      }
+      setNotifOpen(false);
+      setStaffTab(target.targetTab);
+      if (target.publicRef) {
+        setDeepLinkCaseRef(target.publicRef);
+      }
+    },
+    [isStaff, showToast],
+  );
+
+  const syncOutboxAlerts = useCallback(async () => {
+    if (!isStaff) return;
+    try {
+      const outbox = await pushNotificationService.fetchOperationalOutboxAlerts();
+      if (outbox.length === 0) return;
+      setStaffAlerts((prev) => {
+        const existingIds = new Set(prev.map((x) => x.id));
+        const merged = [...prev];
+        for (const item of outbox) {
+          if (!existingIds.has(item.id)) merged.push(item);
+        }
+        return merged.slice(0, 50);
+      });
+    } catch {
+      // Workers without audit.read receive 403 silently — keep live push alerts only.
+    }
+  }, [isStaff]);
+
+  useEffect(() => {
+    if (!user || !isStaffPushEligible(user.role)) {
+      setPushReg(null);
+      setStaffAlerts([]);
+      setNotifOpen(false);
+      setDeepLinkCaseRef(null);
+      return;
+    }
+
+    let cancelled = false;
+    void pushNotificationService.registerForStaff(user.role).then((res) => {
+      if (!cancelled) setPushReg(res);
+    });
+    void syncOutboxAlerts();
+
+    const recvSub = Notifications.addNotificationReceivedListener((notification) => {
+      const item = parseIncomingNotification(
+        notification.request.identifier,
+        notification.request.content.title,
+        notification.request.content.body,
+        notification.request.content.data,
+      );
+      if (item) {
+        setStaffAlerts((prev) => [item, ...prev.filter((x) => x.id !== item.id)].slice(0, 50));
+      }
+    });
+
+    const respSub = Notifications.addNotificationResponseReceivedListener((response) => {
+      handleRouteToDeepLink(response.notification.request.content.data);
+    });
+
+    return () => {
+      cancelled = true;
+      recvSub.remove();
+      respSub.remove();
+    };
+  }, [user, syncOutboxAlerts, handleRouteToDeepLink]);
+
   useAndroidBackHandler({
-    hasSheetOpen: false,
-    onCloseSheet: () => {},
-    hasModalOpen: confirmOpen,
-    onCloseModal: () => setConfirmOpen(false),
-    hasIntakeOpen: false,
-    isIntakeDirty: false,
-    onRequestCloseIntake: () => {},
-    activeTab,
-    onResetToRootTab: () => setActiveTab(0),
+    hasSheetOpen: notifOpen,
+    onCloseSheet: () => setNotifOpen(false),
+    hasModalOpen: pwdOpen || sessionsOpen || deleteOpen,
+    onCloseModal: () => {
+      setPwdOpen(false);
+      setSessionsOpen(false);
+      setDeleteOpen(false);
+    },
+    hasIntakeOpen: route === "guest-intake" || (user?.role === "citizen" && citizenTab === 1),
+    isIntakeDirty: intakeDirty,
+    onRequestCloseIntake: () => {
+      setRoute("welcome");
+      setCitizenTab(0);
+    },
+    activeTab:
+      user?.role === "citizen"
+        ? citizenTab
+        : user
+          ? staffTab
+          : route !== "welcome"
+            ? 1
+            : 0,
+    onResetToRootTab: () => {
+      if (user?.role === "citizen") setCitizenTab(0);
+      else if (user) setStaffTab(0);
+      else setRoute("welcome");
+    },
   });
 
-  const sampleHeading =
-    locale === "mr"
-      ? "जनमित्र — सार्वजनिक तक्रार निवारण"
-      : locale === "hi"
-        ? "जनमित्र — सार्वजनिक शिकायत निवारण"
-        : "JanMitra — Core Ready (Phase M3)";
+  const handleSignOut = async () => {
+    if (isStaff) {
+      await pushNotificationService.deregisterOnSignOut();
+    }
+    await authService.logoutAccount();
+    setStaffAlerts([]);
+    setPushReg(null);
+    setNotifOpen(false);
+    setDeepLinkCaseRef(null);
+    setUser(null);
+    setCitizenTab(0);
+    setStaffTab(0);
+    setRoute("welcome");
+    showToast("success", "Signed out cleanly.");
+  };
 
   return (
     <View style={styles.root}>
-      <AppTopHeader
-        title="Phase M3"
-        isOnline={isOnline}
-        onProbeNetwork={() => {
-          void NetworkService.probeNetwork().then((online) => {
-            showToast(online ? "success" : "offline", online ? "Connection active." : "Still offline.");
-          });
-        }}
-        rightSlot={<LanguageShutterButton />}
-      />
-      <UpdatesTickerBar
-        items={[
-          { id: "1", text: sampleHeading },
-          { id: "2", text: "SecureStore · NetInfo · Biometrics · 5-Tier BackHandler active" },
-        ]}
-      />
-      <ScreenContainer>
-        <View style={styles.stack}>
-          {!isOnline && <OfflineBanner onRetry={() => void NetworkService.probeNetwork()} />}
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
-            ]}
-          >
-            <Text
-              style={[
-                styles.heading,
-                {
-                  color: colors.primary,
-                  fontFamily: resolveFont(fontsLoaded, "manropeExtraBold"),
-                  lineHeight: devanagariLineHeight(22, isDevanagari),
-                },
-              ]}
-            >
-              {sampleHeading}
-            </Text>
-            <ThemeSwatchPicker />
-            <CopyableIdPill value="GRV-2026-A1B2C3D4" />
-            <PasswordInput
-              label="Sample Password (never trimmed)"
-              value={samplePwd}
-              onChangeText={setSamplePwd}
-              placeholder="Type password…"
-            />
-            <CharCounterInput
-              label="Description Counter (90% amber warning)"
-              value={sampleNote}
-              onChangeText={setSampleNote}
-              maxLength={40}
-              multiline
-              placeholder="Test English / मराठी / हिंदी conjuncts…"
-            />
-            <View style={styles.btnRow}>
-              <ActionButton
-                showArrow
-                onAction={async () => {
-                  NetworkService.requireOnline("run action check");
-                  await new Promise((resolve) => setTimeout(resolve, 350));
-                  showToast("success", "Action confirmed once (double-tap safe).");
-                }}
-              >
-                Verify Guard
-              </ActionButton>
-              <ActionButton variant="outline" onPress={() => setConfirmOpen(true)}>
-                Open Confirm
-              </ActionButton>
-            </View>
-          </View>
-
-          <FeedbackNotice message="AI Suggestion chip — visually separated from official facts." />
-          <SlowNetworkNotice />
-          <EmptyState
-            title="No grievances submitted yet."
-            description="EmptyState primitive ready for Citizen & Staff workspaces."
-            ctaLabel="Toast Demo"
-            onCta={() => showToast("warning", "Toast notification verified.")}
+      {!user && route === "guest-intake" ? (
+        <GrievanceIntakeWizardScreen
+          mode="GUEST"
+          initialTitle={prefillTitle}
+          onDirtyChange={setIntakeDirty}
+          onExit={() => {
+            setPrefillTitle("");
+            setRoute("welcome");
+          }}
+        />
+      ) : !user && route === "guest-track" ? (
+        <GuestTrackScreen
+          initialId={prefillTrackId}
+          onBack={() => {
+            setPrefillTrackId("");
+            setRoute("welcome");
+          }}
+        />
+      ) : !user && route === "welcome" ? (
+        <WelcomeScreen
+          onOpenCitizenLogin={() => setRoute("citizen")}
+          onOpenStaffLogin={() => setRoute("staff")}
+          onOpenGuestSubmit={(q) => {
+            setPrefillTitle(q ?? "");
+            setRoute("guest-intake");
+          }}
+          onOpenTrack={(q) => {
+            setPrefillTrackId(q ?? "");
+            setRoute("guest-track");
+          }}
+        />
+      ) : (
+        <>
+          <AppTopHeader
+            title={
+              user
+                ? user.role.replace(/_/g, " ")
+                : route === "staff"
+                  ? "Staff Login"
+                  : "Citizen Login"
+            }
+            isOnline={isOnline}
+            onProbeNetwork={() => {
+              void NetworkService.probeNetwork().then((online) => {
+                showToast(
+                  online ? "success" : "offline",
+                  online ? "Connection active." : "Still offline.",
+                );
+              });
+            }}
+            showNotificationBell={isStaff}
+            unreadCount={unreadAlertsCount}
+            onPressBell={() => setNotifOpen(true)}
+            rightSlot={<LanguageShutterButton />}
           />
-          <ErrorState message="Recoverable error preview." correlationId="cid-demo-001" />
-          <PermissionDeniedState message="403 refusal keeps user signed in." />
-          <SkeletonCard height={64} />
-        </View>
-      </ScreenContainer>
 
-      <ConfirmationModal
-        visible={confirmOpen}
-        title="Discard changes?"
-        message="This verifies the opaque ConfirmationModal component."
-        destructive
-        onCancel={() => setConfirmOpen(false)}
-        onConfirm={() => {
-          setConfirmOpen(false);
-          showToast("info", "Confirmed cleanly.");
+          {!user ? (
+            route === "citizen" ? (
+              <CitizenAuthScreen
+                onSignedIn={(signedUser) => {
+                  setCitizenTab(0);
+                  setUser(signedUser);
+                }}
+                onSwitchToStaffLogin={() => setRoute("staff")}
+              />
+            ) : (
+              <StaffLoginScreen
+                onSignedIn={(signedUser) => {
+                  setStaffTab(0);
+                  setUser(signedUser);
+                }}
+                onSwitchToCitizenLogin={() => setRoute("citizen")}
+              />
+            )
+          ) : user.role === "citizen" ? (
+            <CitizenWorkspaceScreen
+              user={user}
+              activeTab={citizenTab}
+              onChangeTab={setCitizenTab}
+              onUserUpdated={setUser}
+              onIntakeDirtyChange={setIntakeDirty}
+              onOpenChangePassword={() => setPwdOpen(true)}
+              onOpenSessions={() => setSessionsOpen(true)}
+              onOpenDeleteAccount={() => setDeleteOpen(true)}
+              onSignOut={handleSignOut}
+            />
+          ) : (
+            <StaffWorkspaceScreen
+              user={user}
+              activeTab={staffTab}
+              onChangeTab={setStaffTab}
+              onOpenChangePassword={() => setPwdOpen(true)}
+              onOpenSessions={() => setSessionsOpen(true)}
+              onSignOut={handleSignOut}
+              externalCaseRef={deepLinkCaseRef}
+              onExternalCaseHandled={() => setDeepLinkCaseRef(null)}
+            />
+          )}
+        </>
+      )}
+
+      <ChangePasswordModal
+        visible={pwdOpen}
+        user={user}
+        onClose={() => setPwdOpen(false)}
+      />
+      <ActiveSessionsModal
+        visible={sessionsOpen}
+        onClose={() => setSessionsOpen(false)}
+      />
+      <DeleteAccountOtpModal
+        visible={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onDeleted={() => {
+          setUser(null);
+          setRoute("welcome");
         }}
       />
       <SessionExpiredDialog
         visible={sessionExpiredOpen}
-        onSignIn={() => setSessionExpiredOpen(false)}
+        onSignIn={() => {
+          setSessionExpiredOpen(false);
+          setRoute("citizen");
+        }}
+      />
+      <NotificationCenterModal
+        visible={notifOpen}
+        items={staffAlerts}
+        registration={pushReg}
+        onClose={() => setNotifOpen(false)}
+        onMarkRead={(id) =>
+          setStaffAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, read: true } : a)))
+        }
+        onMarkAllRead={() =>
+          setStaffAlerts((prev) => prev.map((a) => ({ ...a, read: true })))
+        }
+        onOpenAlert={(item) =>
+          handleRouteToDeepLink({
+            event_type: item.category,
+            public_reference: item.publicRef ?? undefined,
+          })
+        }
+        onRefreshOutbox={syncOutboxAlerts}
       />
       <BrandToastHost />
     </View>
   );
 }
 
-/** Phase M3 Root Entry: loads offline fonts + hydrates expo-secure-store session token. */
+/** Phase M5 Root Entry: Welcome screen w/ live FastAPI ticker & leadership sync. */
 export default function App() {
   const { ready: fontsReady, fontsLoaded } = useAppFonts();
-  const [storeReady, setStoreReady] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [initialUser, setInitialUser] = useState<AuthUser | null>(null);
 
   useEffect(() => {
-    void secureTokenService.hydrate().finally(() => setStoreReady(true));
+    void secureTokenService
+      .hydrate()
+      .then(async (tok) => {
+        if (!tok) return;
+        try {
+          const res = await authService.fetchMe();
+          if (res.data?.user) setInitialUser(res.data.user);
+        } catch {
+          // 401 wipes token automatically; offline keeps token intact.
+        }
+      })
+      .finally(() => setAuthReady(true));
   }, []);
 
-  const bootReady = fontsReady && storeReady;
+  const bootReady = fontsReady && authReady;
 
   return (
     <AppThemeProvider fontsLoaded={fontsLoaded}>
       <ToastProvider>
         {bootReady ? (
-          <DesignSystemAndLifecycleShell />
+          <AppShell initialUser={initialUser} />
         ) : (
           <BrandedTransitionLoader variant="splash" message="Preparing JanMitra…" />
         )}
@@ -224,23 +434,5 @@ export default function App() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-  },
-  stack: {
-    gap: 14,
-    paddingBottom: 32,
-  },
-  card: {
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    padding: 16,
-    gap: 14,
-  },
-  heading: {
-    fontSize: 22,
-  },
-  btnRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
   },
 });
