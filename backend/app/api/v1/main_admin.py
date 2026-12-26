@@ -1431,9 +1431,17 @@ def tech_health_dashboard(request: Request, db: DbDep, _ctx: OpsDep) -> dict[str
                     "status": (
                         "LOCAL_MODE"
                         if settings.whisper_provider == "local"
-                        else ("CONFIGURED" if settings.openai_api_key else "UNSET")
+                        else (
+                            "CONFIGURED"
+                            if (settings.groq_api_key or settings.openai_api_key)
+                            else "UNSET"
+                        )
                     ),
-                    "detail": settings.whisper_provider,
+                    "detail": (
+                        f"groq ({settings.groq_whisper_model})"
+                        if settings.groq_api_key
+                        else settings.whisper_provider
+                    ),
                 },
                 {
                     "name": "Private Evidence Storage",

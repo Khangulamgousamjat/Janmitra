@@ -31,6 +31,7 @@ _TEST_ENV_DEFAULTS = {
     "GEMINI_MODEL": "",
     "OPENAI_API_KEY": "",
     "OPENAI_MODEL": "",
+    "GROQ_API_KEY": "",
     "EMBEDDING_PROVIDER": "",
     "EMBEDDING_MODEL": "",
     "LANGFUSE_PUBLIC_KEY": "",

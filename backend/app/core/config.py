@@ -53,7 +53,9 @@ class Settings(BaseSettings):
     gemini_model: str = ""
     openai_api_key: str = ""
     openai_model: str = ""
-    whisper_provider: Literal["local", "api"] = "api"
+    groq_api_key: str = ""
+    groq_whisper_model: str = "whisper-large-v3-turbo"
+    whisper_provider: Literal["local", "api", "groq"] = "api"
     embedding_provider: str = ""
     embedding_model: str = ""
 

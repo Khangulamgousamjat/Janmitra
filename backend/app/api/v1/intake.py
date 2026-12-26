@@ -54,6 +54,7 @@ def _build_whisper_multipart(
     filename: str,
     content_type: str,
     language: str | None,
+    model_name: str = "whisper-1",
 ) -> tuple[bytes, str]:
     boundary = f"----JanMitraWhisper{uuid.uuid4().hex}"
     parts: list[bytes] = []
@@ -64,7 +65,7 @@ def _build_whisper_multipart(
             f"{value}\r\n".encode()
         )
 
-    _add_field("model", "whisper-1")
+    _add_field("model", model_name)
     if language in {"en", "hi", "mr"}:
         _add_field("language", language)
 
@@ -88,9 +89,11 @@ async def transcribe_voice(
     file: Annotated[UploadFile | None, File()] = None,
     language: Annotated[str | None, Form()] = None,
 ) -> JSONResponse:
-    """Real OpenAI Whisper API adapter with honest 503 fallback when unconfigured."""
+    """Free Groq Whisper primary (whisper-large-v3-turbo) with OpenAI Whisper fallback."""
     settings = get_settings()
-    if not settings.openai_api_key:
+    use_groq = bool(settings.groq_api_key)
+    api_key = settings.groq_api_key if use_groq else settings.openai_api_key
+    if not api_key:
         return JSONResponse(
             status_code=503,
             content={
@@ -129,17 +132,26 @@ async def transcribe_voice(
             status_code=413,
         )
 
+    model_name = settings.groq_whisper_model if use_groq else "whisper-1"
+    endpoint = (
+        "https://api.groq.com/openai/v1/audio/transcriptions"
+        if use_groq
+        else "https://api.openai.com/v1/audio/transcriptions"
+    )
+    provider_label = "groq_whisper" if use_groq else "openai_whisper"
+
     body, ctype = _build_whisper_multipart(
         raw,
         upload.filename or "voice-note.webm",
         upload.content_type or "audio/webm",
         (language or "").strip().lower() or None,
+        model_name=model_name,
     )
     req = urllib.request.Request(
-        "https://api.openai.com/v1/audio/transcriptions",
+        endpoint,
         data=body,
         headers={
-            "Authorization": f"Bearer {settings.openai_api_key}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": ctype,
         },
         method="POST",
@@ -174,7 +186,7 @@ async def transcribe_voice(
     return JSONResponse(
         status_code=200,
         content=make_success_response(
-            data={"transcript": transcript, "provider": "openai_whisper"},
+            data={"transcript": transcript, "provider": provider_label},
             message="Voice note transcribed.",
             correlation_id=_cid(request),
             schema_version=settings.schema_version,
