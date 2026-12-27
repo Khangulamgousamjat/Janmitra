@@ -166,7 +166,7 @@ export default function CitizenGrievanceDetailPage() {
           </ActionButton>
           {detail.app_profile === "hackfusion_demo" && (
             <ActionButton variant="secondary" size="sm" onClick={() => setDisputeOpen(true)}>
-              Raise Dispute (Demo)
+              Raise Dispute
             </ActionButton>
           )}
         </div>
@@ -418,7 +418,7 @@ export default function CitizenGrievanceDetailPage() {
         </div>
       </ModalPortal>
 
-      <ModalPortal open={disputeOpen} title="Raise Dispute (HackFusion Demo)" onClose={() => setDisputeOpen(false)}>
+      <ModalPortal open={disputeOpen} title="Raise Dispute" onClose={() => setDisputeOpen(false)}>
         <div className="space-y-3">
           <textarea
             value={disputeReason}

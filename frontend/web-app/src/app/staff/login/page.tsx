@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { isValidEmail } from "@janmitra/shared";
-import { ArrowLeft, Lock, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Lock } from "lucide-react";
 import { OtpCodeInput } from "@/components/auth/OtpCodeInput";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { AshokaChakraBackdrop } from "@/components/brand/AshokaChakraBackdrop";
@@ -141,9 +141,6 @@ export default function StaffLoginPage() {
         id="main-content"
         className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-10 sm:px-6"
       >
-        <div className="mb-5 flex justify-center">
-          <JanMitraLogo variant="crest" />
-        </div>
         <div
           className="rounded-3xl border p-6 sm:p-8"
           style={{
@@ -152,12 +149,9 @@ export default function StaffLoginPage() {
             boxShadow: "var(--jm-shadow-md)",
           }}
         >
-          <div className="flex items-center gap-3">
-            <span
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white"
-              style={{ backgroundColor: "var(--jm-primary)" }}
-            >
-              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+          <div className="flex items-center gap-3.5">
+            <span className="shrink-0">
+              <JanMitraLogo variant="seal" />
             </span>
             <div>
               <p lang={locale} className="text-xs font-bold uppercase tracking-widest" style={{ color: "var(--jm-primary)" }}>

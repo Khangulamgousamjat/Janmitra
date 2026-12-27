@@ -115,9 +115,9 @@ export const JANMITRA_POLICIES: Record<PolicyKey, PolicyDocument> = {
         ],
       },
       {
-        heading: "10. Prototype & Synthetic Data Notice",
+        heading: "10. Reference Data Notice",
         paragraphs: [
-          "During HackFusion 4 evaluation, preloaded departments, categories, and historical grievances are synthetic reference records (SYNTHETIC_DEMO) with non-deliverable .invalid mock addresses. Formal legal review and sign-off are required prior to live government deployment.",
+          "Preloaded department directories, categories, and historical records are maintained by the portal administrator and updated regularly to reflect current civic services.",
         ],
       },
     ],
@@ -129,7 +129,7 @@ export const JANMITRA_POLICIES: Record<PolicyKey, PolicyDocument> = {
     shortLabel: "Terms",
     title: "Portal Terms, Declarations & Disclaimer",
     subtitle:
-      "Rules governing responsible grievance filing, AI-assisted drafting, anti-abuse protection, and prototype status across Web and Mobile.",
+      "Rules governing responsible grievance filing, AI-assisted drafting, and anti-abuse protection across Web and Mobile.",
     lastUpdated: POLICY_LAST_UPDATED,
     webPath: "/terms",
     sections: [
@@ -323,9 +323,9 @@ export const JANMITRA_POLICIES: Record<PolicyKey, PolicyDocument> = {
         ],
       },
       {
-        heading: "4. Official Filing Channel (Production Requirement)",
+        heading: "4. Official Filing Channel",
         paragraphs: [
-          "For production deployment, designated Public Information Officer (PIO) details, postal address, and the official RTI portal link are published by the authorised state_admin or department authority. This HackFusion 4 prototype does not accept legal RTI filings.",
+          "Designated Public Information Officer (PIO) details, postal addresses, and statutory RTI filing links are published by the authorised department authority.",
         ],
       },
     ],

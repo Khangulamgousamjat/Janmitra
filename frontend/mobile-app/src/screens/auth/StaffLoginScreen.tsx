@@ -95,10 +95,6 @@ export function StaffLoginScreen({
 
   return (
     <ScreenContainer>
-      <View style={styles.crestWrap}>
-        <JanMitraLogo variant="crest" size={44} />
-      </View>
-
       <View
         style={[
           styles.card,
@@ -107,9 +103,7 @@ export function StaffLoginScreen({
         ]}
       >
         <View style={styles.titleRow}>
-          <View style={[styles.iconBox, { backgroundColor: colors.primary }]}>
-            <Feather name="shield" size={20} color="#FFFFFF" />
-          </View>
+          <JanMitraLogo variant="seal" size={46} />
           <View style={styles.titleCol}>
             <Text
               style={[

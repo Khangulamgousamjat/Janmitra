@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Lock, ShieldAlert, UserCheck } from "lucide-react";
+import { Lock, ShieldAlert } from "lucide-react";
 import { isValidEmail, isValidIndianMobile, sanitizeInternalRedirect } from "@janmitra/shared";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { OtpCodeInput } from "@/components/auth/OtpCodeInput";
@@ -305,9 +305,6 @@ export function CitizenAuthCard({
         id="main-content"
         className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-10 sm:px-6"
       >
-        <div className="mb-5 flex justify-center">
-          <JanMitraLogo variant="crest" />
-        </div>
         <div
           className="rounded-3xl border p-6 sm:p-8"
           style={{
@@ -316,12 +313,9 @@ export function CitizenAuthCard({
             boxShadow: "var(--jm-shadow-md)",
           }}
         >
-          <div className="flex items-center gap-3">
-            <span
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white"
-              style={{ backgroundColor: "var(--jm-primary)" }}
-            >
-              <UserCheck className="h-5 w-5" aria-hidden="true" />
+          <div className="flex items-center gap-3.5">
+            <span className="shrink-0">
+              <JanMitraLogo variant="seal" />
             </span>
             <div>
               <p className="text-xs font-bold uppercase tracking-widest" style={{ color: "var(--jm-primary)" }}>

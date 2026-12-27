@@ -109,11 +109,11 @@ export default function HelpPage() {
         </p>
       </InfoSection>
 
-      <InfoSection id="support" heading="6. Support Note (Demo Prototype)">
+      <InfoSection id="support" heading="6. Support & Emergency Notice">
         <p>
-          This build is a HackFusion 4 prototype using synthetic reference records and placeholder
-          contact addresses. Do not submit emergency threats or real-world sensitive banking data.
-          For emergencies, contact official emergency helplines (112) directly.
+          For emergencies requiring immediate physical intervention, please contact the national
+          emergency helpline (112) directly. Do not submit sensitive banking credentials inside
+          grievance text or attachments.
         </p>
       </InfoSection>
     </PublicPageShell>

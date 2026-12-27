@@ -27,7 +27,7 @@ const GRID_COPY = {
       },
     ],
     deptTitle: "Supported Departments",
-    deptMeta: "Live from backend API · Nanded demo directory",
+    deptMeta: "Official department directory",
     inFocusEyebrow: "In Focus",
     inFocusTitle: "Citizen Highlights",
     highlights: [
@@ -70,7 +70,7 @@ const GRID_COPY = {
       },
     ],
     deptTitle: "संबद्ध विभाग",
-    deptMeta: "बैकएंड API से लाइव · नांदेड़ डेमो निर्देशिका",
+    deptMeta: "आधिकारिक विभाग निर्देशिका",
     inFocusEyebrow: "प्रमुख बातें",
     inFocusTitle: "नागरिक सुविधाएँ",
     highlights: [
@@ -113,7 +113,7 @@ const GRID_COPY = {
       },
     ],
     deptTitle: "संबद्ध विभाग",
-    deptMeta: "बॅकएंड API कडून थेट · नांदेड डेमो निर्देशिका",
+    deptMeta: "अधिकृत विभाग निर्देशिका",
     inFocusEyebrow: "विशेष माहिती",
     inFocusTitle: "नागरिक वैशिष्ट्ये",
     highlights: [

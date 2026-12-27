@@ -109,13 +109,13 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <div className={drawerOpen ? "hidden" : "hidden md:flex"}>
+          <div className="hidden md:flex">
             <ThemeSwatchPicker />
           </div>
           <LanguageShutterDropdown />
           <Link
             href={authHref}
-            className={`${drawerOpen ? "hidden" : "hidden sm:inline-flex"} min-h-10 items-center justify-center whitespace-nowrap rounded-full px-4 text-sm font-semibold text-white transition-opacity hover:opacity-95`}
+            className="hidden min-h-10 items-center justify-center whitespace-nowrap rounded-full px-4 text-sm font-semibold text-white transition-opacity hover:opacity-95 sm:inline-flex"
             style={{ backgroundColor: "var(--jm-primary)" }}
           >
             {authLabel}
@@ -123,66 +123,120 @@ export function SiteHeader() {
         </div>
       </div>
 
+      {/* Slim mobile secondary upper nav strip (Home · Submit · Track · Help) */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="flex items-center justify-around border-t px-2 py-1 lg:hidden"
+        style={{
+          backgroundColor: "var(--jm-bg-ginger-cream)",
+          borderColor: "var(--jm-border-subtle)",
+        }}
+      >
+        {navItems.map((item) => (
+          <Link
+            key={item.label}
+            href={item.href}
+            lang={locale}
+            className="inline-flex min-h-9 items-center whitespace-nowrap rounded-full px-3 text-xs font-bold transition-colors hover:bg-[#efe1d1]"
+            style={{ color: "var(--jm-text-primary)" }}
+          >
+            {item.label}
+          </Link>
+        ))}
+      </nav>
+
+      {/* True slide-over SIDEBAR drawer (overlays cleanly without pushing page down) */}
       {drawerOpen && (
         <div
-          className="border-t px-4 py-4 lg:hidden"
-          style={{
-            backgroundColor: "var(--jm-surface)",
-            borderColor: "var(--jm-border-subtle)",
-          }}
+          className="fixed inset-0 flex lg:hidden"
+          style={{ zIndex: "var(--jm-z-drawer)" }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation sidebar"
         >
-          <div
-            className="mb-3 flex items-center gap-3 border-b pb-3 sm:hidden"
-            style={{ borderColor: "var(--jm-border-subtle)" }}
+          <aside
+            className="flex h-full w-[280px] max-w-[84vw] flex-col justify-between border-r p-4"
+            style={{
+              backgroundColor: "var(--jm-surface)",
+              borderColor: "var(--jm-border-subtle)",
+              boxShadow: "var(--jm-shadow-lg)",
+            }}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/assets/brand/india-emblem.png"
-              alt="Government of India Emblem"
-              className="h-9 w-auto object-contain"
-            />
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/assets/brand/maharashtra-seal.png"
-              alt="Government of Maharashtra Seal"
-              className="h-9 w-auto object-contain"
-            />
-            <span className="text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>
-              भारत सरकार · महाराष्ट्र शासन
-            </span>
-          </div>
-
-          <nav aria-label="Mobile navigation" className="flex flex-col gap-1">
-            {navItems.map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                lang={locale}
-                onClick={() => setDrawerOpen(false)}
-                className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold hover:bg-[#f4e9dc]"
-                style={{ color: "var(--jm-text-primary)" }}
+            <div className="space-y-5 overflow-y-auto">
+              <div
+                className="flex items-center justify-between border-b pb-3"
+                style={{ borderColor: "var(--jm-border-subtle)" }}
               >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
+                <JanMitraLogo compact />
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label="Close sidebar"
+                  className="flex h-10 w-10 items-center justify-center rounded-xl border"
+                  style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-text-primary)" }}
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
 
-          <div
-            className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t pt-3"
-            style={{ borderColor: "var(--jm-border-subtle)" }}
-          >
-            <div className="md:hidden">
-              <ThemeSwatchPicker />
+              <div className="flex items-center gap-2.5 sm:hidden">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/assets/brand/india-emblem.png"
+                  alt="Government of India Emblem"
+                  className="h-8 w-auto object-contain"
+                />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/assets/brand/maharashtra-seal.png"
+                  alt="Government of Maharashtra Seal"
+                  className="h-8 w-auto object-contain"
+                />
+                <span className="text-[11px] font-semibold" style={{ color: "var(--jm-text-muted)" }}>
+                  भारत सरकार · महाराष्ट्र शासन
+                </span>
+              </div>
+
+              <nav aria-label="Sidebar navigation" className="flex flex-col gap-1">
+                {navItems.map((item) => (
+                  <Link
+                    key={item.label}
+                    href={item.href}
+                    lang={locale}
+                    onClick={() => setDrawerOpen(false)}
+                    className="flex min-h-11 items-center rounded-xl px-3.5 text-sm font-semibold hover:bg-[#f4e9dc]"
+                    style={{ color: "var(--jm-text-primary)" }}
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              </nav>
             </div>
-            <Link
-              href={authHref}
-              onClick={() => setDrawerOpen(false)}
-              className="inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-full px-5 text-sm font-semibold text-white"
-              style={{ backgroundColor: "var(--jm-primary)" }}
+
+            <div
+              className="space-y-4 border-t pt-4"
+              style={{ borderColor: "var(--jm-border-subtle)" }}
             >
-              {authLabel}
-            </Link>
-          </div>
+              <div className="flex items-center justify-between gap-2 md:hidden">
+                <ThemeSwatchPicker />
+              </div>
+              <Link
+                href={authHref}
+                onClick={() => setDrawerOpen(false)}
+                className="flex min-h-11 w-full items-center justify-center whitespace-nowrap rounded-full px-5 text-sm font-semibold text-white"
+                style={{ backgroundColor: "var(--jm-primary)" }}
+              >
+                {authLabel}
+              </Link>
+            </div>
+          </aside>
+
+          <button
+            type="button"
+            aria-label="Dismiss sidebar overlay"
+            className="flex-1 bg-black/45"
+            onClick={() => setDrawerOpen(false)}
+          />
         </div>
       )}
     </header>

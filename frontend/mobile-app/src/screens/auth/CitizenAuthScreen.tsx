@@ -204,9 +204,6 @@ export function CitizenAuthScreen({
 
   return (
     <ScreenContainer>
-      <View style={{ alignItems: "center", marginBottom: 12 }}>
-        <JanMitraLogo variant="crest" size={42} />
-      </View>
       <View
         style={[
           styles.card,
@@ -215,9 +212,7 @@ export function CitizenAuthScreen({
         ]}
       >
         <View style={styles.titleRow}>
-          <View style={[styles.iconBox, { backgroundColor: colors.primary }]}>
-            <Feather name="user-check" size={20} color="#FFFFFF" />
-          </View>
+          <JanMitraLogo variant="seal" size={46} />
           <View style={styles.titleCol}>
             <Text
               style={[

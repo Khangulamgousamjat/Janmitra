@@ -58,7 +58,7 @@ export const WELCOME_COPY: Record<LocaleCode, WelcomeCopy> = {
       { key: "rti", label: "RTI" },
       { key: "help", label: "Help" },
     ],
-    prototypeNote: "Official assets displayed per live portal config · Demo preview mode.",
+    prototypeNote: "Transparent, time-bound public grievance redressal portal.",
   },
   hi: {
     govtIndia: "भारत सरकार",
@@ -90,7 +90,7 @@ export const WELCOME_COPY: Record<LocaleCode, WelcomeCopy> = {
       { key: "rti", label: "आरटीआई" },
       { key: "help", label: "सहायता" },
     ],
-    prototypeNote: "लाइव पोर्टल कॉन्फ़िगरेशन के अनुसार प्रदर्शित · डेमो प्रीव्यू मोड।",
+    prototypeNote: "नागरिकों के लिए पारदर्शी एवं समयबद्ध लोक शिकायत निवारण पोर्टल।",
   },
   mr: {
     govtIndia: "भारत सरकार",
@@ -122,6 +122,6 @@ export const WELCOME_COPY: Record<LocaleCode, WelcomeCopy> = {
       { key: "rti", label: "माहितीचा अधिकार" },
       { key: "help", label: "मदत" },
     ],
-    prototypeNote: "लाइव्ह पोर्टल कॉन्फिगरेशननुसार प्रदर्शित · डेमो प्रीव्ह्यू मोड.",
+    prototypeNote: "नागरिकांसाठी पारदर्शक व वेळेवर सार्वजनिक तक्रार निवारण पोर्टल.",
   },
 };
