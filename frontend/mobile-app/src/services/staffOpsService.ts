@@ -138,6 +138,10 @@ export interface AgentRunDetail {
     open_queue_count: number;
     active_staff_count: number;
     avg_resolution_hours: number;
+    history_avg_resolution_days?: number | null;
+    history_sla_breach_rate?: number;
+    chronic_recurrence_detected?: boolean;
+    recurrence_count?: number;
     forecast_factors: string[];
   } | null;
   steps: {

@@ -203,6 +203,20 @@ def state_overview(request: Request, db: DbDep, ctx: StateDep) -> dict[str, Any]
     )
 
 
+@state_admin_router.get("/admin/state/bottlenecks")
+def state_bottleneck_insights(request: Request, db: DbDep, _ctx: StateDep) -> dict[str, Any]:
+    """Supervisor bottleneck insights: history avg vs SLA, chronic recurrence & at-risk queue."""
+    from app.services.workflow_service import compute_bottleneck_insights
+
+    data = compute_bottleneck_insights(db)
+    return make_success_response(
+        data=data,
+        message="Predictive bottleneck insights loaded.",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
 @state_admin_router.get("/admin/state/escalations")
 def list_escalations(request: Request, db: DbDep, _ctx: StateDep) -> dict[str, Any]:
     rows = db.scalars(select(Escalation).order_by(Escalation.detected_at.desc()).limit(50)).all()

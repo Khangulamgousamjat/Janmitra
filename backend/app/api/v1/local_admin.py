@@ -531,6 +531,22 @@ def officer_grievance_detail(
     )
 
 
+@local_admin_router.get("/officer/bottlenecks")
+def officer_bottleneck_insights(
+    request: Request, db: DbDep, _ctx: ScopeLeadDep
+) -> dict[str, Any]:
+    """Department supervisor bottleneck & chronic recurrence insights (lead-only)."""
+    from app.services.workflow_service import compute_bottleneck_insights
+
+    data = compute_bottleneck_insights(db)
+    return make_success_response(
+        data=data,
+        message="Department bottleneck insights loaded.",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
 @local_admin_router.get("/officer/map-summary")
 def privacy_safe_map_summary(request: Request, db: DbDep, _ctx: ScopeLeadDep) -> dict[str, Any]:
     """Aggregated jurisdiction counts ONLY — ZERO citizen names, phones, or exact GPS!"""

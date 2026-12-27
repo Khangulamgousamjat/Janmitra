@@ -1,7 +1,7 @@
 """Phase 9 Operational Workflow Engine: state machine, rejection gate, SLA job & audit."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -562,20 +562,69 @@ def add_internal_note(
     return {"id": str(note.id), "public_reference": grv.public_reference}
 
 
+def _notify_supervisors_email(
+    db: Session,
+    *,
+    subject: str,
+    body_text: str,
+) -> None:
+    """Best-effort supervisor email alert (skips synthetic .invalid demo contacts)."""
+    from app.db.enums import AccountStatus
+    from app.models.identity import Role, UserRoleAssignment
+    from app.services.email_service import send_email
+
+    roles = db.scalars(
+        select(Role).where(
+            Role.code.in_([RoleCode.STATE_ADMIN, RoleCode.DEVELOPER_MAIN_ADMIN])
+        )
+    ).all()
+    if not roles:
+        return
+    role_ids = [r.id for r in roles]
+    supervisors = db.scalars(
+        select(User)
+        .join(UserRoleAssignment, UserRoleAssignment.user_id == User.id)
+        .where(
+            UserRoleAssignment.role_id.in_(role_ids),
+            UserRoleAssignment.status == "ACTIVE",
+            User.account_status == AccountStatus.ACTIVE,
+        )
+        .limit(5)
+    ).all()
+    seen: set[str] = set()
+    for sup in supervisors:
+        email = (sup.email_normalized or "").strip().lower()
+        if not email or email in seen or email.endswith(".invalid"):
+            continue
+        seen.add(email)
+        try:
+            send_email(
+                to_email=email,
+                subject=subject,
+                body_text=body_text,
+                template_kind="sla_preemptive_alert",
+            )
+        except Exception:
+            pass
+
+
 def run_idempotent_sla_escalations(db: Session, *, correlation_id: str) -> dict[str, Any]:
     """
     Idempotent proactive + overdue SLA escalation job:
-    - At >=75% SLA window elapsed (before deadline): emits at most ONE PRE_BREACH_75 warning
-      escalation + Notification outbox record.
-    - Once overdue: marks ACTIVE SLA as BREACHED & inserts at most ONE SLA_BREACH escalation
-      + Notification outbox record without reassigning, changing official status, or resetting SLA!
+    - PREDICTIVE_HIGH_RISK alert when latest priority_sla forecast is HIGH/CRITICAL or chronic
+      recurrence (>=40% elapsed, or immediate for CRITICAL + chronic recurrence).
+    - PRE_BREACH_75 warning at >=75% SLA window elapsed (before deadline).
+    - SLA_BREACH escalation once overdue (never reassigns, changes status, or resets SLA).
     """
+    from app.models.ai import AiAgentStep, AiRun
+
     now = datetime.now(UTC)
     active_slas = db.scalars(select(SlaInstance).where(SlaInstance.state == SlaState.ACTIVE)).all()
 
     breached_count = 0
     escalated_count = 0
     pre_breach_count = 0
+    predictive_count = 0
     for sla in active_slas:
         started = ensure_utc(sla.started_at)
         due = ensure_utc(sla.resolution_due_at)
@@ -583,52 +632,151 @@ def run_idempotent_sla_escalations(db: Session, *, correlation_id: str) -> dict[
             continue
 
         if due >= now:
-            # Proactive 75% pre-breach check (never modifies SLA state!)
+            elapsed_ratio = 0.0
             if started is not None and due > started:
                 total_sec = (due - started).total_seconds()
                 elapsed_sec = (now - started).total_seconds()
-                if total_sec > 0 and (elapsed_sec / total_sec) >= 0.75:
-                    existing_warn = db.scalar(
-                        select(Escalation).where(
-                            Escalation.grievance_id == sla.grievance_id,
-                            Escalation.escalation_type == "PRE_BREACH_75",
+                elapsed_ratio = (elapsed_sec / total_sec) if total_sec > 0 else 0.0
+
+            # Proactive predictive risk / chronic recurrence alert BEFORE 75% deadline!
+            latest_run = db.scalar(
+                select(AiRun)
+                .where(AiRun.grievance_id == sla.grievance_id)
+                .order_by(AiRun.started_at.desc())
+                .limit(1)
+            )
+            forecast_blob: dict[str, Any] = {}
+            if latest_run is not None:
+                ps_step = db.scalar(
+                    select(AiAgentStep).where(
+                        AiAgentStep.ai_run_id == latest_run.id,
+                        AiAgentStep.step_name == "priority_sla",
+                    )
+                )
+                if ps_step and isinstance(ps_step.output_json, dict):
+                    forecast_blob = ps_step.output_json.get("data") or {}
+
+            risk_level = str(forecast_blob.get("breach_risk_forecast") or "").upper()
+            is_chronic = bool(forecast_blob.get("chronic_recurrence_detected", False))
+            should_predict_alert = (
+                (risk_level == "CRITICAL" and is_chronic)
+                or (elapsed_ratio >= 0.40 and (risk_level in {"HIGH", "CRITICAL"} or is_chronic))
+            )
+            if should_predict_alert:
+                existing_pred = db.scalar(
+                    select(Escalation).where(
+                        Escalation.grievance_id == sla.grievance_id,
+                        Escalation.escalation_type == "PREDICTIVE_HIGH_RISK",
+                    )
+                )
+                if existing_pred is None:
+                    db.add(
+                        Escalation(
+                            grievance_id=sla.grievance_id,
+                            escalation_type="PREDICTIVE_HIGH_RISK",
+                            from_scope="AI_FORECAST",
+                            to_scope="DISTRICT_LEAD",
+                            trigger_rule=(
+                                "SLA-PREDICTIVE-CHRONIC-RISK"
+                                if is_chronic
+                                else "SLA-PREDICTIVE-HIGH-BREACH-RISK"
+                            ),
+                            status="OPEN",
+                            detected_at=now,
                         )
                     )
-                    if existing_warn is None:
-                        db.add(
-                            Escalation(
-                                grievance_id=sla.grievance_id,
-                                escalation_type="PRE_BREACH_75",
-                                from_scope="LOCAL_ASSIGNEE",
-                                to_scope="DISTRICT_LEAD",
-                                trigger_rule="SLA-75PCT-PRE-BREACH-WARNING",
-                                status="OPEN",
-                                detected_at=now,
-                            )
+                    db.add(
+                        Notification(
+                            grievance_id=sla.grievance_id,
+                            event_type="SLA_PREDICTIVE_RISK_ALERT",
+                            channel=NotificationChannel.IN_APP,
+                            payload_safe_json={
+                                "breach_risk_forecast": risk_level or "HIGH",
+                                "chronic_recurrence": is_chronic,
+                                "elapsed_percent": round(elapsed_ratio * 100, 1),
+                                "resolution_due_at": due.isoformat(),
+                            },
+                            status="PENDING",
                         )
-                        db.add(
-                            Notification(
-                                grievance_id=sla.grievance_id,
-                                event_type="SLA_PRE_BREACH_WARNING",
-                                channel=NotificationChannel.IN_APP,
-                                payload_safe_json={
-                                    "elapsed_percent": round((elapsed_sec / total_sec) * 100, 1),
-                                    "resolution_due_at": due.isoformat(),
-                                },
-                                status="PENDING",
-                            )
+                    )
+                    db.add(
+                        AuditEvent(
+                            actor_type=ActorType.AI_SYSTEM,
+                            action="SLA_PREDICTIVE_ALERT_RAISED",
+                            entity_type="grievance",
+                            entity_id=str(sla.grievance_id),
+                            correlation_id=correlation_id,
+                            outcome="SUCCESS",
                         )
-                        db.add(
-                            AuditEvent(
-                                actor_type=ActorType.SYSTEM,
-                                action="SLA_PRE_BREACH_WARNED",
-                                entity_type="grievance",
-                                entity_id=str(sla.grievance_id),
-                                correlation_id=correlation_id,
-                                outcome="SUCCESS",
-                            )
+                    )
+                    predictive_count += 1
+                    grv_obj = db.get(Grievance, sla.grievance_id)
+                    if grv_obj is not None:
+                        _notify_supervisors_email(
+                            db,
+                            subject=f"JanMitra Predictive SLA Alert — {grv_obj.public_reference}",
+                            body_text=(
+                                f"Proactive delay/recurrence alert raised BEFORE breach:\n"
+                                f"Grievance: {grv_obj.public_reference}\n"
+                                f"Risk: {risk_level or 'HIGH'} | Chronic: {is_chronic}\n"
+                                f"Due: {due.isoformat()[:10]}\n"
+                            ),
                         )
-                        pre_breach_count += 1
+
+            # Proactive 75% pre-breach check (never modifies SLA state!)
+            if elapsed_ratio >= 0.75:
+                existing_warn = db.scalar(
+                    select(Escalation).where(
+                        Escalation.grievance_id == sla.grievance_id,
+                        Escalation.escalation_type == "PRE_BREACH_75",
+                    )
+                )
+                if existing_warn is None:
+                    db.add(
+                        Escalation(
+                            grievance_id=sla.grievance_id,
+                            escalation_type="PRE_BREACH_75",
+                            from_scope="LOCAL_ASSIGNEE",
+                            to_scope="DISTRICT_LEAD",
+                            trigger_rule="SLA-75PCT-PRE-BREACH-WARNING",
+                            status="OPEN",
+                            detected_at=now,
+                        )
+                    )
+                    db.add(
+                        Notification(
+                            grievance_id=sla.grievance_id,
+                            event_type="SLA_PRE_BREACH_WARNING",
+                            channel=NotificationChannel.IN_APP,
+                            payload_safe_json={
+                                "elapsed_percent": round(elapsed_ratio * 100, 1),
+                                "resolution_due_at": due.isoformat(),
+                            },
+                            status="PENDING",
+                        )
+                    )
+                    db.add(
+                        AuditEvent(
+                            actor_type=ActorType.SYSTEM,
+                            action="SLA_PRE_BREACH_WARNED",
+                            entity_type="grievance",
+                            entity_id=str(sla.grievance_id),
+                            correlation_id=correlation_id,
+                            outcome="SUCCESS",
+                        )
+                    )
+                    pre_breach_count += 1
+                    grv_obj = db.get(Grievance, sla.grievance_id)
+                    if grv_obj is not None:
+                        _notify_supervisors_email(
+                            db,
+                            subject=f"JanMitra 75% SLA Warning — {grv_obj.public_reference}",
+                            body_text=(
+                                f"SLA is {round(elapsed_ratio * 100, 1)}% elapsed:\n"
+                                f"Grievance: {grv_obj.public_reference}\n"
+                                f"Due: {due.isoformat()[:10]}\n"
+                            ),
+                        )
             continue
 
         sla.state = SlaState.BREACHED
@@ -679,4 +827,196 @@ def run_idempotent_sla_escalations(db: Session, *, correlation_id: str) -> dict[
         "breached_marked": breached_count,
         "escalations_created": escalated_count,
         "pre_breach_warnings": pre_breach_count,
+        "predictive_risk_alerts": predictive_count,
+    }
+
+
+def compute_bottleneck_insights(db: Session) -> dict[str, Any]:
+    """Compare 800-row Mock Grievance History against configured SLAs + live queue."""
+    from app.models.ai import AiAgentStep, AiRun
+    from app.models.reference import Category, CategoryPolicyVersion, DemoHistoricalGrievance
+
+    now = datetime.now(UTC)
+    open_statuses = {
+        GrievanceStatus.SUBMITTED,
+        GrievanceStatus.UNDER_AI_ANALYSIS,
+        GrievanceStatus.PENDING_OFFICER_REVIEW,
+        GrievanceStatus.ASSIGNED,
+        GrievanceStatus.IN_PROGRESS,
+        GrievanceStatus.REOPENED,
+    }
+
+    depts = {d.id: d for d in db.scalars(select(Department)).all()}
+    cats = {c.id: c for c in db.scalars(select(Category)).all()}
+    pols_by_cat: dict[uuid.UUID, CategoryPolicyVersion] = {}
+    for pol in db.scalars(
+        select(CategoryPolicyVersion).where(CategoryPolicyVersion.effective_to.is_(None))
+    ).all():
+        pols_by_cat.setdefault(pol.category_id, pol)
+
+    dept_cfg_slas: dict[uuid.UUID, list[int]] = {}
+    for c in cats.values():
+        p = pols_by_cat.get(c.id)
+        if p is not None:
+            dept_cfg_slas.setdefault(c.responsible_department_id, []).append(int(p.sla_days))
+
+    hist_rows = db.scalars(select(DemoHistoricalGrievance)).all()
+    hist_by_dept: dict[uuid.UUID, dict[str, Any]] = {}
+    hotspot_counts: dict[tuple[str, str], dict[str, Any]] = {}
+    for hr in hist_rows:
+        bucket = hist_by_dept.setdefault(
+            hr.department_id,
+            {"cases": 0, "resolved": 0, "breached": 0, "days_sum": 0},
+        )
+        bucket["cases"] += 1
+        if hr.resolution_date and hr.submission_date:
+            dd = (hr.resolution_date - hr.submission_date).days
+            if dd >= 0:
+                bucket["resolved"] += 1
+                bucket["days_sum"] += dd
+                if dd > int(hr.sla_days or 7):
+                    bucket["breached"] += 1
+        cat_obj = cats.get(hr.category_id)
+        cat_name = cat_obj.category_name if cat_obj else "General"
+        key = (hr.broad_location_taluka.strip() or "Nanded", cat_name)
+        hs = hotspot_counts.setdefault(
+            key, {"taluka": key[0], "category_name": key[1], "historical_cases": 0, "live_30d": 0}
+        )
+        hs["historical_cases"] += 1
+
+    live_grvs = db.scalars(select(Grievance)).all()
+    live_open_by_dept: dict[uuid.UUID, int] = {}
+    cutoff_30d = now - timedelta(days=30)
+    from app.models.identity import Jurisdiction
+
+    jurs = {j.id: j.name for j in db.scalars(select(Jurisdiction)).all()}
+    for g in live_grvs:
+        if g.department_id and g.status in open_statuses:
+            live_open_by_dept[g.department_id] = live_open_by_dept.get(g.department_id, 0) + 1
+        if g.submitted_at and (ensure_utc(g.submitted_at) or now) >= cutoff_30d:
+            taluka_name = jurs.get(g.jurisdiction_id, "Nanded") if g.jurisdiction_id else "Nanded"
+            cat_obj = cats.get(g.category_id) if g.category_id else None
+            cat_name = cat_obj.category_name if cat_obj else "General"
+            key = (taluka_name, cat_name)
+            hs = hotspot_counts.setdefault(
+                key,
+                {
+                    "taluka": key[0],
+                    "category_name": key[1],
+                    "historical_cases": 0,
+                    "live_30d": 0,
+                },
+            )
+            hs["live_30d"] += 1
+
+    active_slas = db.scalars(select(SlaInstance).where(SlaInstance.state == SlaState.ACTIVE)).all()
+    overdue_by_dept: dict[uuid.UUID, int] = {}
+    at_risk_tickets: list[dict[str, Any]] = []
+    for sla in active_slas:
+        grv = db.get(Grievance, sla.grievance_id)
+        if grv is None:
+            continue
+        started = ensure_utc(sla.started_at)
+        due = ensure_utc(sla.resolution_due_at)
+        elapsed_pct = 0.0
+        if started and due and due > started:
+            elapsed_pct = round(
+                max(0.0, (now - started).total_seconds() / (due - started).total_seconds() * 100),
+                1,
+            )
+        if due and due < now and grv.department_id:
+            overdue_by_dept[grv.department_id] = overdue_by_dept.get(grv.department_id, 0) + 1
+
+        latest_run = db.scalar(
+            select(AiRun)
+            .where(AiRun.grievance_id == grv.id)
+            .order_by(AiRun.started_at.desc())
+            .limit(1)
+        )
+        risk_level = "LOW"
+        is_chronic = False
+        if latest_run is not None:
+            ps_step = db.scalar(
+                select(AiAgentStep).where(
+                    AiAgentStep.ai_run_id == latest_run.id,
+                    AiAgentStep.step_name == "priority_sla",
+                )
+            )
+            if ps_step and isinstance(ps_step.output_json, dict):
+                f_blob = ps_step.output_json.get("data") or {}
+                risk_level = str(f_blob.get("breach_risk_forecast") or "LOW")
+                is_chronic = bool(f_blob.get("chronic_recurrence_detected", False))
+
+        if elapsed_pct >= 50.0 or risk_level in {"HIGH", "CRITICAL"} or is_chronic:
+            dept_obj = depts.get(grv.department_id) if grv.department_id else None
+            at_risk_tickets.append(
+                {
+                    "public_reference": grv.public_reference,
+                    "title": grv.title,
+                    "department_name": dept_obj.name if dept_obj else "Assigned Department",
+                    "elapsed_percent": elapsed_pct,
+                    "breach_risk": risk_level,
+                    "chronic_recurrence": is_chronic,
+                    "resolution_due_at": due.isoformat() if due else None,
+                }
+            )
+
+    departments_out: list[dict[str, Any]] = []
+    for dept_id, dept in depts.items():
+        h = hist_by_dept.get(dept_id, {"cases": 0, "resolved": 0, "breached": 0, "days_sum": 0})
+        cfg_list = dept_cfg_slas.get(dept_id, [7])
+        cfg_avg = round(sum(cfg_list) / len(cfg_list), 1)
+        hist_avg = round(h["days_sum"] / h["resolved"], 1) if h["resolved"] > 0 else None
+        hist_breach = round(h["breached"] / h["resolved"], 3) if h["resolved"] > 0 else 0.0
+        live_open = live_open_by_dept.get(dept_id, 0)
+        overdue_now = overdue_by_dept.get(dept_id, 0)
+        if overdue_now >= 1 or hist_breach >= 0.35 or (hist_avg and hist_avg > cfg_avg):
+            level = "HIGH"
+        elif hist_breach >= 0.15 or live_open >= 5:
+            level = "MEDIUM"
+        else:
+            level = "LOW"
+        departments_out.append(
+            {
+                "department_id": dept.source_department_id,
+                "department_name": dept.name,
+                "configured_sla_days": cfg_avg,
+                "history_avg_days": hist_avg,
+                "historical_breach_rate": hist_breach,
+                "history_cases": h["cases"],
+                "live_open_count": live_open,
+                "active_overdue_count": overdue_now,
+                "bottleneck_level": level,
+            }
+        )
+
+    departments_out.sort(
+        key=lambda d: (
+            d["active_overdue_count"],
+            d["historical_breach_rate"],
+            d["live_open_count"],
+        ),
+        reverse=True,
+    )
+    hotspots = sorted(
+        hotspot_counts.values(),
+        key=lambda x: (x["live_30d"] * 3 + x["historical_cases"]),
+        reverse=True,
+    )[:6]
+    at_risk_tickets.sort(
+        key=lambda t: (t["elapsed_percent"], t["chronic_recurrence"]),
+        reverse=True,
+    )
+
+    return {
+        "departments": departments_out,
+        "recurrence_hotspots": hotspots,
+        "at_risk_tickets": at_risk_tickets[:15],
+        "summary": {
+            "total_history_analyzed": len(hist_rows),
+            "high_bottleneck_departments": sum(
+                1 for d in departments_out if d["bottleneck_level"] == "HIGH"
+            ),
+            "at_risk_ticket_count": len(at_risk_tickets),
+        },
     }

@@ -43,6 +43,11 @@ interface DelayForecast {
   active_staff_count: number;
   avg_resolution_hours: number;
   historical_breach_rate: number;
+  history_avg_resolution_days?: number | null;
+  history_sla_breach_rate?: number;
+  chronic_recurrence_detected?: boolean;
+  recurrence_count?: number;
+  live_recurrence_30d?: number;
   forecast_factors: string[];
 }
 
@@ -446,10 +451,15 @@ export default function AgentObservabilityPage() {
                     </div>
                     <div>
                       <p className="font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>
-                        Avg Resolution
+                        Hist vs SLA
                       </p>
                       <p className="tabular-nums mt-0.5 text-sm font-extrabold">
-                        {selected.delay_forecast.avg_resolution_hours}h
+                        {selected.delay_forecast.history_avg_resolution_days != null
+                          ? `${selected.delay_forecast.history_avg_resolution_days}d / ${selected.delay_forecast.official_sla_days}d`
+                          : `${selected.delay_forecast.avg_resolution_hours}h`}
+                        {selected.delay_forecast.chronic_recurrence_detected
+                          ? ` · CHRONIC (${selected.delay_forecast.recurrence_count ?? 0})`
+                          : ""}
                       </p>
                     </div>
                     {selected.delay_forecast.forecast_factors.length > 0 && (

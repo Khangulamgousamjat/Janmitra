@@ -725,7 +725,8 @@ def _node_6_priority_sla(db: Session, grv: Grievance, ctx: PipelineContext) -> A
     effective_staff = max(1, active_staff_count)
     load_ratio = round(open_queue_count / effective_staff, 2)
 
-    # Historical average resolution time (hours) for same category
+    # Historical average resolution time (hours) for same category:
+    # combine live ResolutionRecords + 800-row Mock Grievance History (DemoHistoricalGrievance).
     resolved_durations: list[float] = []
     if cat is not None:
         rows = db.execute(
@@ -742,10 +743,70 @@ def _node_6_priority_sla(db: Session, grv: Grievance, ctx: PipelineContext) -> A
             r = ensure_utc(res_at)
             if s and r and r > s:
                 resolved_durations.append((r - s).total_seconds() / 3600.0)
-    avg_res_hours = (
-        round(sum(resolved_durations) / len(resolved_durations), 1)
-        if resolved_durations
-        else round(sla_days * 16.0, 1)
+
+    hist_durations_days: list[int] = []
+    hist_breached_count = 0
+    hist_total_resolved = 0
+    my_jur = db.get(Jurisdiction, grv.jurisdiction_id) if grv.jurisdiction_id else None
+    my_taluka_name = my_jur.name.lower() if my_jur else None
+    hist_recurrence_count = 0
+
+    if cat is not None:
+        hist_rows = db.scalars(
+            select(DemoHistoricalGrievance).where(DemoHistoricalGrievance.category_id == cat.id)
+        ).all()
+        for hr in hist_rows:
+            if my_taluka_name and hr.broad_location_taluka.strip().lower() == my_taluka_name:
+                hist_recurrence_count += 1
+            if hr.resolution_date and hr.submission_date:
+                dd = (hr.resolution_date - hr.submission_date).days
+                if dd >= 0:
+                    hist_durations_days.append(dd)
+                    hist_total_resolved += 1
+                    if dd > int(hr.sla_days or sla_days):
+                        hist_breached_count += 1
+
+    history_avg_days = (
+        round(sum(hist_durations_days) / len(hist_durations_days), 1)
+        if hist_durations_days
+        else None
+    )
+    history_breach_rate = (
+        round(hist_breached_count / hist_total_resolved, 3) if hist_total_resolved > 0 else 0.0
+    )
+
+    if resolved_durations:
+        avg_res_hours = round(sum(resolved_durations) / len(resolved_durations), 1)
+    elif history_avg_days is not None:
+        avg_res_hours = round(history_avg_days * 24.0, 1)
+    else:
+        avg_res_hours = round(sla_days * 16.0, 1)
+
+    sla_vs_actual_ratio = (
+        round(history_avg_days / max(1, sla_days), 2) if history_avg_days is not None else None
+    )
+
+    # Live chronic recurrence check (same category + jurisdiction in last 30 days)
+    now = datetime.now(UTC)
+    cutoff_30d = now - timedelta(days=30)
+    live_recurrence_30d = 0
+    if cat is not None and grv.jurisdiction_id is not None:
+        live_recurrence_30d = int(
+            db.scalar(
+                select(func.count(Grievance.id)).where(
+                    Grievance.id != grv.id,
+                    Grievance.category_id == cat.id,
+                    Grievance.jurisdiction_id == grv.jurisdiction_id,
+                    Grievance.submitted_at >= cutoff_30d,
+                )
+            )
+            or 0
+        )
+    chronic_recurrence = live_recurrence_30d >= 2 or hist_recurrence_count >= 5
+    recurrence_risk = (
+        "HIGH"
+        if (live_recurrence_30d >= 3 or hist_recurrence_count >= 8)
+        else ("MEDIUM" if chronic_recurrence else "LOW")
     )
 
     total_slas = int(db.scalar(select(func.count(SlaInstance.id))) or 0)
@@ -753,7 +814,8 @@ def _node_6_priority_sla(db: Session, grv: Grievance, ctx: PipelineContext) -> A
         db.scalar(select(func.count(SlaInstance.id)).where(SlaInstance.state == SlaState.BREACHED))
         or 0
     )
-    breach_rate = round(breached_slas / total_slas, 3) if total_slas > 0 else 0.0
+    live_breach_rate = round(breached_slas / total_slas, 3) if total_slas > 0 else 0.0
+    breach_rate = max(live_breach_rate, history_breach_rate)
 
     # Combine transparent, auditable delay risk factors into [0.05, 0.95]
     score = 0.15
@@ -773,12 +835,21 @@ def _node_6_priority_sla(db: Session, grv: Grievance, ctx: PipelineContext) -> A
     elif load_ratio >= 4:
         score += 0.15
         factors.append(f"Moderate queue load ({open_queue_count} open / {effective_staff} staff)")
+    if history_avg_days is not None and history_avg_days > sla_days:
+        score += 0.20
+        factors.append(f"Historical avg {history_avg_days}d exceeds {sla_days}d SLA")
     if breach_rate >= 0.25:
         score += 0.18
         factors.append(f"Elevated SLA breach rate ({int(breach_rate * 100)}%)")
     elif breach_rate > 0:
         score += 0.08
         factors.append(f"Historical breach rate ({int(breach_rate * 100)}%)")
+    if chronic_recurrence:
+        score += 0.15
+        factors.append(
+            f"Chronic recurrence ({hist_recurrence_count} historical, "
+            f"{live_recurrence_30d} in last 30d)"
+        )
     if not factors:
         factors.append("Normal queue load and SLA window")
 
@@ -793,7 +864,7 @@ def _node_6_priority_sla(db: Session, grv: Grievance, ctx: PipelineContext) -> A
         breach_risk = "LOW"
 
     estimated_delay_days = round(max(0.0, (breach_prob - 0.35) * sla_days * 0.8), 1)
-    start_ts = ensure_utc(grv.submitted_at) or datetime.now(UTC)
+    start_ts = ensure_utc(grv.submitted_at) or now
     pre_breach_at = (start_ts + timedelta(hours=sla_days * 24 * 0.75)).isoformat()
 
     forecast = {
@@ -808,6 +879,14 @@ def _node_6_priority_sla(db: Session, grv: Grievance, ctx: PipelineContext) -> A
         "load_ratio": load_ratio,
         "avg_resolution_hours": avg_res_hours,
         "historical_breach_rate": breach_rate,
+        "history_sample_count": hist_total_resolved,
+        "history_avg_resolution_days": history_avg_days,
+        "history_sla_breach_rate": history_breach_rate,
+        "sla_vs_actual_ratio": sla_vs_actual_ratio,
+        "chronic_recurrence_detected": chronic_recurrence,
+        "recurrence_risk": recurrence_risk,
+        "recurrence_count": hist_recurrence_count,
+        "live_recurrence_30d": live_recurrence_30d,
         "forecast_factors": factors,
         "is_forecast_only": True,
     }

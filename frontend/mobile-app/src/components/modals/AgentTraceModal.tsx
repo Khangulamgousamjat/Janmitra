@@ -228,8 +228,13 @@ export function AgentTraceModal({ visible, onClose }: AgentTraceModalProps) {
                     </Text>
                     <Text style={[styles.meta, tabularNums, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
                       Queue: {selectedDetail.delay_forecast.open_queue_count} open ·{" "}
-                      {selectedDetail.delay_forecast.active_staff_count} staff · Avg{" "}
-                      {selectedDetail.delay_forecast.avg_resolution_hours}h
+                      {selectedDetail.delay_forecast.active_staff_count} staff · Hist{" "}
+                      {selectedDetail.delay_forecast.history_avg_resolution_days != null
+                        ? `${selectedDetail.delay_forecast.history_avg_resolution_days}d vs ${selectedDetail.delay_forecast.official_sla_days}d SLA`
+                        : `${selectedDetail.delay_forecast.avg_resolution_hours}h`}
+                      {selectedDetail.delay_forecast.chronic_recurrence_detected
+                        ? ` · CHRONIC (${selectedDetail.delay_forecast.recurrence_count ?? 0})`
+                        : ""}
                     </Text>
                   </View>
                 )}
