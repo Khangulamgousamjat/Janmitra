@@ -17,7 +17,7 @@ import {
   type UiDictionary,
 } from "@/lib/i18n";
 import { clearCsrfToken } from "@/lib/csrfStore";
-import { subscribeLogoutBroadcast } from "@/lib/logoutChannel";
+import { subscribeLogoutBroadcast, type LogoutDoor } from "@/lib/logoutChannel";
 import { applyTheme, DEFAULT_THEME_ID, readStoredTheme } from "@/lib/theme";
 
 export type ToastTone = "success" | "info" | "warning" | "error";
@@ -39,6 +39,7 @@ interface AppUiContextValue {
   showToast: (tone: ToastTone, message: string) => void;
   dismissToast: (id: string) => void;
   lastLogoutEventAt: number | null;
+  lastLogoutDoor: LogoutDoor | null;
 }
 
 const AppUiContext = createContext<AppUiContextValue | null>(null);
@@ -49,6 +50,7 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [lastLogoutEventAt, setLastLogoutEventAt] = useState<number | null>(null);
+  const [lastLogoutDoor, setLastLogoutDoor] = useState<LogoutDoor | null>(null);
 
   useEffect(() => {
     setThemeState(readStoredTheme());
@@ -62,8 +64,9 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
 
-    const unsubLogout = subscribeLogoutBroadcast(() => {
+    const unsubLogout = subscribeLogoutBroadcast((door) => {
       clearCsrfToken();
+      setLastLogoutDoor(door);
       setLastLogoutEventAt(Date.now());
     });
 
@@ -110,8 +113,20 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
       showToast,
       dismissToast,
       lastLogoutEventAt,
+      lastLogoutDoor,
     }),
-    [theme, setTheme, locale, setLocale, isOnline, toasts, showToast, dismissToast, lastLogoutEventAt],
+    [
+      theme,
+      setTheme,
+      locale,
+      setLocale,
+      isOnline,
+      toasts,
+      showToast,
+      dismissToast,
+      lastLogoutEventAt,
+      lastLogoutDoor,
+    ],
   );
 
   return <AppUiContext.Provider value={value}>{children}</AppUiContext.Provider>;

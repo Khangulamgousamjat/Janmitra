@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -57,7 +57,7 @@ export function AdminWorkspaceShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { showToast } = useAppUi();
+  const { showToast, lastLogoutEventAt } = useAppUi();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const permSet = new Set(permissions);
@@ -65,12 +65,17 @@ export function AdminWorkspaceShell({
     (item) => !item.requiredPerm || permSet.has(item.requiredPerm),
   );
 
+  useEffect(() => {
+    if (lastLogoutEventAt === null) return;
+    router.replace("/staff/login");
+  }, [lastLogoutEventAt, router]);
+
   const handleSignOut = async () => {
     try {
       await logoutAccount();
-      broadcastLogout();
+      broadcastLogout("staff");
       showToast("success", "Signed out.");
-      router.push("/staff/login");
+      router.replace("/staff/login");
     } catch {
       showToast("error", "Could not sign out right now.");
     }

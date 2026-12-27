@@ -2,17 +2,24 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, FilePlus2, FileText, FolderKanban, ShieldCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, FilePlus2, FileText, FolderKanban, LogOut, ShieldCheck } from "lucide-react";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
+import { useAppUi } from "@/components/providers/AppUiProvider";
 import { EmptyState, SkeletonCard } from "@/components/state/DefensiveStates";
+import { ActionButton } from "@/components/ui/ActionButton";
+import { logoutAccount } from "@/lib/authApi";
 import {
   fetchMyGrievances,
   type CitizenGrievanceRow,
   type CitizenGrievanceSummary,
 } from "@/lib/citizenApi";
+import { broadcastLogout } from "@/lib/logoutChannel";
 
 /** CIT-11 Citizen Dashboard — 5 KPI summary cards + recent grievances + quick actions. */
 export default function CitizenDashboardPage() {
+  const router = useRouter();
+  const { showToast, lastLogoutEventAt } = useAppUi();
   const [summary, setSummary] = useState<CitizenGrievanceSummary | null>(null);
   const [recent, setRecent] = useState<CitizenGrievanceRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -27,6 +34,25 @@ export default function CitizenDashboardPage() {
       .catch(() => setUnauth(true))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (lastLogoutEventAt === null) return;
+    setSummary(null);
+    setRecent([]);
+    setUnauth(true);
+    router.replace("/login");
+  }, [lastLogoutEventAt, router]);
+
+  const handleCitizenSignOut = async () => {
+    try {
+      await logoutAccount();
+      broadcastLogout("citizen");
+      showToast("success", "Signed out.");
+      router.replace("/login");
+    } catch {
+      showToast("error", "Could not sign out right now.");
+    }
+  };
 
   if (loading) {
     return (
@@ -112,6 +138,21 @@ export default function CitizenDashboardPage() {
       </div>
 
       {/* Quick Actions */}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Link
+          href="/profile/security"
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-full border px-4 text-xs font-bold hover:bg-[#f4e9dc]"
+          style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+        >
+          <ShieldCheck className="h-3.5 w-3.5" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
+          <span>Security &amp; Password</span>
+        </Link>
+        <ActionButton variant="outline" onAction={handleCitizenSignOut}>
+          <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Sign Out</span>
+        </ActionButton>
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-4">
         {[
           { href: "/submit", label: "File Grievance", icon: FilePlus2 },

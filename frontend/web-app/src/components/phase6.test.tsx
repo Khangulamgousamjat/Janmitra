@@ -56,8 +56,8 @@ describe("Phase 6 Grievance Intake Wizard & 10/3/3 Evidence Uploader", () => {
     );
 
     expect(screen.getByText(/Images: 1\/10 · Videos: 0\/3 · PDFs: 1\/3/i)).toBeInTheDocument();
-    expect(screen.getByText("CLEAN")).toBeInTheDocument();
-    expect(screen.getByText("REJECTED")).toBeInTheDocument();
+    expect(screen.getByText("VERIFIED CLEAN")).toBeInTheDocument();
+    expect(screen.getByText("QUARANTINED")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Remove bad.pdf" }));
     expect(onRemove).toHaveBeenCalledWith("f2");
   });

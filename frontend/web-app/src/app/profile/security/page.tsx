@@ -33,7 +33,7 @@ import { broadcastLogout } from "@/lib/logoutChannel";
  */
 export default function AccountSecurityPage() {
   const router = useRouter();
-  const { showToast, lastLogoutEventAt } = useAppUi();
+  const { showToast, lastLogoutEventAt, lastLogoutDoor } = useAppUi();
 
   const [user, setUser] = useState<AuthUserProfile | null>(null);
   const [sessions, setSessions] = useState<ActiveSessionItem[]>([]);
@@ -69,18 +69,23 @@ export default function AccountSecurityPage() {
   // Cross-tab logout sync (BroadcastChannel 'jm-auth-logout' / UX-013)
   useEffect(() => {
     if (lastLogoutEventAt === null) return;
+    const targetLogin =
+      lastLogoutDoor === "staff" || (user !== null && user.role !== "citizen")
+        ? "/staff/login"
+        : "/login";
     setUser(null);
     setSessions([]);
     setUnauth(true);
-    router.push("/login");
-  }, [lastLogoutEventAt, router]);
+    router.replace(targetLogin);
+  }, [lastLogoutEventAt, lastLogoutDoor, user, router]);
 
   const handleLogout = async () => {
+    const isStaff = user !== null && user.role !== "citizen";
     try {
       await logoutAccount();
-      broadcastLogout();
+      broadcastLogout(isStaff ? "staff" : "citizen");
       showToast("success", "Signed out cleanly.");
-      router.push("/");
+      router.replace(isStaff ? "/staff/login" : "/login");
     } catch {
       showToast("error", "Could not sign out right now.");
     }
