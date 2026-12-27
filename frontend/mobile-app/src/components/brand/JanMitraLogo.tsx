@@ -1,7 +1,7 @@
 import React from "react";
-import { Image, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
+import { Image, type ImageSourcePropType } from "react-native";
 import type { UiThemeId } from "@janmitra/shared";
-import { resolveFont, useAppTheme } from "@/theme";
+import { useAppTheme } from "@/theme";
 
 type LogoVariant = "compact" | "horizontal" | "crest" | "seal" | "icon";
 
@@ -27,17 +27,18 @@ const SEAL_IMAGES: Record<UiThemeId, ImageSourcePropType> = {
 };
 
 /**
- * Approved 4-theme JanMitra brand logo (ZERO "AI" text in artwork).
- * Automatically adapts to Peacock / Maroon / Black / Navy theme selection.
+ * Approved 4-theme JanMitra brand logo (true PNG aspect ratios, ZERO duplicate text, ZERO "AI" text).
+ * - header-*.png is 667x260 (~2.56:1 wide full horizontal lockup)
+ * - seal-*.png is 510x512 (square circular seal)
  */
 export function JanMitraLogo({
   variant = "compact",
-  size = 32,
+  size = 34,
 }: {
   variant?: LogoVariant;
   size?: number;
 }) {
-  const { themeId, colors, fontsLoaded } = useAppTheme();
+  const { themeId } = useAppTheme();
 
   if (variant === "crest") {
     return (
@@ -50,7 +51,7 @@ export function JanMitraLogo({
     );
   }
 
-  if (variant === "seal") {
+  if (variant === "seal" || variant === "icon") {
     return (
       <Image
         source={SEAL_IMAGES[themeId]}
@@ -61,49 +62,14 @@ export function JanMitraLogo({
     );
   }
 
-  if (variant === "icon") {
-    return (
-      <Image
-        source={HEADER_IMAGES[themeId]}
-        style={{ width: size, height: size }}
-        resizeMode="contain"
-        accessibilityLabel="JanMitra"
-      />
-    );
-  }
-
+  const height = variant === "horizontal" ? Math.max(size, 38) : Math.max(size, 32);
+  const width = Math.round(height * 2.56);
   return (
-    <View style={styles.row} accessibilityLabel="JanMitra Public Grievance Portal">
-      <Image
-        source={HEADER_IMAGES[themeId]}
-        style={{ width: size, height: size }}
-        resizeMode="contain"
-      />
-      <Text
-        style={[
-          styles.wordmark,
-          {
-            fontFamily: resolveFont(fontsLoaded, "manropeExtraBold"),
-            fontSize: variant === "horizontal" ? 21 : 17,
-            color: colors.textPrimary,
-          },
-        ]}
-        numberOfLines={1}
-      >
-        Jan
-        <Text style={{ color: colors.primary }}>Mitra</Text>
-      </Text>
-    </View>
+    <Image
+      source={HEADER_IMAGES[themeId]}
+      style={{ width, height }}
+      resizeMode="contain"
+      accessibilityLabel="JanMitra Public Grievance Portal"
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  wordmark: {
-    letterSpacing: -0.4,
-  },
-});

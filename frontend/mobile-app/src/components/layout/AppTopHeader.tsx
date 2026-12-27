@@ -7,6 +7,7 @@ import { Elevations, Radii, resolveFont, tabularNums, useAppTheme } from "@/them
 
 interface AppTopHeaderProps {
   title?: string;
+  onBack?: () => void;
   isOnline?: boolean;
   onProbeNetwork?: () => void;
   showNotificationBell?: boolean;
@@ -17,12 +18,13 @@ interface AppTopHeaderProps {
 
 /**
  * Persistent solid opaque App Top Header (zero glassmorphism/blur!).
- * - JanMitraLogo compact (32dp) + wordmark split
+ * - Optional Back button for auth screens + crisp JanMitra circular seal (30dp)
  * - Live Sync Active / Offline probe pill
  * - Staff-only Notification Bell + unread badge
  */
 export function AppTopHeader({
   title,
+  onBack,
   isOnline = true,
   onProbeNetwork,
   showNotificationBell = false,
@@ -47,19 +49,30 @@ export function AppTopHeader({
       ]}
     >
       <View style={styles.left}>
-        <JanMitraLogo variant="compact" size={32} />
+        {onBack && (
+          <Pressable
+            onPress={onBack}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            style={[styles.backBtn, { borderColor: colors.borderSubtle }]}
+          >
+            <Feather name="arrow-left" size={18} color={colors.primary} />
+          </Pressable>
+        )}
+        <JanMitraLogo variant="icon" size={30} />
         {title ? (
           <Text
             style={[
               styles.title,
               {
-                color: colors.textMuted,
-                fontFamily: resolveFont(fontsLoaded, "latoBold"),
+                color: colors.textPrimary,
+                fontFamily: resolveFont(fontsLoaded, "manropeBold"),
               },
             ]}
             numberOfLines={1}
           >
-            · {translatedTitle}
+            {translatedTitle}
           </Text>
         ) : null}
       </View>
@@ -134,19 +147,30 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   left: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    flexShrink: 1,
+    gap: 8,
+  },
+  backBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   title: {
-    fontSize: 13,
+    fontSize: 14,
     flexShrink: 1,
   },
   right: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
+    flexShrink: 0,
   },
   syncPill: {
     flexDirection: "row",

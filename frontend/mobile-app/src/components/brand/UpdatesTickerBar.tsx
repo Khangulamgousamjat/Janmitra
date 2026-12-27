@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import type { LocaleCode } from "@janmitra/shared";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
@@ -11,37 +11,47 @@ export interface TickerAnnouncement {
 }
 
 const BADGE_LABEL: Record<LocaleCode, string> = {
-  en: "Latest Updates",
-  hi: "ताज़ा अपडेट",
-  mr: "ताज्या घडामोडी",
+  en: "Updates",
+  hi: "अपडेट",
+  mr: "अपडेट",
 };
 
 /**
- * MahaDBT-style scrolling Updates Ticker Bar (APR-050 / MOB-B17).
- * Includes Pause/Play control and automatic static fallback when Reduce Motion is enabled.
+ * Clean scrolling Updates Ticker Bar (APR-050):
+ * - Measures real text & container width so text NEVER clips to ".." or cuts off awkwardly.
+ * - Includes Pause/Play control and horizontal swipe fallback when Reduce Motion is enabled.
  */
 export function UpdatesTickerBar({ items }: { items: TickerAnnouncement[] }) {
   const { colors, locale, isDevanagari, fontsLoaded } = useAppTheme();
   const reduceMotion = useReduceMotion();
   const [paused, setPaused] = useState(false);
+  const [trackWidth, setTrackWidth] = useState(0);
+  const [textWidth, setTextWidth] = useState(0);
   const translateX = useRef(new Animated.Value(0)).current;
-  const shouldScroll = !paused && !reduceMotion && items.length > 0;
+
+  const joined = items.map((i) => i.text.trim()).filter(Boolean).join("   •   ");
+  const canScroll = !paused && !reduceMotion && items.length > 0 && trackWidth > 0 && textWidth > 0;
 
   useEffect(() => {
-    if (!shouldScroll) {
+    if (!canScroll) {
       translateX.stopAnimation();
       translateX.setValue(0);
       return;
     }
+    const distance = textWidth + 32;
+    const duration = Math.max(8000, Math.round(distance * 24));
+    translateX.setValue(trackWidth * 0.2);
+
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(translateX, {
-          toValue: -280,
-          duration: 11000,
+          toValue: -distance,
+          duration,
+          easing: Easing.linear,
           useNativeDriver: true,
         }),
         Animated.timing(translateX, {
-          toValue: 0,
+          toValue: trackWidth,
           duration: 0,
           useNativeDriver: true,
         }),
@@ -49,11 +59,9 @@ export function UpdatesTickerBar({ items }: { items: TickerAnnouncement[] }) {
     );
     loop.start();
     return () => loop.stop();
-  }, [shouldScroll, translateX]);
+  }, [canScroll, trackWidth, textWidth, joined, translateX]);
 
-  if (items.length === 0) return null;
-
-  const joined = items.map((i) => i.text).join("   •   ");
+  if (!joined) return null;
 
   return (
     <View
@@ -67,6 +75,7 @@ export function UpdatesTickerBar({ items }: { items: TickerAnnouncement[] }) {
       accessibilityRole="summary"
     >
       <View style={[styles.badge, { backgroundColor: colors.primary }]}>
+        <Feather name="volume-2" size={11} color="#FFFFFF" />
         <Text
           style={[
             styles.badgeText,
@@ -81,8 +90,11 @@ export function UpdatesTickerBar({ items }: { items: TickerAnnouncement[] }) {
         </Text>
       </View>
 
-      <View style={styles.trackWrap}>
-        {reduceMotion ? (
+      <View
+        style={styles.trackWrap}
+        onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
+      >
+        {reduceMotion || paused ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <Text
               style={[
@@ -98,20 +110,26 @@ export function UpdatesTickerBar({ items }: { items: TickerAnnouncement[] }) {
             </Text>
           </ScrollView>
         ) : (
-          <Animated.Text
-            numberOfLines={1}
+          <Animated.View
             style={[
-              styles.tickerText,
-              {
-                color: colors.textPrimary,
-                fontFamily: resolveFont(fontsLoaded, "latoRegular"),
-                lineHeight: devanagariLineHeight(13, isDevanagari),
-                transform: [{ translateX }],
-              },
+              styles.marqueeRow,
+              { transform: [{ translateX }] },
             ]}
           >
-            {joined}
-          </Animated.Text>
+            <Text
+              onLayout={(e) => setTextWidth(e.nativeEvent.layout.width)}
+              style={[
+                styles.tickerText,
+                {
+                  color: colors.textPrimary,
+                  fontFamily: resolveFont(fontsLoaded, "latoRegular"),
+                  lineHeight: devanagariLineHeight(13, isDevanagari),
+                },
+              ]}
+            >
+              {joined}
+            </Text>
+          </Animated.View>
         )}
       </View>
 
@@ -120,9 +138,12 @@ export function UpdatesTickerBar({ items }: { items: TickerAnnouncement[] }) {
         hitSlop={10}
         accessibilityRole="button"
         accessibilityLabel={paused ? "Resume updates ticker" : "Pause updates ticker"}
-        style={[styles.pauseBtn, { borderColor: colors.borderStrong, backgroundColor: colors.surface }]}
+        style={[
+          styles.pauseBtn,
+          { borderColor: colors.borderStrong, backgroundColor: colors.surface },
+        ]}
       >
-        <Feather name={paused ? "play" : "pause"} size={14} color={colors.primary} />
+        <Feather name={paused ? "play" : "pause"} size={13} color={colors.primary} />
       </Pressable>
     </View>
   );
@@ -139,9 +160,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   badge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
     borderRadius: Radii.pill,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 4,
+    flexShrink: 0,
   },
   badgeText: {
     color: "#FFFFFF",
@@ -150,16 +175,23 @@ const styles = StyleSheet.create({
   trackWrap: {
     flex: 1,
     overflow: "hidden",
+    justifyContent: "center",
+  },
+  marqueeRow: {
+    flexDirection: "row",
+    alignSelf: "flex-start",
   },
   tickerText: {
-    fontSize: 13,
+    fontSize: 12.5,
+    flexShrink: 0,
   },
   pauseBtn: {
     width: 28,
     height: 28,
-    borderRadius: Radii.pill,
+    borderRadius: 14,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
 });

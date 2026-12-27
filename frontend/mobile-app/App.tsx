@@ -280,6 +280,7 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
       ) : (
         <>
           <AppTopHeader
+            onBack={!user ? () => setRoute("welcome") : undefined}
             title={
               user
                 ? user.role.replace(/_/g, " ")

@@ -195,6 +195,7 @@ export function CitizenAuthScreen({
       setStep("otp");
       showToast("info", "Verification OTP sent to your email.");
     } catch (err) {
+      if (captchaToken) setCaptchaReset((v) => v + 1);
       setError(err instanceof Error ? err.message : "Could not create account.");
       throw err;
     }

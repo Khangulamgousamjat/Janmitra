@@ -66,7 +66,7 @@ export function WelcomeScreen({
   const { colors, locale, isDevanagari, fontsLoaded } = useAppTheme();
   const { showToast } = useToast();
   const { width } = useWindowDimensions();
-  const isCompact = width < 420;
+  const isStackLeaders = width < 480;
   const isTablet = width >= 768;
   const copy = WELCOME_COPY[locale];
 
@@ -129,7 +129,7 @@ export function WelcomeScreen({
       <StatusBar barStyle="dark-content" backgroundColor={colors.surface} />
       <AshokaChakraBackdrop size={360} opacity={0.055} />
 
-      {/* Clean Sticky Header — NO visible Skip / A-/A/A+ bar! */}
+      {/* Clean Sticky Header — crisp full horizontal logo + balanced emblems */}
       <View
         style={[
           styles.header,
@@ -152,13 +152,26 @@ export function WelcomeScreen({
               accessibilityLabel={copy.govtMh}
             />
             <View style={[styles.divider, { backgroundColor: colors.borderSubtle }]} />
-            <JanMitraLogo variant="compact" size={28} />
+            <JanMitraLogo variant="compact" size={width < 360 ? 28 : 34} />
           </View>
 
           <LanguageShutterButton />
         </View>
 
-        <View style={[styles.themeRow, isCompact && styles.themeRowCompact]}>
+        <View
+          style={[
+            styles.themeStrip,
+            { backgroundColor: colors.bgGingerCream, borderTopColor: colors.borderSubtle },
+          ]}
+        >
+          <Text
+            style={[
+              styles.themeLabel,
+              { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoBold") },
+            ]}
+          >
+            {locale === "hi" ? "थीम" : locale === "mr" ? "थीम" : "THEME"}
+          </Text>
           <ThemeSwatchPicker />
         </View>
       </View>
@@ -283,7 +296,7 @@ export function WelcomeScreen({
             </Text>
           </View>
 
-          <View style={styles.leaderGrid}>
+          <View style={[styles.leaderGrid, isStackLeaders && styles.leaderGridStacked]}>
             {leaders.slice(0, 2).map((leader) => {
               const source = resolvePortrait(leader.slot_key);
               const showImage = Boolean(source) && leader.authorised_for_prod && !brokenPortraits[leader.slot_key];
@@ -292,6 +305,7 @@ export function WelcomeScreen({
                   key={leader.slot_key}
                   style={[
                     styles.leaderCard,
+                    isStackLeaders && styles.leaderCardFull,
                     Elevations.xs,
                     { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
                   ]}
@@ -321,9 +335,9 @@ export function WelcomeScreen({
                     <Text
                       style={[
                         styles.leaderOrg,
-                        { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoBold") },
+                        { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") },
                       ]}
-                      numberOfLines={1}
+                      numberOfLines={2}
                     >
                       {leader.organization_en}
                     </Text>
@@ -578,16 +592,15 @@ const styles = StyleSheet.create({
   },
   header: {
     borderBottomWidth: 1,
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 6,
-    gap: 6,
+    paddingTop: 10,
   },
   headerTopRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
+    paddingHorizontal: 12,
+    paddingBottom: 8,
   },
   brandCluster: {
     flexDirection: "row",
@@ -601,16 +614,20 @@ const styles = StyleSheet.create({
   },
   divider: {
     width: 1,
-    height: 24,
+    height: 26,
     marginHorizontal: 2,
   },
-  themeRow: {
+  themeStrip: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "flex-start",
+    justifyContent: "space-between",
+    borderTopWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
   },
-  themeRowCompact: {
-    justifyContent: "center",
+  themeLabel: {
+    fontSize: 10,
+    letterSpacing: 1.0,
   },
   scrollContent: {
     width: "100%",
@@ -686,6 +703,9 @@ const styles = StyleSheet.create({
     gap: 10,
     flexWrap: "wrap",
   },
+  leaderGridStacked: {
+    flexDirection: "column",
+  },
   leaderCard: {
     flex: 1,
     minWidth: 148,
@@ -693,8 +713,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: Radii.lg,
     borderWidth: 1,
-    padding: 10,
-    gap: 10,
+    padding: 12,
+    gap: 12,
+  },
+  leaderCardFull: {
+    flex: 0,
+    width: "100%",
   },
   portrait: {
     width: 54,
@@ -779,10 +803,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "center",
-    gap: 18,
+    columnGap: 14,
+    rowGap: 8,
+    paddingHorizontal: 8,
   },
   footerLinkText: {
-    fontSize: 13,
+    fontSize: 12.5,
   },
   footerNote: {
     fontSize: 11,

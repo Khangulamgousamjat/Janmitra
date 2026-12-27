@@ -10,6 +10,7 @@ import {
 } from "@janmitra/shared";
 import {
   ActionButton,
+  AutoText,
   CharCounterInput,
   ConfirmationModal,
   CopyableIdPill,
@@ -363,6 +364,43 @@ export function GrievanceIntakeWizardScreen({
   return (
     <>
       <FormScreenContainer header={header} footer={footer}>
+        {/* Visual 5-Step Progress Bar */}
+        <View style={{ flexDirection: "row", gap: 6, marginBottom: 12 }}>
+          {[
+            { n: 1, label: "Contact" },
+            { n: 2, label: "Issue" },
+            { n: 3, label: "Review" },
+            { n: 4, label: "Declare" },
+            { n: 5, label: "Receipt" },
+          ].map((s) => {
+            const active = step === s.n;
+            const done = step > s.n;
+            return (
+              <View key={s.n} style={{ flex: 1, gap: 4 }}>
+                <View
+                  style={{
+                    height: 5,
+                    borderRadius: 99,
+                    backgroundColor: active || done ? colors.primary : colors.borderSubtle,
+                    opacity: done ? 0.65 : 1,
+                  }}
+                />
+                <AutoText
+                  style={{
+                    fontSize: 10,
+                    textAlign: "center",
+                    color: active ? colors.primary : colors.textMuted,
+                    fontFamily: resolveFont(fontsLoaded, active ? "latoBold" : "latoRegular"),
+                  }}
+                  numberOfLines={1}
+                >
+                  {s.label}
+                </AutoText>
+              </View>
+            );
+          })}
+        </View>
+
         {step === 1 && (
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
             <View
@@ -372,35 +410,46 @@ export function GrievanceIntakeWizardScreen({
               ]}
             >
               <Feather name="upload-cloud" size={14} color={colors.statusSuccess} />
-              <Text style={[styles.badgeText, { color: colors.statusSuccess, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+              <AutoText style={[styles.badgeText, { color: colors.statusSuccess, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
                 Full media evidence upload enabled — no login blockage
-              </Text>
+              </AutoText>
             </View>
-            <Text style={[styles.stepHeading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+            <AutoText style={[styles.stepHeading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
               Contact Details (No OTP Required)
-            </Text>
-            <Text style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+            </AutoText>
+            <AutoText style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
               Enter your email and 10-digit mobile number strictly to receive your official
               acknowledgement receipt. Zero login or SMS OTP is required.
-            </Text>
-            <TextInput
-              value={guestEmail}
-              onChangeText={setGuestEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder="Email address (you@example.com)"
-              placeholderTextColor={colors.textMuted}
-              style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
-            />
-            <TextInput
-              value={guestMobile}
-              onChangeText={setGuestMobile}
-              keyboardType="phone-pad"
-              placeholder="10-digit mobile number (9876543210)"
-              placeholderTextColor={colors.textMuted}
-              style={[styles.input, tabularNums, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
-            />
+            </AutoText>
+            <View style={{ gap: 6 }}>
+              <AutoText style={{ fontSize: 13, color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }}>
+                Email Address
+              </AutoText>
+              <TextInput
+                value={guestEmail}
+                onChangeText={setGuestEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="you@example.com"
+                placeholderTextColor={colors.textMuted}
+                style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+              />
+            </View>
+            <View style={{ gap: 6 }}>
+              <AutoText style={{ fontSize: 13, color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }}>
+                Mobile Number (10 digits)
+              </AutoText>
+              <TextInput
+                value={guestMobile}
+                onChangeText={setGuestMobile}
+                keyboardType="phone-pad"
+                maxLength={10}
+                placeholder="9876543210"
+                placeholderTextColor={colors.textMuted}
+                style={[styles.input, tabularNums, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+              />
+            </View>
           </View>
         )}
 
