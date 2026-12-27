@@ -253,6 +253,16 @@ export default function AgentObservabilityPage() {
         <span className="inline-flex items-center gap-1.5">
           <Activity className="h-4 w-4" aria-hidden="true" />
           <span>{obsMessage}</span>
+          {selected?.trace_url && (
+            <a
+              href={selected.trace_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ml-2 underline"
+            >
+              Open Langfuse Trace ↗
+            </a>
+          )}
         </span>
         <span className="tabular-nums">
           {selected

@@ -105,10 +105,62 @@ def _node_1_intake(ctx: PipelineContext) -> AgentOutputEnvelope:
     if len(clean_desc) < 25:
         flags.append("short_description")
 
+    # Advisory citizen sentiment cue (EN/HI/MR — strictly informational, never overrides policy)
+    low_all = combined.lower()
+    if any(
+        t in low_all
+        for t in (
+            "danger",
+            "threat",
+            "harass",
+            "emergency",
+            "urgent",
+            "immediately",
+            "live wire",
+            "child",
+            "afraid",
+            "fear",
+            "धोका",
+            "खतरा",
+            "तातडीचे",
+            "तुरंत",
+            "छेडछाड",
+            "भय",
+            "डर",
+        )
+    ):
+        sentiment = "URGENT_DISTRESSED"
+    elif any(
+        t in low_all
+        for t in (
+            "again",
+            "repeated",
+            "weeks",
+            "months",
+            "worst",
+            "no action",
+            "nobody",
+            "frustrated",
+            "त्रास",
+            "परेशान",
+            "पुन्हा",
+            "बार बार",
+            "महिने",
+        )
+    ):
+        sentiment = "FRUSTRATED"
+    elif any(
+        t in low_all for t in ("problem", "issue", "broken", "leak", "समस्या", "तक्रार", "शिकायत")
+    ):
+        sentiment = "CONCERNED"
+    else:
+        sentiment = "NEUTRAL"
+
     ctx.state["clean_title"] = clean_title
     ctx.state["clean_description"] = clean_desc
     ctx.state["detected_language"] = detected_lang
     ctx.state["injection_hits"] = inj_hits
+    ctx.state["sentiment"] = sentiment
 
     return AgentOutputEnvelope(
         correlation_id=ctx.correlation_id,
@@ -116,9 +168,13 @@ def _node_1_intake(ctx: PipelineContext) -> AgentOutputEnvelope:
         confidence=0.92 if len(clean_desc) >= 25 else 0.65,
         uncertainty_flags=flags,
         references=[f"grievance:{ctx.public_reference}"],
-        summary=f"Normalised complaint text in '{detected_lang}' (untrusted data boundary).",
+        summary=(
+            f"Normalised complaint text in '{detected_lang}'; "
+            f"sentiment {sentiment} (untrusted data boundary)."
+        ),
         data={
             "detected_language": detected_lang,
+            "sentiment": sentiment,
             "char_length": len(clean_desc),
             "injection_flags": inj_hits,
             "follow_up_needed": len(clean_desc) < 25,
@@ -1179,6 +1235,7 @@ def _node_8_action_workflow(
                 "auto_resolution_allowed": bool(ctx.state.get("auto_resolution_allowed", False)),
                 "auto_close_blocked": bool(policy_gate.get("auto_close_blocked", is_protected)),
                 "policy_gate_decision": policy_gate.get("decision", "HUMAN_REVIEW_REQUIRED"),
+                "sentiment": ctx.state.get("sentiment", "NEUTRAL"),
                 "rule_ids": ctx.state.get("rule_ids", []),
                 "provider_used": ctx.state.get("actual_provider", "deterministic_fallback"),
                 "model_used": ctx.state.get("actual_model", "rule-engine-v1"),
@@ -1395,7 +1452,11 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
         "status": run.status,
         "observability_configured": settings.observability_configured,
         "trace_id": run.trace_id,
-        "trace_url": None,
+        "trace_url": (
+            f"{settings.langfuse_host.rstrip('/')}/trace/{run.trace_id}"
+            if settings.observability_configured and run.trace_id
+            else None
+        ),
         "started_at": ensure_utc(run.started_at).isoformat(),  # type: ignore[union-attr]
         "completed_at": ensure_utc(run.completed_at).isoformat() if run.completed_at else None,
         "retrieval_method": retrieval_method,

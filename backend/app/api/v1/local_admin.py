@@ -402,7 +402,12 @@ def officer_grievance_detail(
     rag_precedents: list[dict[str, Any]] = []
     rag_evidence_rationale: str | None = None
     rag_retrieval_method: str | None = None
+    ai_sentiment: str | None = None
     if latest_rec is not None:
+        if isinstance(latest_rec.proposed_value, dict):
+            raw_sent = latest_rec.proposed_value.get("sentiment")
+            if isinstance(raw_sent, str):
+                ai_sentiment = raw_sent
         rag_rows = db.scalars(
             select(RagRetrieval)
             .where(RagRetrieval.ai_run_id == latest_rec.ai_run_id)
@@ -511,6 +516,7 @@ def officer_grievance_detail(
                     "policy_rule_ref": latest_rec.policy_rule_ref,
                     "confidence": latest_rec.confidence,
                     "review_state": latest_rec.review_state.value,
+                    "sentiment": ai_sentiment,
                     "duplicate_candidates_count": dup_count,
                     "rag_retrieval_method": rag_retrieval_method,
                     "rag_evidence_rationale": rag_evidence_rationale,
@@ -573,6 +579,96 @@ def officer_bottleneck_insights(
     return make_success_response(
         data=data,
         message="Department bottleneck insights loaded.",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
+@local_admin_router.get("/officer/history")
+def search_mock_grievance_history(
+    request: Request,
+    db: DbDep,
+    _ctx: StaffDep,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+    category_id: Annotated[str | None, Query(max_length=40)] = None,
+    department_id: Annotated[str | None, Query(max_length=40)] = None,
+    taluka: Annotated[str | None, Query(max_length=80)] = None,
+    sensitive: Annotated[bool | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> dict[str, Any]:
+    """Staff-only search over the 800-row synthetic Mock Grievance History dataset."""
+    stmt = select(DemoHistoricalGrievance)
+    if category_id and category_id.strip():
+        cat = db.scalar(
+            select(Category).where(Category.source_category_id == category_id.strip().upper())
+        )
+        if cat is None:
+            return make_success_response(
+                data={"items": [], "total": 0, "data_origin": "SYNTHETIC_DEMO"},
+                message="Historical cases loaded.",
+                correlation_id=_cid(request),
+                schema_version=get_settings().schema_version,
+            )
+        stmt = stmt.where(DemoHistoricalGrievance.category_id == cat.id)
+    if department_id and department_id.strip():
+        dept = db.scalar(
+            select(Department).where(
+                Department.source_department_id == department_id.strip().upper()
+            )
+        )
+        if dept is None:
+            return make_success_response(
+                data={"items": [], "total": 0, "data_origin": "SYNTHETIC_DEMO"},
+                message="Historical cases loaded.",
+                correlation_id=_cid(request),
+                schema_version=get_settings().schema_version,
+            )
+        stmt = stmt.where(DemoHistoricalGrievance.department_id == dept.id)
+    if taluka and taluka.strip():
+        stmt = stmt.where(
+            DemoHistoricalGrievance.broad_location_taluka.ilike(f"%{taluka.strip()}%")
+        )
+    if sensitive is not None:
+        stmt = stmt.where(DemoHistoricalGrievance.sensitive.is_(sensitive))
+    if q and q.strip():
+        stmt = stmt.where(DemoHistoricalGrievance.complaint_text.ilike(f"%{q.strip()}%"))
+
+    rows = db.scalars(
+        stmt.order_by(DemoHistoricalGrievance.submission_date.desc()).limit(limit)
+    ).all()
+    cats = {c.id: c for c in db.scalars(select(Category)).all()}
+    depts = {d.id: d for d in db.scalars(select(Department)).all()}
+    items = []
+    for r in rows:
+        cat_obj = cats.get(r.category_id)
+        dept_obj = depts.get(r.department_id)
+        items.append(
+            {
+                "grievance_id": r.source_grievance_id,
+                "category_id": cat_obj.source_category_id if cat_obj else None,
+                "category_name": cat_obj.category_name if cat_obj else None,
+                "department_id": dept_obj.source_department_id if dept_obj else None,
+                "department_name": dept_obj.name if dept_obj else None,
+                "taluka": r.broad_location_taluka,
+                "locality": r.broad_location_locality,
+                "submission_date": r.submission_date.isoformat(),
+                "resolution_date": r.resolution_date.isoformat() if r.resolution_date else None,
+                "status": r.status,
+                "priority": r.priority.value,
+                "sla_days": r.sla_days,
+                "sensitive": r.sensitive,
+                "identity_hiding": r.identity_hiding,
+                "resolution_actor": r.resolution_actor,
+                "ai_auto_closed": r.ai_auto_closed,
+                "complaint_text": r.complaint_text,
+                "resolution_text": r.resolution_text,
+                "citizen_feedback": r.citizen_feedback,
+                "data_origin": r.data_origin,
+            }
+        )
+    return make_success_response(
+        data={"items": items, "total": len(items), "data_origin": "SYNTHETIC_DEMO"},
+        message="Historical cases loaded (synthetic demo evidence only).",
         correlation_id=_cid(request),
         schema_version=get_settings().schema_version,
     )

@@ -49,6 +49,7 @@ interface StaffDetailPayload {
     rationale_summary?: string;
     policy_rule_ref?: string | null;
     confidence?: number | null;
+    sentiment?: string | null;
     duplicate_candidates_count: number;
     rag_retrieval_method?: string | null;
     rag_evidence_rationale?: string | null;
@@ -235,8 +236,9 @@ export default function StaffGrievanceDetailPage() {
           {detail.ai_advisory.rationale_summary ?? "No AI pipeline run recorded yet."}
         </p>
         <p className="tabular-nums mt-1 text-xs" style={{ color: "var(--jm-text-muted)" }}>
-          Rule refs: {detail.ai_advisory.policy_rule_ref ?? "—"} · Duplicate candidates:{" "}
-          {detail.ai_advisory.duplicate_candidates_count}
+          Rule refs: {detail.ai_advisory.policy_rule_ref ?? "—"}
+          {detail.ai_advisory.sentiment ? ` · Sentiment: ${detail.ai_advisory.sentiment.replace(/_/g, " ")}` : ""}
+          {" "}· Duplicate candidates: {detail.ai_advisory.duplicate_candidates_count}
           {detail.ai_advisory.rag_retrieval_method
             ? ` · RAG: ${detail.ai_advisory.rag_retrieval_method.replace(/_/g, " ")}`
             : ""}
