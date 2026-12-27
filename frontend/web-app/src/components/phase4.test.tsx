@@ -80,7 +80,7 @@ describe("Phase 4 Public Main Page (CIT-01)", () => {
     expect(screen.getByText(/10 photos/i)).toBeInTheDocument();
     expect(screen.getByText(/3 videos/i)).toBeInTheDocument();
     expect(screen.getByText(/3 PDFs/i)).toBeInTheDocument();
-    expect(screen.getByText(/staff \/ admin login/i)).toBeInTheDocument();
+    expect(screen.queryByText(/staff \/ admin login/i)).not.toBeInTheDocument();
   });
 
   it("handles InFocusPortalGrid loading, error retry, and loaded department rows", async () => {

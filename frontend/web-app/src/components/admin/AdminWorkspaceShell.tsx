@@ -168,10 +168,10 @@ export function AdminWorkspaceShell({
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header
-          className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-6"
+          className="sticky top-0 z-30 flex flex-nowrap items-center justify-between gap-2 border-b px-3 py-2.5 sm:px-6 sm:py-3"
           style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
         >
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <button
               type="button"
               aria-label="Open sidebar"
@@ -181,15 +181,15 @@ export function AdminWorkspaceShell({
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div className="min-w-0">
-              <h1 className="font-display truncate text-lg font-extrabold sm:text-xl">{title}</h1>
-              <p className="truncate text-xs" style={{ color: "var(--jm-text-muted)" }}>
+            <div className="min-w-0 flex-1">
+              <h1 className="font-display truncate text-base font-extrabold sm:text-xl">{title}</h1>
+              <p className="truncate text-[11px] sm:text-xs" style={{ color: "var(--jm-text-muted)" }}>
                 {subtitle}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <div className="hidden md:flex">
               <ThemeSwatchPicker />
             </div>

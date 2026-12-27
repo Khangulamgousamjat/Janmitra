@@ -274,6 +274,7 @@ export async function analyseDraft(draftId: string, guestDraftToken?: string | n
         ...(guestDraftToken ? { "X-Guest-Draft-Token": guestDraftToken } : {}),
       },
     },
+    10_000,
   );
   const parsed = await response.json().catch(() => null);
   if (!response.ok || !parsed || parsed.status === "error") {
@@ -291,6 +292,7 @@ export async function uploadEvidenceFile(
   draftId: string,
   file: File,
   guestDraftToken?: string | null,
+  onProgress?: (percent: number) => void,
 ): Promise<UploadedEvidenceItem> {
   const buildFormData = () => {
     const fd = new FormData();
@@ -298,8 +300,56 @@ export async function uploadEvidenceFile(
     return fd;
   };
   const url = `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.drafts}/${encodeURIComponent(draftId)}/uploads`;
-  const sendOnce = (csrf?: string) =>
-    safeFetch(
+
+  const sendViaXhr = (csrf?: string): Promise<{ status: number; body: Record<string, unknown> | null }> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", url, true);
+      xhr.withCredentials = true;
+      xhr.timeout = 90_000;
+      xhr.setRequestHeader("Accept", "application/json");
+      if (csrf) xhr.setRequestHeader("X-CSRF-Token", csrf);
+      if (guestDraftToken) xhr.setRequestHeader("X-Guest-Draft-Token", guestDraftToken);
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) {
+          onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+      xhr.onload = () => {
+        let parsed: Record<string, unknown> | null = null;
+        try {
+          parsed = JSON.parse(xhr.responseText) as Record<string, unknown>;
+        } catch {
+          parsed = null;
+        }
+        resolve({ status: xhr.status, body: parsed });
+      };
+      xhr.onerror = () =>
+        reject(
+          new ApiClientError({
+            message: "Unable to reach the server. Please check your internet connection and retry.",
+            statusCode: 0,
+            errorCode: "UNAVAILABLE_DEPENDENCY",
+            correlationId: null,
+          }),
+        );
+      xhr.ontimeout = () =>
+        reject(
+          new ApiClientError({
+            message: "Upload took too long. Your draft is safe — please retry.",
+            statusCode: 0,
+            errorCode: "TIMEOUT",
+            correlationId: null,
+          }),
+        );
+      xhr.send(buildFormData());
+    });
+
+  const sendOnce = async (csrf?: string): Promise<{ status: number; body: Record<string, unknown> | null }> => {
+    if (typeof XMLHttpRequest !== "undefined" && onProgress) {
+      return sendViaXhr(csrf);
+    }
+    const resp = await safeFetch(
       url,
       {
         method: "POST",
@@ -313,29 +363,39 @@ export async function uploadEvidenceFile(
       },
       90_000,
     );
+    const json = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
+    return { status: resp.status, body: json };
+  };
 
-  let response = await sendOnce(activeCsrfToken());
-  let parsed = await response.json().catch(() => null);
-
-  const rawMsg = typeof parsed?.message === "string" ? parsed.message.toLowerCase() : "";
-  if (response.status === 403 && !guestDraftToken && rawMsg.includes("security token")) {
+  let result = await sendOnce(activeCsrfToken());
+  const rawMsg =
+    typeof result.body?.message === "string" ? result.body.message.toLowerCase() : "";
+  if (result.status === 403 && !guestDraftToken && rawMsg.includes("security token")) {
     const refreshed = await refreshCsrfToken();
     if (refreshed) {
-      response = await sendOnce(refreshed);
-      parsed = await response.json().catch(() => null);
+      result = await sendOnce(refreshed);
     }
   }
 
-  if (!response.ok || !parsed || parsed.status === "error") {
+  const parsed = result.body as {
+    status?: string;
+    message?: string;
+    error_code?: string;
+    metadata?: { correlation_id?: string };
+    data?: UploadedEvidenceItem;
+  } | null;
+
+  if (result.status < 200 || result.status >= 300 || !parsed || parsed.status === "error") {
     throw new ApiClientError({
       message:
         parsed?.message ??
         "Upload failed. Allowed: JPG/PNG photos (max 10 MB), PDF (max 10 MB), MP4 video (max 50 MB).",
-      statusCode: response.status,
+      statusCode: result.status,
       errorCode: parsed?.error_code ?? "UNSUPPORTED_MEDIA",
       correlationId: parsed?.metadata?.correlation_id ?? null,
     });
   }
+  onProgress?.(100);
   return parsed.data as UploadedEvidenceItem;
 }
 

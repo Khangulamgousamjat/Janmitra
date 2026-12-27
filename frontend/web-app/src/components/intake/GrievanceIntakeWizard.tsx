@@ -87,6 +87,7 @@ export function GrievanceIntakeWizard({
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(mode === "GUEST" ? 1 : 2);
   const [draftId, setDraftId] = useState<string | null>(initialDraftId);
   const [guestDraftToken, setGuestDraftToken] = useState<string | null>(null);
+  const draftPromiseRef = useRef<Promise<{ id: string; token: string | null }> | null>(null);
 
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [talukas, setTalukas] = useState<JurisdictionOption[]>([]);
@@ -104,6 +105,7 @@ export function GrievanceIntakeWizard({
   const [landmark, setLandmark] = useState("");
   const [gps, setGps] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
+  const gpsReqIdRef = useRef(0);
   const [categoryId, setCategoryId] = useState("C001");
   const [uploads, setUploads] = useState<UploadedEvidenceItem[]>([]);
 
@@ -171,19 +173,30 @@ export function GrievanceIntakeWizard({
 
   const ensureDraftCreated = async (): Promise<{ id: string; token: string | null }> => {
     if (draftId) return { id: draftId, token: guestDraftToken };
-    const res = await createDraft({
-      submission_mode: mode,
-      locale: issueLanguage,
-      guest_email: mode === "GUEST" ? guestEmail.trim().toLowerCase() : undefined,
-      guest_mobile: mode === "GUEST" ? guestMobile.trim() : undefined,
-      payload: { title, description, address, landmark, taluka_code: talukaCode },
-    });
-    const createdId = res.data?.id;
-    const token = res.data?.guest_draft_token ?? null;
-    if (!createdId) throw new Error("Could not initialize draft.");
-    setDraftId(createdId);
-    setGuestDraftToken(token);
-    return { id: createdId, token };
+    if (draftPromiseRef.current) return draftPromiseRef.current;
+
+    draftPromiseRef.current = (async () => {
+      const res = await createDraft({
+        submission_mode: mode,
+        locale: issueLanguage,
+        guest_email: mode === "GUEST" ? guestEmail.trim().toLowerCase() : undefined,
+        guest_mobile: mode === "GUEST" ? guestMobile.trim() : undefined,
+        payload: { title, description, address, landmark, taluka_code: talukaCode },
+      });
+      const createdId = res.data?.id;
+      const token = res.data?.guest_draft_token ?? null;
+      if (!createdId) throw new Error("Could not initialize draft.");
+      setDraftId(createdId);
+      setGuestDraftToken(token);
+      return { id: createdId, token };
+    })();
+
+    try {
+      return await draftPromiseRef.current;
+    } catch (err) {
+      draftPromiseRef.current = null;
+      throw err;
+    }
   };
 
   const handleStep1Next = async () => {
@@ -461,6 +474,7 @@ export function GrievanceIntakeWizard({
               placeholder={i.descPlaceholder}
             />
             <VoiceNoteRecorder
+              language={issueLanguage}
               onTranscript={(text) =>
                 setDescription((prev) => (prev ? `${prev}\n${text}` : text))
               }
@@ -532,23 +546,36 @@ export function GrievanceIntakeWizard({
               />
               <button
                 type="button"
-                aria-label="Use optional GPS location"
-                disabled={gpsLoading}
+                aria-label={gpsLoading ? "Cancel GPS lookup" : "Use optional GPS location"}
+                title={gpsLoading ? "Tap to cancel" : "Capture live location"}
                 onClick={() => {
+                  if (gpsLoading) {
+                    gpsReqIdRef.current += 1;
+                    setGpsLoading(false);
+                    return;
+                  }
                   if (!navigator.geolocation) {
                     showToast("warning", "GPS is unavailable on this browser. Enter address manually.");
                     return;
                   }
+                  const reqId = gpsReqIdRef.current + 1;
+                  gpsReqIdRef.current = reqId;
                   setGpsLoading(true);
-                  const onSuccess = (pos: GeolocationPosition) => {
+
+                  const applyCoords = (pos: GeolocationPosition, notify: boolean) => {
+                    if (gpsReqIdRef.current !== reqId) return;
                     setGps({ lat: pos.coords.latitude, lng: pos.coords.longitude });
                     setGpsLoading(false);
-                    showToast(
-                      "success",
-                      `Coordinates captured: ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`,
-                    );
+                    if (notify) {
+                      showToast(
+                        "success",
+                        `Location captured: ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`,
+                      );
+                    }
                   };
-                  const onFinalError = (err: GeolocationPositionError) => {
+
+                  const handleFailure = (err: GeolocationPositionError) => {
+                    if (gpsReqIdRef.current !== reqId) return;
                     setGpsLoading(false);
                     if (err.code === 1) {
                       showToast(
@@ -560,37 +587,44 @@ export function GrievanceIntakeWizard({
                         "warning",
                         "Location unavailable. Turn on device GPS/Location and retry, or enter address manually.",
                       );
-                    } else if (err.code === 3) {
+                    } else {
                       showToast(
                         "warning",
-                        "Location request timed out. Move near an open window or enter address manually.",
+                        "Location timed out. Enter address manually or tap again.",
                       );
-                    } else {
-                      showToast("warning", "Could not capture location — enter address manually.");
                     }
                   };
+
+                  // Stage 1: Instant coarse/network/cached fix (< 1s indoors & on mobile 4G).
                   navigator.geolocation.getCurrentPosition(
-                    onSuccess,
+                    (pos) => {
+                      applyCoords(pos, true);
+                      // Stage 2: Silently refine accuracy in the background without spinning.
+                      navigator.geolocation.getCurrentPosition(
+                        (refined) => {
+                          if (gpsReqIdRef.current !== reqId) return;
+                          setGps({ lat: refined.coords.latitude, lng: refined.coords.longitude });
+                        },
+                        () => {},
+                        { enableHighAccuracy: true, timeout: 8_000, maximumAge: 30_000 },
+                      );
+                    },
                     (err) => {
-                      if (err.code === 2 || err.code === 3) {
-                        // Retry with network/coarse location (works indoors & faster on mobile).
-                        navigator.geolocation.getCurrentPosition(onSuccess, onFinalError, {
-                          enableHighAccuracy: false,
-                          timeout: 15_000,
-                          maximumAge: 300_000,
-                        });
+                      if (err.code === 1) {
+                        handleFailure(err);
                         return;
                       }
-                      onFinalError(err);
+                      // Fallback attempt with high accuracy only if network fix failed.
+                      navigator.geolocation.getCurrentPosition(
+                        (pos) => applyCoords(pos, true),
+                        handleFailure,
+                        { enableHighAccuracy: true, timeout: 6_000, maximumAge: 60_000 },
+                      );
                     },
-                    {
-                      enableHighAccuracy: true,
-                      timeout: 10_000,
-                      maximumAge: 60_000,
-                    },
+                    { enableHighAccuracy: false, timeout: 4_000, maximumAge: 600_000 },
                   );
                 }}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border hover:bg-[#f4e9dc] disabled:opacity-60"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border hover:bg-[#f4e9dc]"
                 style={{ borderColor: "var(--jm-border-strong)", color: "var(--jm-primary)" }}
               >
                 {gpsLoading ? (
@@ -630,9 +664,9 @@ export function GrievanceIntakeWizard({
 
           <EvidenceUploader
             items={uploads}
-            onUploadFile={async (file) => {
+            onUploadFile={async (file, onProgress) => {
               const d = await ensureDraftCreated();
-              const uploaded = await uploadEvidenceFile(d.id, file, d.token);
+              const uploaded = await uploadEvidenceFile(d.id, file, d.token, onProgress);
               setUploads((prev) => [...prev, uploaded]);
             }}
             onRemoveFile={async (fileId) => {

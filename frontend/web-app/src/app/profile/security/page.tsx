@@ -126,13 +126,6 @@ export default function AccountSecurityPage() {
             >
               Citizen Login
             </Link>
-            <Link
-              href="/staff/login"
-              className="inline-flex min-h-11 items-center rounded-full border px-5 text-sm font-semibold"
-              style={{ borderColor: "var(--jm-border-strong)" }}
-            >
-              Staff Login
-            </Link>
           </div>
         </div>
       </PublicPageShell>

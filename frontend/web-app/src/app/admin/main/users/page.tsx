@@ -33,6 +33,20 @@ export default function MainUsersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState("all");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const requested = new URLSearchParams(window.location.search).get("role");
+    const allowed = new Set([
+      "citizen",
+      "district_municipal_admin",
+      "state_admin",
+      "developer_main_admin",
+    ]);
+    if (requested && allowed.has(requested)) {
+      setRoleFilter(requested);
+    }
+  }, []);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [historyFor, setHistoryFor] = useState<string | null>(null);

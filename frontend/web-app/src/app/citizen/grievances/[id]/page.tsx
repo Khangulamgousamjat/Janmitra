@@ -390,7 +390,7 @@ export default function CitizenGrievanceDetailPage() {
             value={withdrawReason}
             onChange={(e) => setWithdrawReason(e.target.value)}
             placeholder="Optional reason for withdrawal"
-            className="min-h-20 w-full rounded-xl border p-3 text-sm"
+            className="min-h-20 w-full rounded-xl border p-3 text-sm outline-none focus:ring-2"
             style={{ borderColor: "var(--jm-border-strong)" }}
           />
           <div className="flex justify-end gap-2">

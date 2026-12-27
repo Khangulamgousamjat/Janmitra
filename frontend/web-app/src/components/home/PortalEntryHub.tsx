@@ -230,29 +230,6 @@ export function PortalEntryHub() {
           </Link>
         </div>
       </div>
-
-      {/* Quiet Staff / Admin Login Strip */}
-      <div
-        className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 text-sm"
-        style={{
-          backgroundColor: "var(--jm-bg-ginger-cream)",
-          borderColor: "var(--jm-border-subtle)",
-        }}
-      >
-        <p lang={locale} style={{ color: "var(--jm-text-secondary)" }}>
-          <strong style={{ color: "var(--jm-text-primary)" }}>{c.staffPrefix}</strong>
-          {c.staffBody}
-        </p>
-        <Link
-          href="/staff/login"
-          lang={locale}
-          className="inline-flex shrink-0 items-center gap-1 font-bold underline underline-offset-4 hover:no-underline"
-          style={{ color: "var(--jm-primary)" }}
-        >
-          <span>{c.staffBtn}</span>
-          <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-        </Link>
-      </div>
     </section>
   );
 }

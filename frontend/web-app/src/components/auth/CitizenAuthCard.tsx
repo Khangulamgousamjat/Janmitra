@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowUpRight, Lock, ShieldAlert, UserCheck } from "lucide-react";
+import { Lock, ShieldAlert, UserCheck } from "lucide-react";
 import { isValidEmail, isValidIndianMobile, sanitizeInternalRedirect } from "@janmitra/shared";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { OtpCodeInput } from "@/components/auth/OtpCodeInput";
@@ -80,7 +79,6 @@ export function CitizenAuthCard({
   const [lockoutSeconds, setLockoutSeconds] = useState(0);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [captchaReset, setCaptchaReset] = useState(0);
-  const [showStaffHint, setShowStaffHint] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
@@ -134,7 +132,6 @@ export function CitizenAuthCard({
   const handleLogin = async () => {
     if (submittingRef.current || lockoutSeconds > 0) return;
     setError(null);
-    setShowStaffHint(false);
     if (!identifier.trim() || !loginPassword) {
       setError("Enter your email or mobile number and password.");
       return;
@@ -181,11 +178,13 @@ export function CitizenAuthCard({
           return;
         }
       }
-      const msg = err instanceof Error ? err.message : "Sign in failed.";
-      if (msg.toLowerCase().includes("staff / admin login") || msg.toLowerCase().includes("government officials")) {
-        setShowStaffHint(true);
-      }
-      setError(msg);
+      const rawMsg = err instanceof Error ? err.message : "Sign in failed.";
+      const safeMsg =
+        rawMsg.toLowerCase().includes("staff / admin login") ||
+        rawMsg.toLowerCase().includes("government officials")
+          ? "Invalid credentials for the citizen portal."
+          : rawMsg;
+      setError(safeMsg);
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -194,7 +193,6 @@ export function CitizenAuthCard({
 
   const handleGoogleCredential = async (idToken: string) => {
     setError(null);
-    setShowStaffHint(false);
     const res = await loginWithGoogle(idToken);
     if (res.data?.user) {
       handleSignedIn(res.data.user);
@@ -483,19 +481,7 @@ export function CitizenAuthCard({
                       }}
                     >
                       <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                      <div className="space-y-1">
-                        <p>{error}</p>
-                        {showStaffHint && (
-                          <Link
-                            href="/staff/login"
-                            className="inline-flex items-center gap-1 font-bold underline"
-                            style={{ color: "var(--jm-primary)" }}
-                          >
-                            <span>Go to Staff / Admin Login</span>
-                            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Link>
-                        )}
-                      </div>
+                      <p>{error}</p>
                     </div>
                   )}
 
@@ -678,21 +664,6 @@ export function CitizenAuthCard({
               </ActionButton>
             </div>
           )}
-
-          <div
-            className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t pt-4 text-xs"
-            style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-text-muted)" }}
-          >
-            <span>Government Official?</span>
-            <Link
-              href="/staff/login"
-              className="inline-flex items-center gap-1 font-bold underline underline-offset-4 hover:no-underline"
-              style={{ color: "var(--jm-primary)" }}
-            >
-              <span>Staff / Admin Login</span>
-              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
-          </div>
         </div>
       </main>
 

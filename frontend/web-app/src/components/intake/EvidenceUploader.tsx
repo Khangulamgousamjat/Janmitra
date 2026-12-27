@@ -9,9 +9,15 @@ import type { UploadedEvidenceItem } from "@/lib/intakeApi";
 
 interface EvidenceUploaderProps {
   items: UploadedEvidenceItem[];
-  onUploadFile: (file: File) => Promise<void>;
+  onUploadFile: (file: File, onProgress?: (percent: number) => void) => Promise<void>;
   onRemoveFile: (fileId: string) => Promise<void>;
   disabled?: boolean;
+}
+
+interface ActiveUploadProgress {
+  key: string;
+  name: string;
+  percent: number;
 }
 
 function formatBytes(bytes: number): string {
@@ -21,10 +27,54 @@ function formatBytes(bytes: number): string {
 }
 
 /**
+ * Client-side fast photo optimization: shrinks large phone JPEGs/PNGs (>700 KB) to max 1600px
+ * JPEG q=0.82 so 5.5 MB photos upload ~10x faster on mobile 4G. PDFs & videos are untouched.
+ */
+async function compressImageIfNeeded(file: File): Promise<File> {
+  if (typeof window === "undefined" || typeof document === "undefined") return file;
+  const isImage = file.type === "image/jpeg" || file.type === "image/png";
+  if (!isImage || file.size < 700 * 1024) return file;
+
+  try {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("decode failed"));
+        el.src = objectUrl;
+      });
+      const maxEdge = 1600;
+      const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      const targetW = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+      const targetH = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return file;
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.82),
+      );
+      if (!blob || blob.size >= file.size) return file;
+      const baseName = file.name.replace(/\.[^.]+$/, "");
+      return new File([blob], `${baseName}.jpg`, { type: "image/jpeg" });
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    return file;
+  }
+}
+
+/**
  * Shared Evidence Uploader (CIT-10 / APR-047):
  * - IDENTICAL limits for Guests & Registered Citizens (ZERO login blockage!):
  *   10 images (JPG/PNG), 3 videos (MP4), 3 PDFs.
- * - Shows clear server-side scan badges (CLEAN / PENDING / REJECTED quarantined).
+ * - Client-side image compression + parallel upload + live % progress bars for fast mobile UX.
+ * - Clear server-side scan badges (VERIFIED CLEAN / UPLOADED · PENDING SCAN / QUARANTINED).
  */
 export function EvidenceUploader({
   items,
@@ -35,9 +85,10 @@ export function EvidenceUploader({
   const { locale } = useAppUi();
   const u = UPLOADER_COPY[locale];
   const inputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
+  const [activeUploads, setActiveUploads] = useState<ActiveUploadProgress[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
+  const uploading = activeUploads.length > 0;
   const imageCount = items.filter((i) => i.file_kind === "IMAGE").length;
   const videoCount = items.filter((i) => i.file_kind === "VIDEO").length;
   const pdfCount = items.filter((i) => i.file_kind === "PDF").length;
@@ -45,16 +96,42 @@ export function EvidenceUploader({
   const handleFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0 || disabled) return;
     setUploadError(null);
-    setUploading(true);
-    try {
-      for (const file of Array.from(fileList)) {
-        await onUploadFile(file);
-      }
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Could not upload selected file.");
-    } finally {
-      setUploading(false);
-      if (inputRef.current) inputRef.current.value = "";
+
+    const files = Array.from(fileList);
+    if (inputRef.current) inputRef.current.value = "";
+
+    const batch = files.map((file, idx) => ({
+      key: `${Date.now()}-${idx}-${file.name}`,
+      file,
+    }));
+
+    setActiveUploads((prev) => [
+      ...prev,
+      ...batch.map((b) => ({ key: b.key, name: b.file.name, percent: 5 })),
+    ]);
+
+    const errors: string[] = [];
+    await Promise.all(
+      batch.map(async ({ key, file }) => {
+        try {
+          const optimized = await compressImageIfNeeded(file);
+          await onUploadFile(optimized, (pct) => {
+            setActiveUploads((prev) =>
+              prev.map((row) => (row.key === key ? { ...row, percent: pct } : row)),
+            );
+          });
+        } catch (err) {
+          errors.push(
+            err instanceof Error ? err.message : `Could not upload ${file.name}.`,
+          );
+        } finally {
+          setActiveUploads((prev) => prev.filter((row) => row.key !== key));
+        }
+      }),
+    );
+
+    if (errors.length > 0) {
+      setUploadError(errors[0]!);
     }
   };
 
@@ -111,6 +188,34 @@ export function EvidenceUploader({
           {uploading ? u.uploading : u.chooseFiles}
         </button>
       </div>
+
+      {activeUploads.length > 0 && (
+        <ul className="space-y-2" aria-label="Active uploads">
+          {activeUploads.map((row) => (
+            <li
+              key={row.key}
+              className="space-y-1.5 rounded-xl border px-3.5 py-2.5 text-xs"
+              style={{
+                backgroundColor: "var(--jm-surface)",
+                borderColor: "var(--jm-border-subtle)",
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-semibold">{row.name}</span>
+                <span className="tabular-nums font-bold" style={{ color: "var(--jm-primary)" }}>
+                  {row.percent}%
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--jm-bg-ginger-cream)" }}>
+                <div
+                  className="h-full rounded-full transition-all duration-150"
+                  style={{ width: `${row.percent}%`, backgroundColor: "var(--jm-primary)" }}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {uploadError && (
         <p

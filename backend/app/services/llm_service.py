@@ -153,6 +153,8 @@ def generate_structured_json(
     system_instruction: str,
     user_payload: str,
     timeout: int = 18,
+    max_attempts: int = 2,
+    allow_fallback_provider: bool = True,
 ) -> tuple[dict[str, Any] | None, str, str]:
     """Call configured LLM provider and return (json_dict | None, provider_used, model_used).
 
@@ -168,12 +170,12 @@ def generate_structured_json(
     if preferred == "openai":
         if settings.openai_api_key:
             providers.append(("openai", openai_model))
-        if settings.gemini_api_key:
+        if allow_fallback_provider and settings.gemini_api_key:
             providers.append(("gemini", gemini_model))
     else:
         if settings.gemini_api_key:
             providers.append(("gemini", gemini_model))
-        if settings.openai_api_key:
+        if allow_fallback_provider and settings.openai_api_key:
             providers.append(("openai", openai_model))
 
     for provider, model in providers:
@@ -185,6 +187,7 @@ def generate_structured_json(
                     system_instruction=system_instruction,
                     user_payload=user_payload,
                     timeout=timeout,
+                    max_attempts=max_attempts,
                 )
             else:
                 parsed = _call_openai_json(

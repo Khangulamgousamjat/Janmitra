@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EvidenceUploader } from "@/components/intake/EvidenceUploader";
 import { GrievanceIntakeWizard } from "@/components/intake/GrievanceIntakeWizard";
-import { VoiceNoteRecorder } from "@/components/intake/VoiceNoteRecorder";
+import { dedupeAndMergeSpeech, VoiceNoteRecorder } from "@/components/intake/VoiceNoteRecorder";
 import { AppUiProvider } from "@/components/providers/AppUiProvider";
 import { ToastHost } from "@/components/ui/ToastHost";
 
@@ -197,5 +197,15 @@ describe("Phase 6 Grievance Intake Wizard & 10/3/3 Evidence Uploader", () => {
     expect(
       await screen.findByText(/voice recording is not supported/i),
     ).toBeInTheDocument();
+  });
+
+  it("deduplicates cumulative Android Web Speech segments without repeating sentences", () => {
+    let text = "";
+    text = dedupeAndMergeSpeech(text, "there");
+    text = dedupeAndMergeSpeech(text, "there is");
+    text = dedupeAndMergeSpeech(text, "there is no water");
+    text = dedupeAndMergeSpeech(text, "there is no water");
+    text = dedupeAndMergeSpeech(text, "no water from Monday");
+    expect(text).toBe("there is no water from Monday");
   });
 });

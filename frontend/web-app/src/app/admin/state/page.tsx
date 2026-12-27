@@ -27,6 +27,14 @@ interface EscalationRow {
   detected_at: string;
 }
 
+const STATE_KPI_ROUTES: Record<string, string> = {
+  total_grievances: "/admin/local/queue",
+  open_escalations: "/admin/state#escalations",
+  breached_slas: "/admin/local/queue",
+  active_local_admins: "/admin/state/admins",
+  active_announcements: "/admin/state/announcements",
+};
+
 /** ADM-03 State Admin Overview — statewide KPIs, comparisons & escalations inbox. */
 export default function StateAdminOverviewPage() {
   const { showToast } = useAppUi();
@@ -81,12 +89,20 @@ export default function StateAdminOverviewPage() {
       navItems={STATE_NAV_ITEMS}
     >
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {Object.entries(data.kpis).map(([k, v]) => (
-          <div key={k} className="rounded-2xl border p-4 text-center" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
-            <p className="tabular-nums font-display text-2xl font-extrabold" style={{ color: "var(--jm-primary)" }}>{v}</p>
-            <p className="mt-1 text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>{k.replace(/_/g, " ")}</p>
-          </div>
-        ))}
+        {Object.entries(data.kpis).map(([k, v]) => {
+          const href = STATE_KPI_ROUTES[k] ?? "/admin/state";
+          return (
+            <Link
+              key={k}
+              href={href}
+              className="group block rounded-2xl border p-4 text-center transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]"
+              style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+            >
+              <p className="tabular-nums font-display text-2xl font-extrabold" style={{ color: "var(--jm-primary)" }}>{v}</p>
+              <p className="mt-1 text-[11px] font-bold uppercase tracking-wider group-hover:underline" style={{ color: "var(--jm-text-muted)" }}>{k.replace(/_/g, " ")}</p>
+            </Link>
+          );
+        })}
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -115,7 +131,7 @@ export default function StateAdminOverviewPage() {
         </section>
       </div>
 
-      <section className="rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-primary)" }}>
+      <section id="escalations" className="rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-primary)" }}>
         <h2 className="font-display text-base font-bold">Escalations Inbox ({escalations.length})</h2>
         {escalations.length === 0 ? (
           <p className="mt-2 text-xs" style={{ color: "var(--jm-text-muted)" }}>No escalations logged.</p>

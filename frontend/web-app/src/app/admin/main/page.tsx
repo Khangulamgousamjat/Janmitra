@@ -30,6 +30,23 @@ interface MainOverview {
   }[];
 }
 
+const KPI_ROUTES: Record<string, string> = {
+  total_grievances: "/admin/local/queue",
+  total_users: "/admin/main/users",
+  citizens: "/admin/main/users?role=citizen",
+  local_admins: "/admin/main/users?role=district_municipal_admin",
+  state_admins: "/admin/main/users?role=state_admin",
+  main_admins: "/admin/main/users?role=developer_main_admin",
+  departments: "/admin/main/config",
+  categories: "/admin/main/config",
+  active_announcements: "/admin/state/announcements",
+  open_escalations: "/admin/state",
+  breached_slas: "/admin/local/queue",
+  ai_runs: "/admin/observability",
+  audit_events: "/admin/main/audit?tab=audit",
+  security_events: "/admin/main/audit?tab=security",
+};
+
 /** SA-01 Developer Main Admin System Overview. */
 export default function MainAdminOverviewPage() {
   const [data, setData] = useState<MainOverview | null>(null);
@@ -72,18 +89,26 @@ export default function MainAdminOverviewPage() {
   return (
     <AdminWorkspaceShell
       title="Developer Main Admin Overview"
-      subtitle={`Unified Governance + Tech/AI Ops · v${data.app_version} (${data.app_profile})`}
+      subtitle={`System Governance & Ops · v${data.app_version}`}
       permissions={data.permissions}
       roleLabel={data.role}
       navItems={MAIN_NAV_ITEMS}
     >
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-        {Object.entries(data.kpis).map(([k, v]) => (
-          <div key={k} className="rounded-2xl border p-3.5 text-center" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
-            <p className="tabular-nums font-display text-xl font-extrabold" style={{ color: "var(--jm-primary)" }}>{v}</p>
-            <p className="mt-1 text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>{k.replace(/_/g, " ")}</p>
-          </div>
-        ))}
+        {Object.entries(data.kpis).map(([k, v]) => {
+          const href = KPI_ROUTES[k] ?? "/admin/main";
+          return (
+            <Link
+              key={k}
+              href={href}
+              className="group block rounded-2xl border p-3.5 text-center transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc] focus-visible:outline-none focus-visible:ring-2"
+              style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+            >
+              <p className="tabular-nums font-display text-xl font-extrabold" style={{ color: "var(--jm-primary)" }}>{v}</p>
+              <p className="mt-1 text-[10px] font-bold uppercase tracking-wider group-hover:underline" style={{ color: "var(--jm-text-muted)" }}>{k.replace(/_/g, " ")}</p>
+            </Link>
+          );
+        })}
       </div>
 
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-primary)" }}>

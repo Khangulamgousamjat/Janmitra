@@ -88,7 +88,7 @@ export function ModalPortal({
 
   return createPortal(
     <div
-      className="fixed inset-0 flex items-center justify-center p-4"
+      className="fixed inset-0 flex items-start justify-center overflow-y-auto p-4 pt-12 sm:items-center sm:pt-4"
       style={{ zIndex: "var(--jm-z-modal)", backgroundColor: "rgba(43, 24, 27, 0.45)" }}
       role="presentation"
       onMouseDown={(event) => {
@@ -101,7 +101,7 @@ export function ModalPortal({
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className={`flex max-h-[85dvh] w-full flex-col ${maxWidthClass} rounded-2xl border p-6 outline-none`}
+        className={`flex max-h-[85dvh] w-full flex-col ${maxWidthClass} rounded-2xl border p-5 outline-none sm:p-6`}
         style={{
           backgroundColor: "var(--jm-surface)",
           borderColor: "var(--jm-border-subtle)",

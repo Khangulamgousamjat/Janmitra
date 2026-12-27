@@ -455,7 +455,9 @@ def analyse_draft_advisory(
         parsed, provider_used, _model_used = generate_structured_json(
             system_instruction=system_instruction,
             user_payload=user_payload,
-            timeout=14,
+            timeout=5,
+            max_attempts=1,
+            allow_fallback_provider=False,
         )
         if parsed is not None:
             ai_status = f"{provider_used}_advisory"
@@ -501,6 +503,54 @@ def analyse_draft_advisory(
     }
 
 
+def run_post_submit_side_effects(
+    *,
+    grievance_id: uuid.UUID,
+    correlation_id: str,
+    recipient_email: str,
+    public_ref: str,
+    department_name: str,
+    resolution_due_at_iso: str,
+) -> None:
+    """Run AI triage pipeline and receipt email off the critical submit HTTP path."""
+    from app.db.session import get_session_factory
+    from app.models.grievance import Grievance
+
+    if recipient_email:
+        try:
+            send_email(
+                to_email=recipient_email,
+                subject=f"JanMitra Receipt — {public_ref}",
+                body_text=(
+                    f"Your grievance has been submitted successfully.\n"
+                    f"Grievance ID: {public_ref}\n"
+                    f"Department: {department_name}\n"
+                    f"Target SLA Date: {resolution_due_at_iso[:10]}\n"
+                ),
+                template_kind="grievance_receipt",
+            )
+        except Exception:
+            pass
+
+    factory = get_session_factory()
+    bg_db = factory()
+    try:
+        grv = bg_db.get(Grievance, grievance_id)
+        if grv is not None:
+            from app.agents.pipeline import execute_eight_node_pipeline
+
+            execute_eight_node_pipeline(
+                bg_db,
+                grv=grv,
+                correlation_id=correlation_id,
+                trigger_type="AUTO_ON_SUBMIT",
+            )
+    except Exception:
+        bg_db.rollback()
+    finally:
+        bg_db.close()
+
+
 def submit_grievance_atomic(
     db: Session,
     *,
@@ -509,6 +559,7 @@ def submit_grievance_atomic(
     guest_draft_token: str | None,
     req_data: dict[str, Any],
     correlation_id: str,
+    defer_side_effects: bool = False,
 ) -> tuple[dict[str, Any], int]:
     """Atomic, idempotent final submission transaction creating GRV ID, SLA & audit events."""
     clean_key = idempotency_key.strip()
@@ -803,7 +854,19 @@ def submit_grievance_atomic(
     )
     db.commit()
 
-    # Auto-trigger 8-node AI pipeline (failure MUST NEVER roll back a submitted grievance!)
+    recipient_email = (user.email_normalized if user else guest_email_plain) or ""
+    if defer_side_effects:
+        receipt["_bg_task"] = {
+            "grievance_id": str(grievance.id),
+            "correlation_id": correlation_id,
+            "recipient_email": recipient_email,
+            "public_ref": public_ref,
+            "department_name": receipt["department_name"],
+            "resolution_due_at_iso": resolution_due_at.isoformat(),
+        }
+        return receipt, 201
+
+    # Sync path (direct unit tests / callers without BackgroundTasks)
     try:
         from app.agents.pipeline import execute_eight_node_pipeline
 
@@ -816,13 +879,11 @@ def submit_grievance_atomic(
     except Exception:
         db.rollback()
 
-    # Confirmation email failure MUST NEVER roll back the committed grievance!
-    recipient_email = (user.email_normalized if user else guest_email_plain) or ""
     if recipient_email:
         try:
             send_email(
                 to_email=recipient_email,
-                subject=f"JanMitra AI Receipt — {public_ref}",
+                subject=f"JanMitra Receipt — {public_ref}",
                 body_text=(
                     f"Your grievance has been submitted successfully.\n"
                     f"Grievance ID: {public_ref}\n"

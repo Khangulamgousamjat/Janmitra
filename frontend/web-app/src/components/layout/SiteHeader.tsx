@@ -109,13 +109,13 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <div className="hidden md:flex">
+          <div className={drawerOpen ? "hidden" : "hidden md:flex"}>
             <ThemeSwatchPicker />
           </div>
           <LanguageShutterDropdown />
           <Link
             href={authHref}
-            className="hidden min-h-10 items-center justify-center rounded-full px-4 text-sm font-semibold text-white transition-opacity hover:opacity-95 sm:inline-flex"
+            className={`${drawerOpen ? "hidden" : "hidden sm:inline-flex"} min-h-10 items-center justify-center whitespace-nowrap rounded-full px-4 text-sm font-semibold text-white transition-opacity hover:opacity-95`}
             style={{ backgroundColor: "var(--jm-primary)" }}
           >
             {authLabel}
@@ -171,11 +171,13 @@ export function SiteHeader() {
             className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t pt-3"
             style={{ borderColor: "var(--jm-border-subtle)" }}
           >
-            <ThemeSwatchPicker />
+            <div className="md:hidden">
+              <ThemeSwatchPicker />
+            </div>
             <Link
               href={authHref}
               onClick={() => setDrawerOpen(false)}
-              className="inline-flex min-h-10 items-center justify-center rounded-full px-5 text-sm font-semibold text-white"
+              className="inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-full px-5 text-sm font-semibold text-white"
               style={{ backgroundColor: "var(--jm-primary)" }}
             >
               {authLabel}

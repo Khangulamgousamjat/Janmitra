@@ -6,7 +6,7 @@ import urllib.request
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, Request, UploadFile
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -68,6 +68,10 @@ def _build_whisper_multipart(
     _add_field("model", model_name)
     if language in {"en", "hi", "mr"}:
         _add_field("language", language)
+    if language == "mr":
+        _add_field("prompt", "कृपया अचूक मराठी देवनागरी लिपीत लिहा.")
+    elif language == "hi":
+        _add_field("prompt", "कृपया सटीक हिंदी देवनागरी लिपि में लिखें।")
 
     safe_name = (filename or "voice-note.webm").replace('"', "").replace("\r", "").replace("\n", "")
     safe_ct = (content_type or "audio/webm").replace("\r", "").replace("\n", "")
@@ -404,6 +408,7 @@ def delete_upload(
 def submit_grievance(
     payload: SubmitGrievanceRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: DbDep,
     ctx: OptAuthDep,
     idempotency_key: Annotated[str | None, Header()] = None,
@@ -418,6 +423,8 @@ def submit_grievance(
     # Require CAPTCHA on unauthenticated Guest submission when enabled (zero login blockage!).
     if ctx is None:
         verify_captcha_if_enabled(request, action="guest_submit")
+    # In production, run AI pipeline & receipt email in BackgroundTasks for sub-second response.
+    defer_side_effects = get_db not in request.app.dependency_overrides
     receipt, status_code = intake_service.submit_grievance_atomic(
         db,
         idempotency_key=idempotency_key,
@@ -425,7 +432,19 @@ def submit_grievance(
         guest_draft_token=x_guest_draft_token,
         req_data=payload.model_dump(),
         correlation_id=_cid(request),
+        defer_side_effects=defer_side_effects,
     )
+    bg_payload = receipt.pop("_bg_task", None) if isinstance(receipt, dict) else None
+    if bg_payload:
+        background_tasks.add_task(
+            intake_service.run_post_submit_side_effects,
+            grievance_id=uuid.UUID(bg_payload["grievance_id"]),
+            correlation_id=bg_payload["correlation_id"],
+            recipient_email=bg_payload["recipient_email"],
+            public_ref=bg_payload["public_ref"],
+            department_name=bg_payload["department_name"],
+            resolution_due_at_iso=bg_payload["resolution_due_at_iso"],
+        )
     return JSONResponse(
         status_code=status_code,
         content=make_success_response(

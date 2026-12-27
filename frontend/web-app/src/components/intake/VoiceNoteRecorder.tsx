@@ -6,10 +6,13 @@ import { useAppUi } from "@/components/providers/AppUiProvider";
 import { transcribeVoiceNote } from "@/lib/intakeApi";
 
 interface VoiceNoteRecorderProps {
+  /** Explicit complaint language (falls back to header UI locale). */
+  language?: "en" | "hi" | "mr";
   onTranscript: (text: string) => void;
 }
 
 interface SpeechRecognitionEventLike {
+  resultIndex?: number;
   results: ArrayLike<{
     isFinal: boolean;
     0: { transcript: string };
@@ -36,6 +39,43 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
     webkitSpeechRecognition?: SpeechRecognitionCtor;
   };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+function normalizeSpaces(raw: string): string {
+  return raw.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Merge speech chunks while eliminating Android Chromium's progressive cumulative duplicates
+ * (e.g. "there" + "there is" + "there is no water" -> "there is no water").
+ */
+export function dedupeAndMergeSpeech(existing: string, incoming: string): string {
+  const prev = normalizeSpaces(existing);
+  const next = normalizeSpaces(incoming);
+  if (!next) return prev;
+  if (!prev) return next;
+
+  const prevLower = prev.toLowerCase();
+  const nextLower = next.toLowerCase();
+
+  if (prevLower === nextLower || prevLower.endsWith(nextLower)) {
+    return prev;
+  }
+  if (nextLower.startsWith(prevLower)) {
+    return next;
+  }
+
+  const prevWords = prev.split(" ");
+  const nextWords = next.split(" ");
+  const maxOverlap = Math.min(prevWords.length, nextWords.length, 16);
+  for (let overlap = maxOverlap; overlap >= 1; overlap -= 1) {
+    const tail = prevWords.slice(prevWords.length - overlap).join(" ").toLowerCase();
+    const head = nextWords.slice(0, overlap).join(" ").toLowerCase();
+    if (tail === head) {
+      return [...prevWords, ...nextWords.slice(overlap)].join(" ");
+    }
+  }
+  return `${prev} ${next}`;
 }
 
 const VOICE_COPY = {
@@ -76,13 +116,15 @@ const SPEECH_LANG_MAP = {
 
 /**
  * Accessible Voice Note Recorder (CIT-05):
- * 1. Primary: Instant browser Web Speech API (mr-IN / hi-IN / en-IN — zero server dependency!).
- * 2. Fallback: MediaRecorder -> FastAPI /api/v1/intake/transcribe (real OpenAI Whisper API).
- * 3. Always lets citizen review & edit transcript before submitting.
+ * - Always follows explicit complaint language (`en` / `hi` / `mr`), not just header UI locale!
+ * - For Hindi & Marathi: prefers MediaRecorder -> Groq Whisper (returns crisp Devanagari with zero
+ *   Android Web Speech duplicate sentences or Latin transliteration).
+ * - For English (or fallback): Web Speech API with overlap deduplication.
  */
-export function VoiceNoteRecorder({ onTranscript }: VoiceNoteRecorderProps) {
+export function VoiceNoteRecorder({ language, onTranscript }: VoiceNoteRecorderProps) {
   const { locale } = useAppUi();
-  const copy = VOICE_COPY[locale];
+  const activeLang = language ?? locale;
+  const copy = VOICE_COPY[activeLang];
 
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -94,6 +136,8 @@ export function VoiceNoteRecorder({ onTranscript }: VoiceNoteRecorderProps) {
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
   const capturedRef = useRef<string>("");
+  const lastResultIdxRef = useRef<number>(-1);
+  const emittedRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (!recording) return;
@@ -104,6 +148,9 @@ export function VoiceNoteRecorder({ onTranscript }: VoiceNoteRecorderProps) {
   useEffect(() => {
     return () => {
       recognitionRef.current?.stop();
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
       streamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, []);
@@ -120,12 +167,66 @@ export function VoiceNoteRecorder({ onTranscript }: VoiceNoteRecorderProps) {
     setRecording(false);
   };
 
-  const startMediaFallback = async () => {
+  const startWebSpeech = (): boolean => {
+    const SpeechCtor = getSpeechRecognitionCtor();
+    if (!SpeechCtor) return false;
+    try {
+      const rec = new SpeechCtor();
+      rec.lang = SPEECH_LANG_MAP[activeLang];
+      rec.continuous = true;
+      rec.interimResults = false;
+      capturedRef.current = "";
+      lastResultIdxRef.current = -1;
+      emittedRef.current = false;
+
+      rec.onresult = (event) => {
+        const startIdx = Math.max(event.resultIndex ?? 0, lastResultIdxRef.current + 1);
+        for (let i = startIdx; i < event.results.length; i += 1) {
+          const res = event.results[i];
+          if (res?.isFinal && res[0]?.transcript) {
+            capturedRef.current = dedupeAndMergeSpeech(capturedRef.current, res[0].transcript);
+            lastResultIdxRef.current = i;
+          }
+        }
+      };
+      rec.onerror = (ev) => {
+        if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+          setNotice(copy.denied);
+          setRecording(false);
+          recognitionRef.current = null;
+        } else {
+          recognitionRef.current = null;
+          setRecording(false);
+          void startMediaRecorder(false);
+        }
+      };
+      rec.onend = () => {
+        setRecording(false);
+        recognitionRef.current = null;
+        const cleaned = normalizeSpaces(capturedRef.current);
+        if (cleaned && !emittedRef.current) {
+          emittedRef.current = true;
+          onTranscript(cleaned);
+          setNotice(copy.added);
+        }
+      };
+      recognitionRef.current = rec;
+      setSeconds(0);
+      setRecording(true);
+      rec.start();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const startMediaRecorder = async (allowSpeechFallback: boolean) => {
     if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices?.getUserMedia ||
       typeof MediaRecorder === "undefined"
     ) {
+      if (allowSpeechFallback && startWebSpeech()) return;
       setNotice(copy.unsupported);
       return;
     }
@@ -142,11 +243,13 @@ export function VoiceNoteRecorder({ onTranscript }: VoiceNoteRecorderProps) {
       recorder.onstop = async () => {
         setBusy(true);
         try {
-          const blob = new Blob(chunksRef.current, { type: "audio/webm" });
-          const text = await transcribeVoiceNote(blob, locale);
+          const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+          const text = await transcribeVoiceNote(blob, activeLang);
           if (text) {
-            onTranscript(text);
+            onTranscript(normalizeSpaces(text));
             setNotice(copy.added);
+          } else {
+            setNotice(copy.fallback);
           }
         } catch (err) {
           setNotice(err instanceof Error ? err.message : copy.fallback);
@@ -159,6 +262,7 @@ export function VoiceNoteRecorder({ onTranscript }: VoiceNoteRecorderProps) {
       recorder.start();
       setRecording(true);
     } catch {
+      if (allowSpeechFallback && startWebSpeech()) return;
       setNotice(copy.denied);
     }
   };
@@ -166,54 +270,18 @@ export function VoiceNoteRecorder({ onTranscript }: VoiceNoteRecorderProps) {
   const startRecording = async () => {
     setNotice(null);
     capturedRef.current = "";
+    lastResultIdxRef.current = -1;
+    emittedRef.current = false;
 
-    const SpeechCtor = getSpeechRecognitionCtor();
-    if (SpeechCtor) {
-      try {
-        const rec = new SpeechCtor();
-        rec.lang = SPEECH_LANG_MAP[locale];
-        rec.continuous = true;
-        rec.interimResults = true;
-        rec.onresult = (event) => {
-          let finalChunk = "";
-          for (let i = 0; i < event.results.length; i += 1) {
-            const res = event.results[i];
-            if (res?.isFinal && res[0]?.transcript) {
-              finalChunk += `${res[0].transcript} `;
-            }
-          }
-          capturedRef.current = finalChunk.trim();
-        };
-        rec.onerror = (ev) => {
-          if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
-            setNotice(copy.denied);
-            setRecording(false);
-            recognitionRef.current = null;
-          } else {
-            recognitionRef.current = null;
-            setRecording(false);
-            void startMediaFallback();
-          }
-        };
-        rec.onend = () => {
-          setRecording(false);
-          recognitionRef.current = null;
-          if (capturedRef.current) {
-            onTranscript(capturedRef.current);
-            setNotice(copy.added);
-          }
-        };
-        recognitionRef.current = rec;
-        setSeconds(0);
-        setRecording(true);
-        rec.start();
-        return;
-      } catch {
-        // Fall through to MediaRecorder + Whisper backend.
-      }
+    // For Hindi & Marathi, prefer Groq Whisper (Devanagari output + zero Android repeat bugs).
+    if (activeLang === "hi" || activeLang === "mr") {
+      await startMediaRecorder(true);
+      return;
     }
 
-    await startMediaFallback();
+    if (!startWebSpeech()) {
+      await startMediaRecorder(false);
+    }
   };
 
   const mm = String(Math.floor(seconds / 60)).padStart(2, "0");
@@ -243,19 +311,20 @@ export function VoiceNoteRecorder({ onTranscript }: VoiceNoteRecorderProps) {
           {recording ? (
             <>
               <Square className="h-3.5 w-3.5 shrink-0 fill-current" aria-hidden="true" />
-              <span className="tabular-nums">{copy.listening} ({mm}:{ss})</span>
+              <span className="tabular-nums">
+                {copy.listening} ({mm}:{ss})
+              </span>
             </>
           ) : (
             <>
               <Mic className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{busy ? copy.busy : copy.idle}</span>
+              <span lang={activeLang}>{busy ? copy.busy : copy.idle}</span>
             </>
           )}
         </button>
       </div>
-
       {notice && (
-        <p role="status" className="text-xs font-medium" style={{ color: "var(--jm-text-muted)" }}>
+        <p role="status" lang={activeLang} className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
           {notice}
         </p>
       )}

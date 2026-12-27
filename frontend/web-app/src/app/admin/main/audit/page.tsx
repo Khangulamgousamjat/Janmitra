@@ -30,6 +30,14 @@ interface SecurityPayload {
 export default function MainAuditPage() {
   const { showToast } = useAppUi();
   const [tab, setTab] = useState<"audit" | "security" | "access">("audit");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    if (requested === "audit" || requested === "security" || requested === "access") {
+      setTab(requested);
+    }
+  }, []);
   const [audits, setAudits] = useState<AuditRow[]>([]);
   const [sec, setSec] = useState<SecurityPayload>({ security_events: [], data_access_events: [] });
   const [perms, setPerms] = useState<string[]>([]);
