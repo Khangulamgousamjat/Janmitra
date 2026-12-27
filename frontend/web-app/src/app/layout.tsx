@@ -27,7 +27,7 @@ const devanagari = Noto_Sans_Devanagari({
 });
 
 export const metadata: Metadata = {
-  title: "JanMitra — Public Grievance Redressal Portal",
+  title: "JanMitra",
   description: "Multilingual, policy-grounded public grievance redressal web portal.",
   icons: { icon: "/assets/brand/logo/favicon-seal.png" },
 };

@@ -10,6 +10,7 @@ import {
 import {
   ActionButton,
   ForgotPasswordModal,
+  JanMitraLogo,
   OtpCodeInput,
   PasswordInput,
   ScreenContainer,
@@ -203,6 +204,9 @@ export function CitizenAuthScreen({
 
   return (
     <ScreenContainer>
+      <View style={{ alignItems: "center", marginBottom: 12 }}>
+        <JanMitraLogo variant="crest" size={42} />
+      </View>
       <View
         style={[
           styles.card,

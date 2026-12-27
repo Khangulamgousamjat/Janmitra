@@ -143,6 +143,18 @@ a,
   outline-offset: 2px;
 }
 
+/* Single sleek theme border for form controls (never ugly browser double-outline!) */
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible,
+select:focus,
+select:focus-visible {
+  outline: none;
+  border-color: var(--jm-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--jm-primary) 16%, transparent);
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

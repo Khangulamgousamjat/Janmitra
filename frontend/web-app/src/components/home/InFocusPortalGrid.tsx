@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Globe, ShieldCheck, Sparkles, Timer } from "lucide-react";
+import { Building2 } from "lucide-react";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { ErrorState, SkeletonCard } from "@/components/state/DefensiveStates";
 import type { PublicDepartment } from "@/lib/publicApi";
@@ -158,18 +158,9 @@ export function InFocusPortalGrid({
   const { locale } = useAppUi();
   const c = GRID_COPY[locale];
 
-  const icons = [
-    <Globe key="g" className="mt-0.5 h-5 w-5 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />,
-    <ShieldCheck key="s" className="mt-0.5 h-5 w-5 shrink-0" style={{ color: "var(--jm-status-ok)" }} aria-hidden="true" />,
-    <Timer key="t" className="mt-0.5 h-5 w-5 shrink-0" style={{ color: "var(--jm-status-warn)" }} aria-hidden="true" />,
-    <Sparkles key="k" className="mt-0.5 h-5 w-5 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />,
-  ];
-
   return (
     <section className="mx-auto max-w-7xl px-4 pb-6 pt-4 sm:px-6">
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        {/* Left column */}
-        <div className="space-y-6">
+      <div className="space-y-6">
           <div>
             <p
               lang={locale}
@@ -233,7 +224,7 @@ export function InFocusPortalGrid({
             {!loading && error && <ErrorState message={error} onRetry={onRetry} />}
 
             {!loading && !error && (
-              <div className="grid gap-2.5 sm:grid-cols-2">
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 {departments.map((dept) => (
                   <div
                     key={dept.department_id}
@@ -260,44 +251,6 @@ export function InFocusPortalGrid({
               </div>
             )}
           </div>
-        </div>
-
-        {/* Right column: IN FOCUS card */}
-        <aside
-          className="h-fit rounded-2xl border p-6"
-          style={{
-            backgroundColor: "var(--jm-surface)",
-            borderColor: "var(--jm-primary)",
-            boxShadow: "var(--jm-shadow-sm)",
-          }}
-        >
-          <p
-            lang={locale}
-            className="text-xs font-extrabold uppercase tracking-widest"
-            style={{ color: "var(--jm-primary)" }}
-          >
-            {c.inFocusEyebrow}
-          </p>
-          <h2 lang={locale} className="font-display mt-1 text-xl font-bold">
-            {c.inFocusTitle}
-          </h2>
-
-          <ul className="mt-5 space-y-4 text-sm">
-            {c.highlights.map((hl, idx) => (
-              <li key={hl.title} className="flex items-start gap-3">
-                {icons[idx]}
-                <div>
-                  <p lang={locale} className="font-bold">
-                    {hl.title}
-                  </p>
-                  <p lang={locale} className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
-                    {hl.text}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </aside>
       </div>
     </section>
   );

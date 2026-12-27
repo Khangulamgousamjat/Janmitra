@@ -80,21 +80,9 @@ export function MonumentHeroBanner() {
       />
 
       <div className="relative z-10 mx-auto max-w-5xl px-4 py-14 text-center sm:px-6 sm:py-20">
-        <p
-          lang={locale}
-          className="inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-xs font-bold uppercase tracking-widest"
-          style={{
-            backgroundColor: "var(--jm-surface)",
-            borderColor: "var(--jm-border-subtle)",
-            color: "var(--jm-primary)",
-          }}
-        >
-          {copy.eyebrow}
-        </p>
-
         <h1
           lang={locale}
-          className="font-display mx-auto mt-4 max-w-3xl text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl"
+          className="font-display mx-auto max-w-3xl text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl"
           style={{ color: "var(--jm-text-primary)" }}
         >
           {copy.heading}

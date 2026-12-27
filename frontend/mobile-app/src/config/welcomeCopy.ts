@@ -54,10 +54,8 @@ export const WELCOME_COPY: Record<LocaleCode, WelcomeCopy> = {
     footerLinks: [
       { key: "privacy", label: "Privacy" },
       { key: "terms", label: "Terms" },
-      { key: "security", label: "Security" },
       { key: "cookies", label: "Cookies" },
       { key: "rti", label: "RTI" },
-      { key: "accessibility", label: "Accessibility" },
       { key: "help", label: "Help" },
     ],
     prototypeNote: "Official assets displayed per live portal config · Demo preview mode.",
@@ -88,10 +86,8 @@ export const WELCOME_COPY: Record<LocaleCode, WelcomeCopy> = {
     footerLinks: [
       { key: "privacy", label: "गोपनीयता" },
       { key: "terms", label: "नियम" },
-      { key: "security", label: "सुरक्षा" },
       { key: "cookies", label: "कुकीज़" },
       { key: "rti", label: "आरटीआई" },
-      { key: "accessibility", label: "सुगम्यता" },
       { key: "help", label: "सहायता" },
     ],
     prototypeNote: "लाइव पोर्टल कॉन्फ़िगरेशन के अनुसार प्रदर्शित · डेमो प्रीव्यू मोड।",
@@ -122,10 +118,8 @@ export const WELCOME_COPY: Record<LocaleCode, WelcomeCopy> = {
     footerLinks: [
       { key: "privacy", label: "गोपनीयता" },
       { key: "terms", label: "अटी" },
-      { key: "security", label: "सुरक्षा" },
       { key: "cookies", label: "कुकीज" },
       { key: "rti", label: "माहितीचा अधिकार" },
-      { key: "accessibility", label: "सुगम्यता" },
       { key: "help", label: "मदत" },
     ],
     prototypeNote: "लाइव्ह पोर्टल कॉन्फिगरेशननुसार प्रदर्शित · डेमो प्रीव्ह्यू मोड.",

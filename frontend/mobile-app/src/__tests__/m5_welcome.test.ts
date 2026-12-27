@@ -32,7 +32,7 @@ describe("Phase M5 Mobile Welcome & Live Sync", () => {
       expect(WELCOME_COPY[locale].guestTitle.length).toBeGreaterThan(5);
       expect(WELCOME_COPY[locale].guestBadge.length).toBeGreaterThan(5);
       expect(WELCOME_COPY[locale].staffLink.length).toBeGreaterThan(3);
-      expect(WELCOME_COPY[locale].footerLinks).toHaveLength(7);
+      expect(WELCOME_COPY[locale].footerLinks).toHaveLength(5);
     }
   });
 
