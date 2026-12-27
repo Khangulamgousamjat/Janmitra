@@ -427,6 +427,48 @@ def apply_staff_action(
             status="PENDING",
         )
     )
+
+    # Zero silent drops (04 Clustering): notify every sibling grievance linked in the same
+    # root IncidentGroup without altering their individual Grievance ID, status, or SLA!
+    from app.models.ai import IncidentGrievanceLink
+
+    my_links = db.scalars(
+        select(IncidentGrievanceLink).where(
+            IncidentGrievanceLink.grievance_id == grv.id,
+            IncidentGrievanceLink.active.is_(True),
+        )
+    ).all()
+    if my_links:
+        group_ids = [lnk.incident_group_id for lnk in my_links]
+        sibling_links = db.scalars(
+            select(IncidentGrievanceLink).where(
+                IncidentGrievanceLink.incident_group_id.in_(group_ids),
+                IncidentGrievanceLink.grievance_id != grv.id,
+                IncidentGrievanceLink.active.is_(True),
+            )
+        ).all()
+        notified_siblings: set[uuid.UUID] = set()
+        for sl in sibling_links:
+            if sl.grievance_id in notified_siblings:
+                continue
+            notified_siblings.add(sl.grievance_id)
+            sib = db.get(Grievance, sl.grievance_id)
+            if sib is not None:
+                db.add(
+                    Notification(
+                        user_id=sib.citizen_user_id,
+                        guest_contact_id=sib.guest_contact_id,
+                        grievance_id=sib.id,
+                        event_type="INCIDENT_SIBLING_UPDATED",
+                        channel=NotificationChannel.EMAIL,
+                        payload_safe_json={
+                            "public_reference": sib.public_reference,
+                            "related_status": target_status.value,
+                            "note": "Related report in the same root incident received an update.",
+                        },
+                        status="PENDING",
+                    )
+                )
     db.commit()
     return {
         "public_reference": grv.public_reference,

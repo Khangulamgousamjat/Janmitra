@@ -37,6 +37,14 @@ interface StaffDetailPayload {
   category_name: string;
   version: number;
   active_assignee: { id: string; display_name: string } | null;
+  incident_group?: {
+    incident_reference: string;
+    title: string;
+    status: string;
+    linked_grievances_count: number;
+    peer_references: string[];
+    individual_id_preserved: boolean;
+  } | null;
   ai_advisory: {
     rationale_summary?: string;
     policy_rule_ref?: string | null;
@@ -161,6 +169,24 @@ export default function StaffGrievanceDetailPage() {
           Primary Assignee: <strong>{detail.active_assignee?.display_name ?? "Unassigned"}</strong>
           {detail.identity_hiding ? " · Identity-Hidden Protected Case" : ""}
         </p>
+        {detail.incident_group && (
+          <div
+            className="rounded-xl border px-3 py-2 text-xs font-semibold"
+            style={{
+              backgroundColor: "var(--jm-bg-almond)",
+              borderColor: "var(--jm-border-subtle)",
+              color: "var(--jm-primary)",
+            }}
+          >
+            Root Incident: <span className="font-mono font-bold">{detail.incident_group.incident_reference}</span>{" "}
+            ({detail.incident_group.linked_grievances_count} reports linked · individual ID preserved)
+            {detail.incident_group.peer_references.length > 0 && (
+              <span className="ml-1 font-normal" style={{ color: "var(--jm-text-secondary)" }}>
+                · Peers: {detail.incident_group.peer_references.join(", ")}
+              </span>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Visibly Separate AI Advisory Panel */}

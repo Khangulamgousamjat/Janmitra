@@ -53,6 +53,13 @@ export const JANMITRA_API_PATHS = {
   officerQueue: "/api/v1/officer/queue",
   officerGrievanceDetail: (id: string) => `/api/v1/officer/grievances/${encodeURIComponent(id)}`,
   officerDuplicateCandidates: "/api/v1/officer/duplicate-candidates",
+  officerDuplicateLink: (id: string) =>
+    `/api/v1/officer/duplicate-candidates/${encodeURIComponent(id)}/link-incident`,
+  officerDuplicateDismiss: (id: string) =>
+    `/api/v1/officer/duplicate-candidates/${encodeURIComponent(id)}/dismiss`,
+  officerIncidents: "/api/v1/officer/incidents",
+  officerIncidentNotify: (ref: string) =>
+    `/api/v1/officer/incidents/${encodeURIComponent(ref)}/notify`,
   officerMapSummary: "/api/v1/officer/map-summary",
   grievanceAssign: (id: string) => `/api/v1/grievances/${encodeURIComponent(id)}/assign`,
   grievanceActions: (id: string) => `/api/v1/grievances/${encodeURIComponent(id)}/actions`,

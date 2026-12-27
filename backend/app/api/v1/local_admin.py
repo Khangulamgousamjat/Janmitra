@@ -1,9 +1,12 @@
 """Phase 10A FastAPI routes: Flag-gated District / Municipal Admin & Field-Worker APIs."""
 
+import secrets
+import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,10 +15,26 @@ from app.core.config import get_settings
 from app.core.envelope import make_success_response
 from app.core.errors import AppError, ErrorCode
 from app.core.security import ensure_utc
-from app.db.enums import AssignmentType, GrievanceStatus, PriorityLevel, RoleCode, SlaState
+from app.db.enums import (
+    ActorType,
+    AssignmentType,
+    GrievanceStatus,
+    NotificationChannel,
+    PriorityLevel,
+    ReviewState,
+    RoleCode,
+    SlaState,
+)
 from app.db.session import get_db
-from app.models.ai import AiAgentStep, AiRecommendation, DuplicateCandidate, RagRetrieval
-from app.models.governance import DataAccessEvent
+from app.models.ai import (
+    AiAgentStep,
+    AiRecommendation,
+    DuplicateCandidate,
+    IncidentGrievanceLink,
+    IncidentGroup,
+    RagRetrieval,
+)
+from app.models.governance import AuditEvent, DataAccessEvent
 from app.models.grievance import (
     Assignment,
     Grievance,
@@ -30,6 +49,7 @@ from app.models.workflow import (
     ClarificationResponse,
     Escalation,
     EvidenceFile,
+    Notification,
 )
 from app.services.citizen_service import sanitize_public_ref
 
@@ -346,6 +366,37 @@ def officer_grievance_detail(
             select(DuplicateCandidate).where(DuplicateCandidate.source_grievance_id == grv.id)
         ).all()
     )
+    incident_group_info: dict[str, Any] | None = None
+    my_link = db.scalar(
+        select(IncidentGrievanceLink).where(
+            IncidentGrievanceLink.grievance_id == grv.id,
+            IncidentGrievanceLink.active.is_(True),
+        )
+    )
+    if my_link is not None:
+        grp = db.get(IncidentGroup, my_link.incident_group_id)
+        if grp is not None:
+            member_links = db.scalars(
+                select(IncidentGrievanceLink).where(
+                    IncidentGrievanceLink.incident_group_id == grp.id,
+                    IncidentGrievanceLink.active.is_(True),
+                )
+            ).all()
+            peer_refs: list[str] = []
+            for ml in member_links:
+                if ml.grievance_id == grv.id:
+                    continue
+                peer = db.get(Grievance, ml.grievance_id)
+                if peer is not None:
+                    peer_refs.append(peer.public_reference)
+            incident_group_info = {
+                "incident_reference": grp.incident_reference,
+                "title": grp.title,
+                "status": grp.status,
+                "linked_grievances_count": len(member_links),
+                "peer_references": peer_refs,
+                "individual_id_preserved": True,
+            }
 
     rag_precedents: list[dict[str, Any]] = []
     rag_evidence_rationale: str | None = None
@@ -429,6 +480,7 @@ def officer_grievance_detail(
                 if assignee
                 else None
             ),
+            "incident_group": incident_group_info,
             "evidence": [
                 {
                     "id": str(u.id),
@@ -501,9 +553,33 @@ def privacy_safe_map_summary(request: Request, db: DbDep, _ctx: ScopeLeadDep) ->
     )
 
 
+class IncidentNotifyRequest(BaseModel):
+    message: str = Field(min_length=5, max_length=500)
+
+
+def _actor_type_for_ctx(ctx: AuthContext) -> ActorType:
+    if ctx.role == RoleCode.STATE_ADMIN:
+        return ActorType.STATE_ADMIN
+    if ctx.role == RoleCode.DEVELOPER_MAIN_ADMIN:
+        return ActorType.DEVELOPER_MAIN_ADMIN
+    return ActorType.DISTRICT_MUNICIPAL_ADMIN
+
+
+def _find_incident_group_for_grievance(
+    db: Session, grievance_id: uuid.UUID
+) -> IncidentGroup | None:
+    link = db.scalar(
+        select(IncidentGrievanceLink).where(
+            IncidentGrievanceLink.grievance_id == grievance_id,
+            IncidentGrievanceLink.active.is_(True),
+        )
+    )
+    return db.get(IncidentGroup, link.incident_group_id) if link else None
+
+
 @local_admin_router.get("/officer/duplicate-candidates")
 def list_duplicate_candidates(request: Request, db: DbDep, _ctx: ScopeLeadDep) -> dict[str, Any]:
-    """Staff-lead-only duplicate cluster review list."""
+    """Staff-lead-only multi-factor duplicate cluster review list (zero silent drops)."""
     rows = db.scalars(
         select(DuplicateCandidate).order_by(DuplicateCandidate.combined_score.desc()).limit(50)
     ).all()
@@ -511,20 +587,331 @@ def list_duplicate_candidates(request: Request, db: DbDep, _ctx: ScopeLeadDep) -
     for d in rows:
         src = db.get(Grievance, d.source_grievance_id)
         cand = db.get(Grievance, d.candidate_grievance_id)
+        grp = _find_incident_group_for_grievance(db, d.source_grievance_id) or (
+            _find_incident_group_for_grievance(db, d.candidate_grievance_id)
+        )
         items.append(
             {
                 "id": str(d.id),
                 "source_public_reference": src.public_reference if src else None,
+                "source_title": src.title if src else None,
+                "source_status": src.status.value if src else None,
                 "candidate_public_reference": cand.public_reference if cand else None,
+                "candidate_title": cand.title if cand else None,
+                "candidate_status": cand.status.value if cand else None,
                 "combined_score": d.combined_score,
                 "semantic_score": d.semantic_score,
+                "geo_score": d.geo_score,
+                "temporal_score": d.temporal_score,
                 "recommendation": d.recommendation,
                 "review_state": d.review_state.value,
+                "incident_reference": grp.incident_reference if grp else None,
             }
         )
     return make_success_response(
         data={"items": items, "total": len(items)},
         message="Duplicate candidates loaded.",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
+@local_admin_router.post("/officer/duplicate-candidates/{candidate_id}/link-incident")
+def link_duplicate_to_incident(
+    candidate_id: str,
+    request: Request,
+    db: DbDep,
+    ctx: ScopeLeadDep,
+) -> dict[str, Any]:
+    """Group related grievances into one root IncidentGroup while preserving BOTH IDs."""
+    try:
+        cand_uuid = uuid.UUID(candidate_id)
+    except ValueError as exc:
+        raise AppError(
+            message="Invalid duplicate candidate ID.",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+        ) from exc
+    cand = db.get(DuplicateCandidate, cand_uuid)
+    if cand is None:
+        raise AppError(
+            message="Duplicate candidate not found.",
+            error_code=ErrorCode.NOT_FOUND,
+            status_code=404,
+        )
+    src = db.get(Grievance, cand.source_grievance_id)
+    peer = db.get(Grievance, cand.candidate_grievance_id)
+    if src is None or peer is None:
+        raise AppError(
+            message="One of the linked grievances no longer exists.",
+            error_code=ErrorCode.NOT_FOUND,
+            status_code=404,
+        )
+
+    now = datetime.now(UTC)
+    grp = _find_incident_group_for_grievance(db, src.id) or _find_incident_group_for_grievance(
+        db, peer.id
+    )
+    created_new = False
+    if grp is None:
+        grp = IncidentGroup(
+            incident_reference=f"INC-{now.year}-{secrets.token_hex(4).upper()}",
+            title=src.title[:240],
+            jurisdiction_id=src.jurisdiction_id or peer.jurisdiction_id,
+            created_by=ctx.user.id,
+            status="OPEN",
+            created_at=now,
+        )
+        db.add(grp)
+        db.flush()
+        created_new = True
+
+    linked_refs: list[str] = []
+    for member in (src, peer):
+        linked_refs.append(member.public_reference)
+        exists = db.scalar(
+            select(IncidentGrievanceLink).where(
+                IncidentGrievanceLink.incident_group_id == grp.id,
+                IncidentGrievanceLink.grievance_id == member.id,
+            )
+        )
+        if exists is None:
+            db.add(
+                IncidentGrievanceLink(
+                    incident_group_id=grp.id,
+                    grievance_id=member.id,
+                    linked_by=ctx.user.id,
+                    link_reason=(
+                        f"Linked via multi-factor clustering "
+                        f"(score {cand.combined_score}, individual ID preserved)."
+                    ),
+                    active=True,
+                    linked_at=now,
+                )
+            )
+        else:
+            exists.active = True
+
+        # Zero silent drops: individual citizen notification keeping their own GRV reference!
+        db.add(
+            Notification(
+                user_id=member.citizen_user_id,
+                guest_contact_id=member.guest_contact_id,
+                grievance_id=member.id,
+                event_type="INCIDENT_GROUP_LINKED",
+                channel=NotificationChannel.EMAIL,
+                payload_safe_json={
+                    "public_reference": member.public_reference,
+                    "incident_reference": grp.incident_reference,
+                    "note": (
+                        "Your complaint remains active under its own Grievance ID and is "
+                        "being tracked alongside related reports in your area."
+                    ),
+                },
+                status="PENDING",
+            )
+        )
+
+    cand.review_state = ReviewState.APPROVED
+    db.add(
+        AuditEvent(
+            actor_type=_actor_type_for_ctx(ctx),
+            actor_id=ctx.user.id,
+            action="INCIDENT_GROUP_LINKED",
+            entity_type="incident_group",
+            entity_id=grp.incident_reference,
+            after_json={
+                "incident_reference": grp.incident_reference,
+                "linked_public_references": linked_refs,
+                "combined_score": cand.combined_score,
+                "ids_preserved": True,
+            },
+            correlation_id=_cid(request),
+            outcome="SUCCESS",
+        )
+    )
+    db.commit()
+    return make_success_response(
+        data={
+            "incident_reference": grp.incident_reference,
+            "created_new": created_new,
+            "linked_public_references": linked_refs,
+            "review_state": cand.review_state.value,
+        },
+        message="Grievances grouped into root incident (all individual IDs preserved).",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
+@local_admin_router.post("/officer/duplicate-candidates/{candidate_id}/dismiss")
+def dismiss_duplicate_candidate(
+    candidate_id: str,
+    request: Request,
+    db: DbDep,
+    ctx: ScopeLeadDep,
+) -> dict[str, Any]:
+    try:
+        cand_uuid = uuid.UUID(candidate_id)
+    except ValueError as exc:
+        raise AppError(
+            message="Invalid duplicate candidate ID.",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+        ) from exc
+    cand = db.get(DuplicateCandidate, cand_uuid)
+    if cand is None:
+        raise AppError(
+            message="Duplicate candidate not found.",
+            error_code=ErrorCode.NOT_FOUND,
+            status_code=404,
+        )
+    cand.review_state = ReviewState.REJECTED
+    db.add(
+        AuditEvent(
+            actor_type=_actor_type_for_ctx(ctx),
+            actor_id=ctx.user.id,
+            action="DUPLICATE_CANDIDATE_DISMISSED",
+            entity_type="duplicate_candidate",
+            entity_id=str(cand.id),
+            correlation_id=_cid(request),
+            outcome="SUCCESS",
+        )
+    )
+    db.commit()
+    return make_success_response(
+        data={"id": str(cand.id), "review_state": cand.review_state.value},
+        message="Duplicate candidate dismissed.",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
+@local_admin_router.get("/officer/incidents")
+def list_incident_groups(request: Request, db: DbDep, _ctx: ScopeLeadDep) -> dict[str, Any]:
+    """List root IncidentGroups with every preserved individual citizen Grievance ID."""
+    groups = db.scalars(
+        select(IncidentGroup).order_by(IncidentGroup.created_at.desc()).limit(50)
+    ).all()
+    items = []
+    for grp in groups:
+        links = db.scalars(
+            select(IncidentGrievanceLink).where(
+                IncidentGrievanceLink.incident_group_id == grp.id,
+                IncidentGrievanceLink.active.is_(True),
+            )
+        ).all()
+        members = []
+        for lnk in links:
+            g = db.get(Grievance, lnk.grievance_id)
+            if g is None:
+                continue
+            dept = db.get(Department, g.department_id) if g.department_id else None
+            members.append(
+                {
+                    "public_reference": g.public_reference,
+                    "title": g.title,
+                    "status": g.status.value,
+                    "priority": g.priority.value,
+                    "department_name": dept.name if dept else "Assigned Department",
+                }
+            )
+        items.append(
+            {
+                "id": str(grp.id),
+                "incident_reference": grp.incident_reference,
+                "title": grp.title,
+                "status": grp.status,
+                "linked_count": len(members),
+                "members": members,
+                "created_at": ensure_utc(grp.created_at).isoformat(),  # type: ignore[union-attr]
+            }
+        )
+    return make_success_response(
+        data={"items": items, "total": len(items)},
+        message="Root incident groups loaded.",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
+@local_admin_router.post("/officer/incidents/{incident_ref}/notify")
+def notify_incident_group_citizens(
+    incident_ref: str,
+    payload: IncidentNotifyRequest,
+    request: Request,
+    db: DbDep,
+    ctx: ScopeLeadDep,
+) -> dict[str, Any]:
+    """Fan out an individual update notification to EVERY citizen in an IncidentGroup."""
+    clean_ref = sanitize_public_ref(incident_ref)
+    grp = db.scalar(select(IncidentGroup).where(IncidentGroup.incident_reference == clean_ref))
+    if grp is None:
+        raise AppError(
+            message="Incident group not found.",
+            error_code=ErrorCode.NOT_FOUND,
+            status_code=404,
+        )
+    links = db.scalars(
+        select(IncidentGrievanceLink).where(
+            IncidentGrievanceLink.incident_group_id == grp.id,
+            IncidentGrievanceLink.active.is_(True),
+        )
+    ).all()
+    notified_refs: list[str] = []
+    clean_msg = payload.message.strip()
+    for lnk in links:
+        g = db.get(Grievance, lnk.grievance_id)
+        if g is None:
+            continue
+        notified_refs.append(g.public_reference)
+        db.add(
+            GrievanceStatusHistory(
+                grievance_id=g.id,
+                from_status=g.status,
+                to_status=g.status,
+                actor_type=_actor_type_for_ctx(ctx),
+                actor_id=ctx.user.id,
+                reason_code="INCIDENT_UPDATE_SHARED",
+                reason_text=clean_msg,
+            )
+        )
+        db.add(
+            Notification(
+                user_id=g.citizen_user_id,
+                guest_contact_id=g.guest_contact_id,
+                grievance_id=g.id,
+                event_type="INCIDENT_BROADCAST_UPDATE",
+                channel=NotificationChannel.EMAIL,
+                payload_safe_json={
+                    "public_reference": g.public_reference,
+                    "incident_reference": grp.incident_reference,
+                    "message": clean_msg,
+                },
+                status="PENDING",
+            )
+        )
+    db.add(
+        AuditEvent(
+            actor_type=_actor_type_for_ctx(ctx),
+            actor_id=ctx.user.id,
+            action="INCIDENT_GROUP_NOTIFIED",
+            entity_type="incident_group",
+            entity_id=grp.incident_reference,
+            after_json={"notified_references": notified_refs, "count": len(notified_refs)},
+            reason=clean_msg,
+            correlation_id=_cid(request),
+            outcome="SUCCESS",
+        )
+    )
+    db.commit()
+    return make_success_response(
+        data={
+            "incident_reference": grp.incident_reference,
+            "notified_count": len(notified_refs),
+            "notified_references": notified_refs,
+        },
+        message=f"Individual update queued for {len(notified_refs)} grievance(s).",
         correlation_id=_cid(request),
         schema_version=get_settings().schema_version,
     )

@@ -441,12 +441,22 @@ def _node_4_duplicate_detection(
     ).all()
 
     peer_locs: dict[uuid.UUID, GrievanceLocation] = {}
+    peer_vec_map: dict[str, list[float]] = {}
     if peers:
         peer_ids = [p.id for p in peers]
+        peer_refs = [p.public_reference for p in peers]
         for loc in db.scalars(
             select(GrievanceLocation).where(GrievanceLocation.grievance_id.in_(peer_ids))
         ).all():
             peer_locs[loc.grievance_id] = loc
+        for emb in db.scalars(
+            select(HistoricalCaseEmbedding).where(
+                HistoricalCaseEmbedding.source_dataset == "live_grievances",
+                HistoricalCaseEmbedding.source_record_id.in_(peer_refs),
+            )
+        ).all():
+            if emb.embedding_json:
+                peer_vec_map[emb.source_record_id] = emb.embedding_json
 
     linked_refs: list[str] = []
     candidates_out: list[dict[str, Any]] = []
@@ -458,12 +468,14 @@ def _node_4_duplicate_detection(
         sem = jaccard_similarity(query_tokens, tokenize_text(peer_text))
         method = "lexical"
 
-        # If query has an embedding and either peer shares language difference or lexical is close,
-        # also consult peer semantic vector to catch cross-language Marathi/Hindi/English repeats!
-        if query_vec is not None and (
-            sem >= 0.15 or peer.description_language != grv.description_language
-        ):
-            peer_vec, _ = generate_embedding(peer_text)
+        # Prefer cached dense peer vector (zero extra API latency!); fall back to live call
+        # only when cross-language or lexically close and not cached yet.
+        if query_vec is not None:
+            peer_vec = peer_vec_map.get(peer.public_reference)
+            if peer_vec is None and (
+                sem >= 0.15 or peer.description_language != grv.description_language
+            ):
+                peer_vec, _ = generate_embedding(peer_text)
             if peer_vec is not None:
                 cos = cosine_similarity(query_vec, peer_vec)
                 if cos > sem:

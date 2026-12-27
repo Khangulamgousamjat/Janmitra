@@ -6,11 +6,32 @@ import { staffService, type StaffQueueItem } from "@/services/staffService";
 export interface DuplicateCandidateItem {
   id: string;
   source_public_reference: string | null;
+  source_title?: string | null;
   candidate_public_reference: string | null;
+  candidate_title?: string | null;
   combined_score: number;
   semantic_score: number;
+  geo_score?: number;
+  temporal_score?: number;
   recommendation: string;
   review_state: string;
+  incident_reference?: string | null;
+}
+
+export interface IncidentGroupItem {
+  id: string;
+  incident_reference: string;
+  title: string;
+  status: string;
+  linked_count: number;
+  members: {
+    public_reference: string;
+    title: string;
+    status: string;
+    priority: string;
+    department_name: string;
+  }[];
+  created_at: string;
 }
 
 export interface EscalationItem {
@@ -235,6 +256,41 @@ export const staffOpsService = {
     return apiRequest<{ items: DuplicateCandidateItem[]; total: number }>(
       JANMITRA_API_PATHS.officerDuplicateCandidates,
       { signal },
+    );
+  },
+
+  async linkDuplicateToIncident(candidateId: string) {
+    NetworkService.requireOnline("link incident");
+    return apiRequest<{
+      incident_reference: string;
+      linked_public_references: string[];
+      review_state: string;
+    }>(JANMITRA_API_PATHS.officerDuplicateLink(candidateId), {
+      method: "POST",
+      idempotencyKey: makeOpsIdempotencyKey("jm-inc"),
+    });
+  },
+
+  async dismissDuplicateCandidate(candidateId: string) {
+    NetworkService.requireOnline("dismiss duplicate");
+    return apiRequest<{ id: string; review_state: string }>(
+      JANMITRA_API_PATHS.officerDuplicateDismiss(candidateId),
+      { method: "POST" },
+    );
+  },
+
+  async fetchIncidentGroups(signal?: AbortSignal) {
+    return apiRequest<{ items: IncidentGroupItem[]; total: number }>(
+      JANMITRA_API_PATHS.officerIncidents,
+      { signal },
+    );
+  },
+
+  async notifyIncidentGroup(incidentRef: string, message: string) {
+    NetworkService.requireOnline("notify citizens");
+    return apiRequest<{ notified_count: number; notified_references: string[] }>(
+      JANMITRA_API_PATHS.officerIncidentNotify(incidentRef),
+      { method: "POST", body: { message } },
     );
   },
 

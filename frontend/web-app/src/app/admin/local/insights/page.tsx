@@ -1,39 +1,86 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
+import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
+import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest } from "@/lib/apiClient";
+import { readCsrfCookie } from "@/lib/authApi";
 
-/** Lead-only privacy-safe area counts & duplicate candidates review. */
+interface DupCandidateRow {
+  id: string;
+  source_public_reference: string | null;
+  source_title?: string | null;
+  source_status?: string | null;
+  candidate_public_reference: string | null;
+  candidate_title?: string | null;
+  candidate_status?: string | null;
+  combined_score: number;
+  semantic_score: number;
+  geo_score?: number;
+  temporal_score?: number;
+  review_state: string;
+  incident_reference?: string | null;
+}
+
+interface IncidentMember {
+  public_reference: string;
+  title: string;
+  status: string;
+  priority: string;
+  department_name: string;
+}
+
+interface IncidentGroupRow {
+  id: string;
+  incident_reference: string;
+  title: string;
+  status: string;
+  linked_count: number;
+  members: IncidentMember[];
+  created_at: string;
+}
+
+/** Lead-only privacy-safe area counts, multi-factor duplicate candidates & root IncidentGroups. */
 export default function LocalInsightsPage() {
+  const { showToast } = useAppUi();
   const [areas, setAreas] = useState<{ area_name: string; grievance_count: number }[]>([]);
-  const [dups, setDups] = useState<
-    { id: string; source_public_reference: string | null; candidate_public_reference: string | null; combined_score: number }[]
-  >([]);
+  const [dups, setDups] = useState<DupCandidateRow[]>([]);
+  const [incidents, setIncidents] = useState<IncidentGroupRow[]>([]);
+  const [notifyDrafts, setNotifyDrafts] = useState<Record<string, string>>({});
   const [perms, setPerms] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    Promise.all([
-      apiRequest<{ permissions: string[] }>("/api/v1/officer/dashboard"),
-      apiRequest<{ items: { area_name: string; grievance_count: number }[] }>("/api/v1/officer/map-summary"),
-      apiRequest<{ items: { id: string; source_public_reference: string | null; candidate_public_reference: string | null; combined_score: number }[] }>("/api/v1/officer/duplicate-candidates"),
-    ])
-      .then(([dash, m, d]) => {
-        setPerms(dash.data?.permissions ?? []);
-        setAreas(m.data?.items ?? []);
-        setDups(d.data?.items ?? []);
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : "Restricted to lead admins."))
-      .finally(() => setLoading(false));
+  const load = useCallback(async () => {
+    try {
+      const [dash, m, d, inc] = await Promise.all([
+        apiRequest<{ permissions: string[] }>("/api/v1/officer/dashboard"),
+        apiRequest<{ items: { area_name: string; grievance_count: number }[] }>("/api/v1/officer/map-summary"),
+        apiRequest<{ items: DupCandidateRow[] }>("/api/v1/officer/duplicate-candidates"),
+        apiRequest<{ items: IncidentGroupRow[] }>("/api/v1/officer/incidents"),
+      ]);
+      setPerms(dash.data?.permissions ?? []);
+      setAreas(m.data?.items ?? []);
+      setDups(d.data?.items ?? []);
+      setIncidents(inc.data?.items ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Restricted to lead admins.");
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   return (
     <AdminWorkspaceShell
-      title="Privacy-Safe Area Summary & Duplicates"
-      subtitle="Aggregated jurisdiction counts (no private citizen coordinates or identities)."
+      title="Clusters, Root Incidents & Area Summary"
+      subtitle="Zero silent drops: linking complaints into a root incident preserves every citizen's unique Grievance ID and individual notifications."
       permissions={perms}
     >
       {error ? (
@@ -43,32 +90,176 @@ export default function LocalInsightsPage() {
       ) : loading ? (
         <SkeletonCard />
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          <section className="rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
-            <h2 className="font-display text-lg font-bold">Aggregated Counts by Area</h2>
-            <ul className="mt-3 space-y-2 text-sm">
-              {areas.map((a) => (
-                <li key={a.area_name} className="flex items-center justify-between rounded-xl border px-3 py-2" style={{ borderColor: "var(--jm-border-subtle)" }}>
-                  <span>{a.area_name}</span>
-                  <span className="tabular-nums font-bold" style={{ color: "var(--jm-primary)" }}>
-                    {a.grievance_count}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
+        <div className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <section className="rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
+              <h2 className="font-display text-lg font-bold">Aggregated Counts by Area</h2>
+              <p className="mt-0.5 text-xs" style={{ color: "var(--jm-text-muted)" }}>
+                Privacy-safe counts only — no private citizen coordinates or identities.
+              </p>
+              <ul className="mt-3 space-y-2 text-sm">
+                {areas.map((a) => (
+                  <li key={a.area_name} className="flex items-center justify-between rounded-xl border px-3 py-2" style={{ borderColor: "var(--jm-border-subtle)" }}>
+                    <span>{a.area_name}</span>
+                    <span className="tabular-nums font-bold" style={{ color: "var(--jm-primary)" }}>
+                      {a.grievance_count}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
 
+            <section className="rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
+              <h2 className="font-display text-lg font-bold">Duplicate Candidates ({dups.length})</h2>
+              <p className="mt-0.5 text-xs" style={{ color: "var(--jm-text-muted)" }}>
+                Multi-factor score: 60% Semantic + 25% GPS/Geo + 15% Time Window.
+              </p>
+              {dups.length === 0 ? (
+                <p className="mt-3 text-xs" style={{ color: "var(--jm-text-muted)" }}>
+                  No duplicate candidate links pending review.
+                </p>
+              ) : (
+                <ul className="mt-3 space-y-3 text-xs">
+                  {dups.map((d) => (
+                    <li key={d.id} className="space-y-2 rounded-xl border p-3" style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                        <span>
+                          <strong>{d.source_public_reference}</strong> ↔ <strong>{d.candidate_public_reference}</strong>
+                        </span>
+                        <span className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}>
+                          {d.incident_reference ? `LINKED: ${d.incident_reference}` : d.review_state}
+                        </span>
+                      </div>
+                      <p className="tabular-nums" style={{ color: "var(--jm-text-muted)" }}>
+                        Combined {Math.round(d.combined_score * 100)}% · Semantic {Math.round(d.semantic_score * 100)}%
+                        {d.geo_score != null ? ` · Geo ${Math.round(d.geo_score * 100)}%` : ""}
+                        {d.temporal_score != null ? ` · Time ${Math.round(d.temporal_score * 100)}%` : ""}
+                      </p>
+                      {(d.source_title || d.candidate_title) && (
+                        <p style={{ color: "var(--jm-text-secondary)" }}>
+                          {d.source_title ?? "—"} / {d.candidate_title ?? "—"}
+                        </p>
+                      )}
+                      {d.review_state === "PENDING" && (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <ActionButton
+                            size="sm"
+                            onAction={async () => {
+                              try {
+                                const res = await apiRequest<{ incident_reference: string }>(
+                                  `/api/v1/officer/duplicate-candidates/${encodeURIComponent(d.id)}/link-incident`,
+                                  { method: "POST", csrfToken: readCsrfCookie() },
+                                );
+                                showToast(
+                                  "success",
+                                  `Linked into ${res.data?.incident_reference ?? "incident"} — both Grievance IDs preserved & citizens notified.`,
+                                );
+                                await load();
+                              } catch (err) {
+                                showToast("error", err instanceof Error ? err.message : "Could not link incident.");
+                              }
+                            }}
+                          >
+                            Link into Root Incident
+                          </ActionButton>
+                          <ActionButton
+                            variant="outline"
+                            size="sm"
+                            onAction={async () => {
+                              try {
+                                await apiRequest(
+                                  `/api/v1/officer/duplicate-candidates/${encodeURIComponent(d.id)}/dismiss`,
+                                  { method: "POST", csrfToken: readCsrfCookie() },
+                                );
+                                showToast("info", "Candidate dismissed.");
+                                await load();
+                              } catch (err) {
+                                showToast("error", err instanceof Error ? err.message : "Could not dismiss candidate.");
+                              }
+                            }}
+                          >
+                            Dismiss
+                          </ActionButton>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+
+          {/* Root Incident Groups (Zero Silent Drops!) */}
           <section className="rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
-            <h2 className="font-display text-lg font-bold">Duplicate Candidates ({dups.length})</h2>
-            {dups.length === 0 ? (
-              <p className="mt-2 text-xs" style={{ color: "var(--jm-text-muted)" }}>
-                No duplicate candidate links pending review.
+            <h2 className="font-display text-lg font-bold">Root Incident Groups ({incidents.length})</h2>
+            <p className="mt-0.5 text-xs" style={{ color: "var(--jm-text-muted)" }}>
+              Every linked grievance retains its own unique tracking ID, SLA, and individual citizen notifications.
+            </p>
+            {incidents.length === 0 ? (
+              <p className="mt-3 text-xs" style={{ color: "var(--jm-text-muted)" }}>
+                No root incident groups created yet. Link a duplicate candidate above to consolidate reports.
               </p>
             ) : (
-              <ul className="mt-3 space-y-2 text-xs">
-                {dups.map((d) => (
-                  <li key={d.id} className="rounded-xl border p-3 tabular-nums" style={{ borderColor: "var(--jm-border-subtle)" }}>
-                    <strong>{d.source_public_reference}</strong> ↔ <strong>{d.candidate_public_reference}</strong> (score {d.combined_score})
+              <ul className="mt-3 space-y-3 text-xs">
+                {incidents.map((inc) => (
+                  <li key={inc.id} className="space-y-2.5 rounded-xl border p-4" style={{ backgroundColor: "var(--jm-bg-ginger-cream)", borderColor: "var(--jm-border-strong)" }}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono font-bold" style={{ color: "var(--jm-primary)" }}>
+                          {inc.incident_reference}
+                        </span>{" "}
+                        <span className="font-bold">— {inc.title}</span>
+                      </div>
+                      <span className="tabular-nums rounded-full px-2.5 py-0.5 font-bold" style={{ backgroundColor: "var(--jm-surface)", color: "var(--jm-primary)" }}>
+                        {inc.linked_count} individual IDs preserved
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {inc.members.map((m) => (
+                        <Link
+                          key={m.public_reference}
+                          href={`/admin/local/grievances/${encodeURIComponent(m.public_reference)}`}
+                          className="rounded-lg border px-2.5 py-1 font-mono font-semibold hover:bg-white"
+                          style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+                        >
+                          {m.public_reference} · {m.status.replace(/_/g, " ")}
+                        </Link>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={notifyDrafts[inc.incident_reference] ?? ""}
+                        onChange={(e) =>
+                          setNotifyDrafts((prev) => ({ ...prev, [inc.incident_reference]: e.target.value }))
+                        }
+                        placeholder="Send individual update to all linked citizens (min 5 chars)…"
+                        className="min-h-9 min-w-[220px] flex-1 rounded-xl border px-3 text-xs"
+                        style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-strong)" }}
+                      />
+                      <ActionButton
+                        size="sm"
+                        disabled={(notifyDrafts[inc.incident_reference] ?? "").trim().length < 5}
+                        onAction={async () => {
+                          const msg = (notifyDrafts[inc.incident_reference] ?? "").trim();
+                          try {
+                            const res = await apiRequest<{ notified_count: number }>(
+                              `/api/v1/officer/incidents/${encodeURIComponent(inc.incident_reference)}/notify`,
+                              { method: "POST", csrfToken: readCsrfCookie(), body: { message: msg } },
+                            );
+                            setNotifyDrafts((prev) => ({ ...prev, [inc.incident_reference]: "" }));
+                            showToast(
+                              "success",
+                              `Individual update queued for ${res.data?.notified_count ?? inc.linked_count} citizen(s).`,
+                            );
+                          } catch (err) {
+                            showToast("error", err instanceof Error ? err.message : "Could not notify citizens.");
+                          }
+                        }}
+                      >
+                        Notify All Citizens
+                      </ActionButton>
+                    </div>
                   </li>
                 ))}
               </ul>

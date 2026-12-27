@@ -14,6 +14,7 @@ import {
   staffOpsService,
   type DuplicateCandidateItem,
   type EscalationItem,
+  type IncidentGroupItem,
 } from "@/services/staffOpsService";
 import type { StaffQueueItem } from "@/services/staffService";
 import { Radii, resolveFont, tabularNums, useAppTheme } from "@/theme";
@@ -49,15 +50,17 @@ export function StaffReviewIncidentsTab({
   const [error, setError] = useState<string | null>(null);
   const [hitlItems, setHitlItems] = useState<StaffQueueItem[]>([]);
   const [duplicates, setDuplicates] = useState<DuplicateCandidateItem[]>([]);
+  const [incidents, setIncidents] = useState<IncidentGroupItem[]>([]);
   const [escalations, setEscalations] = useState<EscalationItem[]>([]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [hitlRes, dupRes, escRes] = await Promise.allSettled([
+      const [hitlRes, dupRes, incRes, escRes] = await Promise.allSettled([
         staffOpsService.fetchHitlReviewQueue(),
         canSeeDuplicates ? staffOpsService.fetchDuplicateCandidates() : Promise.resolve(null),
+        canSeeDuplicates ? staffOpsService.fetchIncidentGroups() : Promise.resolve(null),
         canSeeStateEscalations ? staffOpsService.fetchEscalations() : Promise.resolve(null),
       ]);
 
@@ -71,6 +74,12 @@ export function StaffReviewIncidentsTab({
         setDuplicates(dupRes.value.data.items);
       } else {
         setDuplicates([]);
+      }
+
+      if (incRes.status === "fulfilled" && incRes.value?.data) {
+        setIncidents(incRes.value.data.items);
+      } else {
+        setIncidents([]);
       }
 
       if (escRes.status === "fulfilled" && escRes.value?.data) {
@@ -194,23 +203,86 @@ export function StaffReviewIncidentsTab({
                 </Text>
               ) : (
                 duplicates.map((d) => (
-                  <Pressable
+                  <View
                     key={d.id}
-                    onPress={() => d.source_public_reference && onOpenCase(d.source_public_reference)}
-                    style={[styles.itemRow, { backgroundColor: colors.bgCream, borderColor: colors.borderSubtle }]}
+                    style={[styles.escCard, { backgroundColor: colors.bgCream, borderColor: colors.borderSubtle }]}
                   >
-                    <View style={styles.flex}>
+                    <Pressable
+                      onPress={() => d.source_public_reference && onOpenCase(d.source_public_reference)}
+                    >
                       <Text style={[styles.itemTitle, tabularNums, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
                         {d.source_public_reference ?? "Unknown"} ↔ {d.candidate_public_reference ?? "Unknown"}
                       </Text>
                       <Text style={[styles.itemMeta, tabularNums, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
-                        Score {Math.round(d.combined_score * 100)}% · {d.review_state}
+                        {`Combined ${Math.round(d.combined_score * 100)}% · Sem ${Math.round(d.semantic_score * 100)}%`}
+                        {d.geo_score != null ? ` · Geo ${Math.round(d.geo_score * 100)}%` : ""}
+                        {d.temporal_score != null ? ` · Time ${Math.round(d.temporal_score * 100)}%` : ""}
+                        {` · ${d.incident_reference ? `LINKED ${d.incident_reference}` : d.review_state}`}
                       </Text>
-                    </View>
-                    <Feather name="chevron-right" size={16} color={colors.textMuted} />
-                  </Pressable>
+                    </Pressable>
+                    {d.review_state === "PENDING" && (
+                      <View style={{ flexDirection: "row", gap: 8 }}>
+                        <ActionButton
+                          size="sm"
+                          onAction={async () => {
+                            try {
+                              const res = await staffOpsService.linkDuplicateToIncident(d.id);
+                              showToast(
+                                "success",
+                                `Grouped into ${res.data?.incident_reference ?? "incident"} — both IDs preserved.`,
+                              );
+                              await loadAll();
+                            } catch (err) {
+                              showToast("error", err instanceof Error ? err.message : "Could not link incident.");
+                            }
+                          }}
+                        >
+                          Link Incident
+                        </ActionButton>
+                        <ActionButton
+                          variant="outline"
+                          size="sm"
+                          onAction={async () => {
+                            try {
+                              await staffOpsService.dismissDuplicateCandidate(d.id);
+                              showToast("info", "Candidate dismissed.");
+                              await loadAll();
+                            } catch (err) {
+                              showToast("error", err instanceof Error ? err.message : "Dismiss failed.");
+                            }
+                          }}
+                        >
+                          Dismiss
+                        </ActionButton>
+                      </View>
+                    )}
+                  </View>
                 ))
               )}
+            </View>
+          )}
+
+          {canSeeDuplicates && incidents.length > 0 && (
+            <View style={[styles.section, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+              <View style={styles.sectionHeader}>
+                <Feather name="layers" size={16} color={colors.primary} />
+                <Text style={[styles.sectionTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                  Root Incident Groups ({incidents.length})
+                </Text>
+              </View>
+              {incidents.map((inc) => (
+                <View
+                  key={inc.id}
+                  style={[styles.escCard, { backgroundColor: colors.bgGingerCream, borderColor: colors.borderSubtle }]}
+                >
+                  <Text style={[styles.itemTitle, tabularNums, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                    {inc.incident_reference} · {inc.linked_count} IDs preserved
+                  </Text>
+                  <Text style={[styles.itemMeta, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                    {inc.members.map((m) => m.public_reference).join(" · ")}
+                  </Text>
+                </View>
+              ))}
             </View>
           )}
 
