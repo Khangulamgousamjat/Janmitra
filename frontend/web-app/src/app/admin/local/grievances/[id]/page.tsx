@@ -56,6 +56,17 @@ interface StaffDetailPayload {
   };
   internal_notes: { id: string; body: string; created_at: string }[];
   clarifications: { id: string; question: string; status: string }[];
+  work_orders?: {
+    external_reference: string;
+    mock_mode: boolean;
+    status: string;
+    payload_hash: string;
+  }[];
+  notifications_dispatched?: {
+    event_type: string;
+    channel: string;
+    status: string;
+  }[];
   permissions: string[];
 }
 
@@ -280,6 +291,68 @@ export default function StaffGrievanceDetailPage() {
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+      </section>
+
+      {/* Work Orders, Webhooks & Multi-Channel Updates */}
+      <section className="space-y-3 rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-base font-bold">Work Orders &amp; Dispatched Channels</h2>
+            <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
+              PII-free webhook dispatch (n8n/Zapier or mock) + Email &amp; simulated WhatsApp status updates.
+            </p>
+          </div>
+          <ActionButton
+            size="sm"
+            variant="outline"
+            onAction={async () => {
+              try {
+                const res = await apiRequest<{ external_reference: string; status: string }>(
+                  `/api/v1/grievances/${encodeURIComponent(detail.public_reference)}/work-order`,
+                  { method: "POST", csrfToken: readCsrfCookie() },
+                );
+                showToast(
+                  "success",
+                  `Webhook ${res.data?.status ?? "logged"}: ${res.data?.external_reference ?? ""}`,
+                );
+                await load();
+              } catch (err) {
+                showToast("error", err instanceof Error ? err.message : "Could not dispatch webhook.");
+              }
+            }}
+          >
+            Dispatch Webhook / Work Order
+          </ActionButton>
+        </div>
+        {detail.work_orders && detail.work_orders.length > 0 && (
+          <ul className="space-y-1.5 text-xs">
+            {detail.work_orders.map((w) => (
+              <li
+                key={w.external_reference}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 font-mono"
+                style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
+              >
+                <span>{w.external_reference}</span>
+                <span className="font-bold" style={{ color: w.mock_mode ? "var(--jm-primary)" : "var(--jm-status-ok)" }}>
+                  {w.status} ({w.mock_mode ? "MOCK" : "LIVE"})
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {detail.notifications_dispatched && detail.notifications_dispatched.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 text-[11px]">
+            {detail.notifications_dispatched.slice(0, 8).map((n, idx) => (
+              <span
+                key={`${n.event_type}-${n.channel}-${idx}`}
+                className="rounded-full border px-2.5 py-0.5 font-semibold"
+                style={{ borderColor: "var(--jm-border-subtle)" }}
+              >
+                {n.channel}: {n.event_type.replace(/_/g, " ")} ({n.status})
+              </span>
+            ))}
           </div>
         )}
       </section>

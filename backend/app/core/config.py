@@ -101,6 +101,9 @@ class Settings(BaseSettings):
     malware_scan_mode: Literal["fail_closed", "clamav", "mock_dev"] = "fail_closed"
 
     mock_webhook_base_url: str = "http://localhost:8000/mock-webhooks"
+    # Optional real n8n / Zapier / external workflow webhook (empty = simulated mock dispatch)
+    workflow_webhook_url: str = ""
+    webhook_signing_secret: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -102,6 +102,24 @@ export interface AgentRunDetail {
   completed_at: string | null;
   retrieval_method?: string | null;
   autonomous_action_outcome?: string | null;
+  executed_tools?: {
+    action_type: string;
+    target_type: string;
+    outcome: string;
+    error_code?: string | null;
+    executed_at: string;
+  }[];
+  work_orders?: {
+    external_reference: string;
+    mock_mode: boolean;
+    status: string;
+    payload_hash: string;
+  }[];
+  notifications_sent?: {
+    event_type: string;
+    channel: string;
+    status: string;
+  }[];
   rag_context?: {
     top_k?: number;
     retrieval_method?: string;

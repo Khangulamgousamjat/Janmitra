@@ -285,6 +285,31 @@ export function AgentTraceModal({ visible, onClose }: AgentTraceModalProps) {
                 </View>
               )}
 
+              {selectedDetail.executed_tools && selectedDetail.executed_tools.length > 0 && (
+                <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+                  <AutoText style={[styles.cardTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                    {`Executed Tools & Channels (${selectedDetail.executed_tools.length})`}
+                  </AutoText>
+                  {selectedDetail.executed_tools.map((t, idx) => (
+                    <View key={`${t.action_type}-${idx}`} style={[styles.subBox, { backgroundColor: colors.bgCream, borderColor: colors.borderSubtle }]}>
+                      <Text style={[styles.rowTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                        {t.action_type} · {t.outcome}
+                      </Text>
+                    </View>
+                  ))}
+                  {selectedDetail.work_orders && selectedDetail.work_orders.length > 0 && (
+                    <Text style={[styles.meta, tabularNums, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                      {`WorkOrder: ${selectedDetail.work_orders[0]?.external_reference ?? ""} (${selectedDetail.work_orders[0]?.status ?? ""})`}
+                    </Text>
+                  )}
+                  {selectedDetail.notifications_sent && selectedDetail.notifications_sent.length > 0 && (
+                    <Text style={[styles.meta, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                      {`Channels: ${Array.from(new Set(selectedDetail.notifications_sent.map((n) => `${n.channel}(${n.status})`))).join(" · ")}`}
+                    </Text>
+                  )}
+                </View>
+              )}
+
               {selectedDetail.rag_retrievals.length > 0 && (
                 <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
                   <AutoText style={[styles.cardTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>

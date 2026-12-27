@@ -50,6 +50,7 @@ from app.models.workflow import (
     Escalation,
     EvidenceFile,
     Notification,
+    WorkOrder,
 )
 from app.services.citizen_service import sanitize_public_ref
 
@@ -445,6 +446,19 @@ def officer_grievance_detail(
             rag_evidence_rationale = s_data.get("evidence_rationale")
             rag_retrieval_method = s_data.get("retrieval_method")
 
+    work_orders = db.scalars(
+        select(WorkOrder)
+        .where(WorkOrder.grievance_id == grv.id)
+        .order_by(WorkOrder.created_at.desc())
+        .limit(10)
+    ).all()
+    dispatched_notifs = db.scalars(
+        select(Notification)
+        .where(Notification.grievance_id == grv.id)
+        .order_by(Notification.created_at.desc())
+        .limit(12)
+    ).all()
+
     return make_success_response(
         data={
             "public_reference": grv.public_reference,
@@ -514,6 +528,23 @@ def officer_grievance_detail(
                 for n in notes
             ],
             "clarifications": clar_out,
+            "work_orders": [
+                {
+                    "external_reference": w.external_reference,
+                    "mock_mode": w.mock_mode,
+                    "status": w.status,
+                    "payload_hash": w.payload_hash[:12],
+                }
+                for w in work_orders
+            ],
+            "notifications_dispatched": [
+                {
+                    "event_type": n.event_type,
+                    "channel": n.channel.value,
+                    "status": n.status,
+                }
+                for n in dispatched_notifs
+            ],
             "timeline": [
                 {
                     "to_status": h.to_status.value,
@@ -928,6 +959,53 @@ def notify_incident_group_citizens(
             "notified_references": notified_refs,
         },
         message=f"Individual update queued for {len(notified_refs)} grievance(s).",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
+@local_admin_router.post("/grievances/{public_ref}/work-order")
+def dispatch_manual_work_order(
+    public_ref: str,
+    request: Request,
+    db: DbDep,
+    ctx: StaffDep,
+) -> dict[str, Any]:
+    """Dispatch department WorkOrder / workflow webhook (live n8n/Zapier or mock)."""
+    from app.services.tool_dispatch_service import dispatch_workflow_webhook
+
+    ref = sanitize_public_ref(public_ref)
+    grv = db.scalar(select(Grievance).where(Grievance.public_reference == ref))
+    if grv is None:
+        raise AppError(
+            message="Grievance not found.",
+            error_code=ErrorCode.NOT_FOUND,
+            status_code=404,
+        )
+    dept = db.get(Department, grv.department_id) if grv.department_id else None
+    if dept is None:
+        raise AppError(
+            message="Grievance has no assigned department yet.",
+            error_code=ErrorCode.POLICY_CONFLICT,
+            status_code=409,
+        )
+    res = dispatch_workflow_webhook(
+        db,
+        grv=grv,
+        department=dept,
+        action_type="STAFF_MANUAL_WEBHOOK_DISPATCH",
+        correlation_id=_cid(request),
+        actor_type=_actor_type_for_ctx(ctx),
+        actor_user_id=ctx.user.id,
+    )
+    db.commit()
+    return make_success_response(
+        data=res,
+        message=(
+            "Live webhook dispatched."
+            if not res["mock_mode"] and res["status"] == "DISPATCHED"
+            else "Simulated mock department webhook logged (WorkOrder created)."
+        ),
         correlation_id=_cid(request),
         schema_version=get_settings().schema_version,
     )

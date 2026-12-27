@@ -66,7 +66,7 @@ from app.models.identity import (
     UserRoleAssignment,
 )
 from app.models.reference import Category, CategoryPolicyVersion, DemoHistoricalGrievance
-from app.models.workflow import Notification
+from app.models.workflow import Notification, WorkOrder
 from app.services.email_service import send_email
 from app.services.embedding_service import (
     cosine_similarity,
@@ -75,6 +75,10 @@ from app.services.embedding_service import (
     persist_inbound_embedding,
 )
 from app.services.llm_service import emit_langfuse_trace, generate_structured_json
+from app.services.tool_dispatch_service import (
+    dispatch_whatsapp_simulation,
+    dispatch_workflow_webhook,
+)
 
 WORKFLOW_VERSION = "janmitra-8node-state-pipeline-v2"
 
@@ -1091,6 +1095,28 @@ def _node_8_action_workflow(
             grv.version = int(grv.version or 1) + 1
             action_type = "AUTONOMOUS_DEPARTMENT_ROUTE"
 
+        # Tool 2: WorkOrder + n8n/Zapier webhook (or honest mock MOCK-WEBHOOK-D0XX)
+        dispatch_workflow_webhook(
+            db,
+            grv=grv,
+            department=routed_dept,
+            action_type=action_type,
+            ai_run_id=ai_run_id,
+            correlation_id=ctx.correlation_id,
+            actor_type=ActorType.AI_SYSTEM,
+        )
+        # Tool 3: Simulated WhatsApp status notification (zero PII leaked)
+        dispatch_whatsapp_simulation(
+            db,
+            grv=grv,
+            event_type="AI_AUTO_DISPATCH_STATUS",
+            message=(
+                f"Update for {grv.public_reference}: routed to {routed_dept.name}"
+                f"{f' (assigned to {assigned_name})' if assigned_name else ''}."
+            ),
+            ai_run_id=ai_run_id,
+        )
+
         db.add(
             AuditEvent(
                 actor_type=ActorType.AI_SYSTEM,
@@ -1324,6 +1350,26 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
         else []
     )
     grv = db.get(Grievance, run.grievance_id) if run.grievance_id else None
+    work_orders = (
+        db.scalars(
+            select(WorkOrder)
+            .where(WorkOrder.grievance_id == run.grievance_id)
+            .order_by(WorkOrder.created_at.desc())
+            .limit(10)
+        ).all()
+        if run.grievance_id
+        else []
+    )
+    notifs = (
+        db.scalars(
+            select(Notification)
+            .where(Notification.grievance_id == run.grievance_id)
+            .order_by(Notification.created_at.desc())
+            .limit(10)
+        ).all()
+        if run.grievance_id
+        else []
+    )
 
     delay_forecast = None
     retrieval_method = None
@@ -1357,6 +1403,33 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
         "policy_gate": policy_gate,
         "rag_context": rag_context,
         "autonomous_action_outcome": actions[-1].outcome if actions else None,
+        "executed_tools": [
+            {
+                "action_type": a.action_type,
+                "target_type": a.target_type,
+                "outcome": a.outcome,
+                "error_code": a.error_code,
+                "executed_at": ensure_utc(a.executed_at).isoformat(),  # type: ignore[union-attr]
+            }
+            for a in actions
+        ],
+        "work_orders": [
+            {
+                "external_reference": w.external_reference,
+                "mock_mode": w.mock_mode,
+                "status": w.status,
+                "payload_hash": w.payload_hash[:12],
+            }
+            for w in work_orders
+        ],
+        "notifications_sent": [
+            {
+                "event_type": n.event_type,
+                "channel": n.channel.value,
+                "status": n.status,
+            }
+            for n in notifs
+        ],
         "steps": [
             {
                 "sequence_no": s.sequence_no,

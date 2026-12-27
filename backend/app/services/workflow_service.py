@@ -427,6 +427,18 @@ def apply_staff_action(
             status="PENDING",
         )
     )
+    # Simulated real-time WhatsApp channel update (zero PII)
+    from app.services.tool_dispatch_service import dispatch_whatsapp_simulation
+
+    dispatch_whatsapp_simulation(
+        db,
+        grv=grv,
+        event_type=f"STATUS_{target_status.value}_WA",
+        message=(
+            f"JanMitra update for {grv.public_reference}: "
+            f"status is now {target_status.value.replace('_', ' ')}."
+        ),
+    )
 
     # Zero silent drops (04 Clustering): notify every sibling grievance linked in the same
     # root IncidentGroup without altering their individual Grievance ID, status, or SLA!

@@ -105,6 +105,24 @@ interface AgentRunDetail {
   policy_gate?: PolicyGateSummary | null;
   rag_context?: RagContextSummary | null;
   autonomous_action_outcome?: string | null;
+  executed_tools?: {
+    action_type: string;
+    target_type: string;
+    outcome: string;
+    error_code?: string | null;
+    executed_at: string;
+  }[];
+  work_orders?: {
+    external_reference: string;
+    mock_mode: boolean;
+    status: string;
+    payload_hash: string;
+  }[];
+  notifications_sent?: {
+    event_type: string;
+    channel: string;
+    status: string;
+  }[];
   steps: AgentRunStep[];
   rag_retrievals: {
     source_record_id: string;
@@ -513,6 +531,66 @@ export default function AgentObservabilityPage() {
                   })}
                 </ol>
               </div>
+
+              {/* Executed Tools, WorkOrders & Simulated Channels */}
+              {(selected.executed_tools?.length ||
+                selected.work_orders?.length ||
+                selected.notifications_sent?.length) ? (
+                <div
+                  className="space-y-3 rounded-2xl border p-5 text-xs"
+                  style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+                >
+                  <h3 className="font-display text-base font-bold">
+                    Autonomous Tool Executions &amp; Channels
+                  </h3>
+                  {selected.executed_tools && selected.executed_tools.length > 0 && (
+                    <ul className="space-y-1.5">
+                      {selected.executed_tools.map((t, idx) => (
+                        <li
+                          key={`${t.action_type}-${idx}`}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2"
+                          style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
+                        >
+                          <span className="font-mono font-bold">{t.action_type}</span>
+                          <span className="rounded-full px-2 py-0.5 font-bold" style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}>
+                            {t.outcome}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {selected.work_orders && selected.work_orders.length > 0 && (
+                    <div className="space-y-1">
+                      <p className="font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>
+                        Work Orders / Webhooks
+                      </p>
+                      <ul className="space-y-1">
+                        {selected.work_orders.map((w) => (
+                          <li key={w.external_reference} className="flex flex-wrap justify-between gap-2 font-mono">
+                            <span>{w.external_reference}</span>
+                            <span className="font-bold" style={{ color: w.mock_mode ? "var(--jm-primary)" : "var(--jm-status-ok)" }}>
+                              {w.status} ({w.mock_mode ? "MOCK" : "LIVE"})
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {selected.notifications_sent && selected.notifications_sent.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {selected.notifications_sent.slice(0, 6).map((n, idx) => (
+                        <span
+                          key={`${n.event_type}-${n.channel}-${idx}`}
+                          className="rounded-full border px-2.5 py-0.5 font-semibold"
+                          style={{ borderColor: "var(--jm-border-subtle)" }}
+                        >
+                          {n.channel}: {n.status}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : null}
 
               {/* RAG Context Precedents Panel */}
               <div
