@@ -81,6 +81,19 @@ export interface AgentRunDetail {
   completed_at: string | null;
   retrieval_method?: string | null;
   autonomous_action_outcome?: string | null;
+  policy_gate?: {
+    source_of_truth: string;
+    sensitive: boolean;
+    identity_hiding: boolean;
+    auto_resolution_allowed: boolean;
+    auto_close_blocked: boolean;
+    human_review_required: boolean;
+    classification_confidence?: number;
+    confidence_threshold?: number;
+    confidence_passed?: boolean;
+    decision: string;
+    rule_ids: string[];
+  } | null;
   delay_forecast?: {
     advisory_priority: string;
     breach_risk_forecast: string;

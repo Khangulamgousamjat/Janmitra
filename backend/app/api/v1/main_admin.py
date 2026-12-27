@@ -886,6 +886,24 @@ def get_main_config(request: Request, db: DbDep, _ctx: PolicyDep) -> dict[str, A
                 "otp_resend_cooldown_seconds": settings.otp_resend_cooldown_seconds,
                 "malware_scan_mode": settings.malware_scan_mode,
             },
+            "master_sheet_summary": {
+                "source_of_truth": "grievance_category_master.csv",
+                "total_categories": len(cats),
+                "sensitive_categories": sum(
+                    1 for c in cats if c.id in pol_by_cat and pol_by_cat[c.id].sensitive
+                ),
+                "identity_hiding_categories": sum(
+                    1 for c in cats if c.id in pol_by_cat and pol_by_cat[c.id].identity_hiding
+                ),
+                "auto_resolution_allowed_categories": sum(
+                    1
+                    for c in cats
+                    if c.id in pol_by_cat and pol_by_cat[c.id].auto_resolution_allowed
+                ),
+                "confidence_threshold": settings.ai_autonomous_min_confidence,
+                "autonomous_actions_enabled": settings.ai_autonomous_actions_enabled,
+                "sensitive_auto_close_blocked": True,
+            },
             "categories": [
                 {
                     "id": str(c.id),
@@ -965,13 +983,19 @@ def create_category_policy_version(
         )
         .order_by(CategoryPolicyVersion.policy_version.desc())
     )
-    # Hard Policy Gate safeguard: cannot weaken an existing sensitive category!
+    # Hard Policy Gate safeguard: cannot weaken sensitive/identity-hiding protection!
     if current and current.sensitive and (not payload.sensitive or payload.auto_resolution_allowed):
         raise AppError(
             message=(
                 f"Cannot weaken sensitive policy or enable auto-resolution on "
                 f"{cat.source_category_id}."
             ),
+            error_code=ErrorCode.FORBIDDEN,
+            status_code=403,
+        )
+    if current and current.identity_hiding and not payload.identity_hiding:
+        raise AppError(
+            message=f"Cannot disable identity-hiding protection on {cat.source_category_id}.",
             error_code=ErrorCode.FORBIDDEN,
             status_code=403,
         )

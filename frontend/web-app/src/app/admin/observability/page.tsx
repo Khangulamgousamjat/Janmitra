@@ -46,6 +46,20 @@ interface DelayForecast {
   forecast_factors: string[];
 }
 
+interface PolicyGateSummary {
+  source_of_truth: string;
+  sensitive: boolean;
+  identity_hiding: boolean;
+  auto_resolution_allowed: boolean;
+  auto_close_blocked: boolean;
+  human_review_required: boolean;
+  classification_confidence?: number;
+  confidence_threshold?: number;
+  confidence_passed?: boolean;
+  decision: string;
+  rule_ids: string[];
+}
+
 interface AgentRunDetail {
   id: string;
   grievance_public_reference: string | null;
@@ -58,6 +72,7 @@ interface AgentRunDetail {
   trace_url: string | null;
   retrieval_method?: string | null;
   delay_forecast?: DelayForecast | null;
+  policy_gate?: PolicyGateSummary | null;
   autonomous_action_outcome?: string | null;
   steps: AgentRunStep[];
   rag_retrievals: {
@@ -320,6 +335,47 @@ export default function AgentObservabilityPage() {
                     </span>
                   </div>
                 </div>
+
+                {selected.policy_gate && (
+                  <div
+                    className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs"
+                    style={{
+                      backgroundColor: selected.policy_gate.sensitive
+                        ? "var(--jm-status-danger-bg)"
+                        : selected.policy_gate.human_review_required
+                          ? "var(--jm-status-warn-bg)"
+                          : "var(--jm-status-ok-bg)",
+                      borderColor: selected.policy_gate.sensitive
+                        ? "var(--jm-status-danger)"
+                        : selected.policy_gate.human_review_required
+                          ? "var(--jm-status-warn-border)"
+                          : "var(--jm-status-ok-border)",
+                      color: selected.policy_gate.sensitive
+                        ? "var(--jm-status-danger)"
+                        : selected.policy_gate.human_review_required
+                          ? "var(--jm-status-warn)"
+                          : "var(--jm-status-ok)",
+                    }}
+                  >
+                    <span className="inline-flex items-center gap-1.5 font-bold">
+                      <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        Gatekeeper: {selected.policy_gate.decision.replace(/_/g, " ")}
+                        {selected.policy_gate.identity_hiding ? " · IDENTITY HIDDEN" : ""}
+                      </span>
+                    </span>
+                    <span className="tabular-nums font-bold">
+                      Conf:{" "}
+                      {selected.policy_gate.classification_confidence != null
+                        ? `${Math.round(selected.policy_gate.classification_confidence * 100)}%`
+                        : "—"}
+                      {selected.policy_gate.confidence_threshold != null
+                        ? ` / min ${Math.round(selected.policy_gate.confidence_threshold * 100)}%`
+                        : ""}
+                      {selected.policy_gate.auto_close_blocked ? " · AUTO-CLOSE BLOCKED" : ""}
+                    </span>
+                  </div>
+                )}
 
                 {selected.delay_forecast && (
                   <div

@@ -312,6 +312,48 @@ def apply_staff_action(
                 status_code=409,
             )
 
+    # CRITICAL POLICY INVARIANT (02 Gatekeeper): sensitive/identity-hiding cases can NEVER be
+    # auto-closed or fast-closed without verified human resolution/lead sign-off.
+    if target_status == GrievanceStatus.CLOSED and (grv.sensitive or grv.identity_hiding):
+        can_close_sensitive = (
+            actor_role in {RoleCode.STATE_ADMIN, RoleCode.DEVELOPER_MAIN_ADMIN}
+            or "grievance.verify.completion" in perms
+        )
+        has_resolution_record = (
+            db.scalar(
+                select(ResolutionRecord).where(ResolutionRecord.grievance_id == grv.id).limit(1)
+            )
+            is not None
+        )
+        if (
+            grv.status == GrievanceStatus.SUBMITTED
+            or not can_close_sensitive
+            or (grv.status == GrievanceStatus.RESOLVED and not has_resolution_record)
+        ):
+            db.add(
+                AuditEvent(
+                    actor_type=_actor_for_role(actor_role),
+                    actor_id=actor_user.id,
+                    action="SENSITIVE_AUTO_CLOSE_BLOCKED",
+                    entity_type="grievance",
+                    entity_id=str(grv.id),
+                    before_json={"status": grv.status.value, "sensitive": grv.sensitive},
+                    after_json={"attempted_status": target_status.value},
+                    reason=clean_reason or "Blocked by Category Master Gatekeeper.",
+                    correlation_id=correlation_id,
+                    outcome="DENIED",
+                )
+            )
+            db.commit()
+            raise AppError(
+                message=(
+                    "Sensitive or identity-protected cases cannot be auto-closed or closed "
+                    "without verified human review and resolution."
+                ),
+                error_code=ErrorCode.POLICY_CONFLICT,
+                status_code=403,
+            )
+
     if (
         target_status in {GrievanceStatus.REJECTED, GrievanceStatus.RESOLVED}
         and len(clean_reason) < 5

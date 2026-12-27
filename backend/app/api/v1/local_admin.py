@@ -208,6 +208,7 @@ def officer_queue(
                 "priority": r.priority.value,
                 "sensitive": r.sensitive,
                 "identity_hiding": r.identity_hiding,
+                "auto_close_blocked": bool(r.sensitive or r.identity_hiding),
                 "department_name": dept.name if dept else "Assigned Department",
                 "submitted_at": ensure_utc(r.submitted_at).isoformat() if r.submitted_at else None,
                 "resolution_due_at": ensure_utc(sla.resolution_due_at).isoformat() if sla else None,
@@ -356,6 +357,21 @@ def officer_grievance_detail(
             "priority": grv.priority.value,
             "sensitive": grv.sensitive,
             "identity_hiding": grv.identity_hiding,
+            "identity_shield": {
+                "protected": bool(grv.identity_hiding),
+                "label": (
+                    "Identity Protected (Sensitive Case)"
+                    if grv.identity_hiding
+                    else "Standard Visibility"
+                ),
+            },
+            "policy_gate": {
+                "source_of_truth": "grievance_category_master",
+                "sensitive": bool(grv.sensitive),
+                "identity_hiding": bool(grv.identity_hiding),
+                "auto_close_blocked": bool(grv.sensitive or grv.identity_hiding),
+                "requires_human_review": bool(grv.sensitive or grv.identity_hiding),
+            },
             "department_name": dept.name if dept else "Assigned Department",
             "category_name": cat.category_name if cat else "General Civic Issue",
             "resolution_due_at": ensure_utc(sla.resolution_due_at).isoformat() if sla else None,

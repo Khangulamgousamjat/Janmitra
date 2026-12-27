@@ -473,8 +473,13 @@ def _node_4_duplicate_detection(
     )
 
 
-def _node_5_policy_gate(db: Session, ctx: PipelineContext) -> AgentOutputEnvelope:
-    """Deterministic Policy & Compliance Gate — reads safety flags strictly from DB."""
+def _node_5_policy_gate(
+    db: Session,
+    grv: Grievance,
+    ctx: PipelineContext,
+) -> AgentOutputEnvelope:
+    """Deterministic Category Master Gatekeeper — DB truth + confidence threshold + fail-closed."""
+    settings = get_settings()
     cat: Category | None = ctx.state.get("classified_category")
     policy: CategoryPolicyVersion | None = None
     if cat is not None:
@@ -488,20 +493,22 @@ def _node_5_policy_gate(db: Session, ctx: PipelineContext) -> AgentOutputEnvelop
     rule_ids: list[str] = []
     human_review_required = False
     auto_resolution_allowed = False
-    sensitive = False
-    identity_hiding = False
+    sensitive = bool(grv.sensitive)
+    identity_hiding = bool(grv.identity_hiding)
+    conf = float(ctx.state.get("classification_confidence", 0.0))
+    threshold = float(settings.ai_autonomous_min_confidence)
 
     if policy is None:
         human_review_required = True
         rule_ids.append("POL-MISSING-CATEGORY-POLICY")
     else:
-        sensitive = bool(policy.sensitive)
-        identity_hiding = bool(policy.identity_hiding)
+        sensitive = sensitive or bool(policy.sensitive)
+        identity_hiding = identity_hiding or bool(policy.identity_hiding)
         auto_resolution_allowed = bool(policy.auto_resolution_allowed) and not sensitive
-        if sensitive:
+        if policy.sensitive:
             human_review_required = True
             rule_ids.append(f"POL-SENSITIVE-{cat.source_category_id}")  # type: ignore[union-attr]
-        if identity_hiding:
+        if policy.identity_hiding:
             human_review_required = True
             rule_ids.append(f"POL-IDENTITY-HIDE-{cat.source_category_id}")  # type: ignore[union-attr]
         if not auto_resolution_allowed:
@@ -510,6 +517,22 @@ def _node_5_policy_gate(db: Session, ctx: PipelineContext) -> AgentOutputEnvelop
         if policy.default_priority == PriorityLevel.CRITICAL:
             human_review_required = True
             rule_ids.append("POL-CRITICAL-PRIORITY")
+
+    # Defense-in-depth: persisted grievance flags cannot be bypassed by LLM reclassification!
+    if grv.sensitive and not any(r.startswith("POL-SENSITIVE-") for r in rule_ids):
+        human_review_required = True
+        auto_resolution_allowed = False
+        rule_ids.append("POL-GRIEVANCE-FLAG-SENSITIVE")
+    if grv.identity_hiding and not any(r.startswith("POL-IDENTITY-HIDE-") for r in rule_ids):
+        human_review_required = True
+        auto_resolution_allowed = False
+        rule_ids.append("POL-IDENTITY-HIDE-ACTIVE")
+
+    # Confidence threshold gate: uncertain decisions always stay under human review
+    if conf < threshold:
+        human_review_required = True
+        auto_resolution_allowed = False
+        rule_ids.append("POL-LOW-CONFIDENCE-HITL")
 
     if ctx.state.get("injection_hits"):
         human_review_required = True
@@ -520,10 +543,46 @@ def _node_5_policy_gate(db: Session, ctx: PipelineContext) -> AgentOutputEnvelop
         auto_resolution_allowed = False
         rule_ids.append("POL-LLM-OUTAGE-HITL")
 
+    auto_close_blocked = bool(sensitive or identity_hiding or not auto_resolution_allowed)
+    decision = (
+        "SENSITIVE_NEVER_AUTO_CLOSE"
+        if sensitive
+        else ("HUMAN_REVIEW_REQUIRED" if human_review_required else "ELIGIBLE_FOR_SAFE_ROUTING")
+    )
+    policy_gate_snapshot = {
+        "source_of_truth": "grievance_category_master",
+        "sensitive": sensitive,
+        "identity_hiding": identity_hiding,
+        "auto_resolution_allowed": auto_resolution_allowed,
+        "auto_close_blocked": auto_close_blocked,
+        "human_review_required": human_review_required,
+        "classification_confidence": round(conf, 2),
+        "confidence_threshold": threshold,
+        "confidence_passed": conf >= threshold,
+        "decision": decision,
+        "rule_ids": rule_ids,
+    }
+
     ctx.state["policy_version"] = policy
     ctx.state["human_review_required"] = human_review_required
     ctx.state["auto_resolution_allowed"] = auto_resolution_allowed
     ctx.state["rule_ids"] = rule_ids
+    ctx.state["policy_gate"] = policy_gate_snapshot
+
+    if sensitive:
+        summary = (
+            "Sensitive/protected category enforced: mandatory human review "
+            "(auto-close permanently blocked)."
+        )
+    elif conf < threshold:
+        summary = (
+            f"Confidence {int(conf * 100)}% below threshold {int(threshold * 100)}% — "
+            "routed to human review."
+        )
+    elif human_review_required:
+        summary = "Policy Gate requires mandatory human review (auto-resolution blocked)."
+    else:
+        summary = "Policy Gate cleared standard advisory workflow."
 
     return AgentOutputEnvelope(
         correlation_id=ctx.correlation_id,
@@ -531,18 +590,8 @@ def _node_5_policy_gate(db: Session, ctx: PipelineContext) -> AgentOutputEnvelop
         confidence=1.0,
         uncertainty_flags=["human_review_required"] if human_review_required else [],
         references=rule_ids,
-        summary=(
-            "Policy Gate requires mandatory human review (auto-resolution blocked)."
-            if human_review_required
-            else "Policy Gate cleared standard advisory workflow."
-        ),
-        data={
-            "sensitive": sensitive,
-            "identity_hiding": identity_hiding,
-            "auto_resolution_allowed": auto_resolution_allowed,
-            "human_review_required": human_review_required,
-            "rule_ids": rule_ids,
-        },
+        summary=summary,
+        data=policy_gate_snapshot,
     )
 
 
@@ -780,10 +829,20 @@ def _node_8_action_workflow(
     ai_run_id: uuid.UUID,
 ) -> AgentOutputEnvelope:
     settings = get_settings()
+    policy: CategoryPolicyVersion | None = ctx.state.get("policy_version")
+    policy_gate: dict[str, Any] = ctx.state.get("policy_gate") or {}
     human_review = bool(ctx.state.get("human_review_required", True))
     routed_dept: Department | None = ctx.state.get("routed_department")
     llm_used = bool(ctx.state.get("llm_used", False))
     conf = float(ctx.state.get("classification_confidence", 0.0))
+
+    # Defense-in-depth: NEVER auto-execute on sensitive/identity-hiding cases; NEVER auto-close!
+    is_protected = bool(
+        grv.sensitive
+        or grv.identity_hiding
+        or (policy and (policy.sensitive or policy.identity_hiding))
+    )
+    policy_allows_auto = bool(policy and policy.auto_resolution_allowed and not policy.sensitive)
 
     existing_primary = db.scalar(
         select(Assignment).where(
@@ -794,6 +853,8 @@ def _node_8_action_workflow(
     )
     can_auto_execute = bool(
         settings.ai_autonomous_actions_enabled
+        and not is_protected
+        and policy_allows_auto
         and not human_review
         and llm_used
         and conf >= settings.ai_autonomous_min_confidence
@@ -924,6 +985,8 @@ def _node_8_action_workflow(
                 "assigned_to": assigned_name,
                 "human_review_required": human_review,
                 "auto_resolution_allowed": bool(ctx.state.get("auto_resolution_allowed", False)),
+                "auto_close_blocked": bool(policy_gate.get("auto_close_blocked", is_protected)),
+                "policy_gate_decision": policy_gate.get("decision", "HUMAN_REVIEW_REQUIRED"),
                 "rule_ids": ctx.state.get("rule_ids", []),
                 "provider_used": ctx.state.get("actual_provider", "deterministic_fallback"),
                 "model_used": ctx.state.get("actual_model", "rule-engine-v1"),
@@ -1003,7 +1066,7 @@ def execute_eight_node_pipeline(
         (2, "classification", lambda: _node_2_classification(db, ctx)),
         (3, "rag_context", lambda: _node_3_rag_context(db, ctx, run.id)),
         (4, "duplicate_detection", lambda: _node_4_duplicate_detection(db, grv, ctx, run.id)),
-        (5, "policy_gate", lambda: _node_5_policy_gate(db, ctx)),
+        (5, "policy_gate", lambda: _node_5_policy_gate(db, grv, ctx)),
         (6, "priority_sla", lambda: _node_6_priority_sla(db, grv, ctx)),
         (7, "department_routing", lambda: _node_7_department_routing(db, grv, ctx)),
         (8, "action_workflow", lambda: _node_8_action_workflow(db, grv, ctx, run.id)),
@@ -1098,12 +1161,15 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
 
     delay_forecast = None
     retrieval_method = None
+    policy_gate = None
     for s in steps:
         data_blob = (s.output_json or {}).get("data") or {}
         if s.step_name == "priority_sla" and isinstance(data_blob, dict):
             delay_forecast = data_blob
         elif s.step_name == "rag_context" and isinstance(data_blob, dict):
             retrieval_method = data_blob.get("retrieval_method")
+        elif s.step_name == "policy_gate" and isinstance(data_blob, dict):
+            policy_gate = data_blob
 
     return {
         "id": str(run.id),
@@ -1120,6 +1186,7 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
         "completed_at": ensure_utc(run.completed_at).isoformat() if run.completed_at else None,
         "retrieval_method": retrieval_method,
         "delay_forecast": delay_forecast,
+        "policy_gate": policy_gate,
         "autonomous_action_outcome": actions[-1].outcome if actions else None,
         "steps": [
             {

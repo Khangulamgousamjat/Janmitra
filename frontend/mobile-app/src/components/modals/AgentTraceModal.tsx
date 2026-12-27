@@ -127,6 +127,56 @@ export function AgentTraceModal({ visible, onClose }: AgentTraceModalProps) {
                     ? ` · RAG: ${selectedDetail.retrieval_method.replace(/_/g, " ")}`
                     : ""}
                 </Text>
+                {selectedDetail.policy_gate && (
+                  <View
+                    style={[
+                      styles.subBox,
+                      {
+                        backgroundColor: selectedDetail.policy_gate.sensitive
+                          ? colors.statusDangerBg
+                          : selectedDetail.policy_gate.human_review_required
+                            ? colors.bgGingerCream
+                            : colors.statusSuccessBg,
+                        borderColor: selectedDetail.policy_gate.sensitive
+                          ? colors.statusDanger
+                          : colors.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <AutoText
+                      style={[
+                        styles.rowTitle,
+                        {
+                          color: selectedDetail.policy_gate.sensitive
+                            ? colors.statusDanger
+                            : colors.primary,
+                          fontFamily: resolveFont(fontsLoaded, "latoBold"),
+                        },
+                      ]}
+                    >
+                      {`Gatekeeper: ${selectedDetail.policy_gate.decision.replace(/_/g, " ")}${
+                        selectedDetail.policy_gate.identity_hiding ? " · IDENTITY HIDDEN" : ""
+                      }`}
+                    </AutoText>
+                    <Text
+                      style={[
+                        styles.meta,
+                        tabularNums,
+                        { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
+                      ]}
+                    >
+                      {selectedDetail.policy_gate.classification_confidence != null
+                        ? `Confidence ${Math.round(selectedDetail.policy_gate.classification_confidence * 100)}%`
+                        : "Confidence —"}
+                      {selectedDetail.policy_gate.confidence_threshold != null
+                        ? ` (min ${Math.round(selectedDetail.policy_gate.confidence_threshold * 100)}%)`
+                        : ""}
+                      {selectedDetail.policy_gate.auto_close_blocked
+                        ? " · AUTO-CLOSE BLOCKED"
+                        : ""}
+                    </Text>
+                  </View>
+                )}
                 {selectedDetail.autonomous_action_outcome && (
                   <View
                     style={[

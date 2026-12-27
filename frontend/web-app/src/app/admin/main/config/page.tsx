@@ -40,8 +40,20 @@ interface CategoryRow {
   auto_resolution_allowed: boolean;
 }
 
+interface MasterSheetSummary {
+  source_of_truth: string;
+  total_categories: number;
+  sensitive_categories: number;
+  identity_hiding_categories: number;
+  auto_resolution_allowed_categories: number;
+  confidence_threshold: number;
+  autonomous_actions_enabled: boolean;
+  sensitive_auto_close_blocked: boolean;
+}
+
 interface MainConfigPayload {
   security_posture: Record<string, string | number | boolean>;
+  master_sheet_summary?: MasterSheetSummary;
   categories: CategoryRow[];
   portal_assets: AssetRow[];
   leadership: LeaderRow[];
@@ -288,10 +300,46 @@ export default function MainConfigPage() {
           </section>
 
           <section className="rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
-            <h2 className="font-display text-base font-bold">Category Policy Versions ({data.categories.length})</h2>
-            <p className="mt-1 text-xs" style={{ color: "var(--jm-text-muted)" }}>
-              Sensitive categories are policy-locked — auto-resolution cannot be enabled and sensitivity cannot be downgraded.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-bold">Category Policy Master Gatekeeper ({data.categories.length})</h2>
+                <p className="mt-1 text-xs" style={{ color: "var(--jm-text-muted)" }}>
+                  Source of Truth: <code className="font-mono">{data.master_sheet_summary?.source_of_truth ?? "grievance_category_master.csv"}</code> · Sensitive cases are permanently locked against auto-close and identity-hiding cannot be disabled.
+                </p>
+              </div>
+              {data.master_sheet_summary && (
+                <span
+                  className="rounded-full border px-3 py-1 text-[11px] font-bold"
+                  style={{
+                    backgroundColor: "var(--jm-status-danger-bg)",
+                    borderColor: "var(--jm-status-danger)",
+                    color: "var(--jm-status-danger)",
+                  }}
+                >
+                  SENSITIVE AUTO-CLOSE: BLOCKED
+                </span>
+              )}
+            </div>
+            {data.master_sheet_summary && (
+              <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                <div className="rounded-xl border p-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
+                  <dt className="font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>Master Categories</dt>
+                  <dd className="tabular-nums mt-1 text-sm font-extrabold">{data.master_sheet_summary.total_categories}</dd>
+                </div>
+                <div className="rounded-xl border p-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
+                  <dt className="font-bold uppercase tracking-wider" style={{ color: "var(--jm-status-danger)" }}>Sensitive (Never Auto-Close)</dt>
+                  <dd className="tabular-nums mt-1 text-sm font-extrabold" style={{ color: "var(--jm-status-danger)" }}>{data.master_sheet_summary.sensitive_categories}</dd>
+                </div>
+                <div className="rounded-xl border p-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
+                  <dt className="font-bold uppercase tracking-wider" style={{ color: "var(--jm-primary)" }}>Identity-Hiding</dt>
+                  <dd className="tabular-nums mt-1 text-sm font-extrabold" style={{ color: "var(--jm-primary)" }}>{data.master_sheet_summary.identity_hiding_categories}</dd>
+                </div>
+                <div className="rounded-xl border p-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
+                  <dt className="font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>Confidence Gate</dt>
+                  <dd className="tabular-nums mt-1 text-sm font-extrabold">{Math.round(data.master_sheet_summary.confidence_threshold * 100)}%</dd>
+                </div>
+              </dl>
+            )}
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
@@ -302,6 +350,7 @@ export default function MainConfigPage() {
                     <th className="px-2 py-2 font-bold">SLA</th>
                     <th className="px-2 py-2 font-bold">Priority</th>
                     <th className="px-2 py-2 font-bold">Sensitive</th>
+                    <th className="px-2 py-2 font-bold">Hide ID</th>
                     <th className="px-2 py-2 font-bold">Auto-Res</th>
                     <th className="px-2 py-2 font-bold">Action</th>
                   </tr>
@@ -314,8 +363,9 @@ export default function MainConfigPage() {
                       <td className="tabular-nums px-2 py-2">v{c.policy_version}</td>
                       <td className="tabular-nums px-2 py-2">{c.sla_days}d</td>
                       <td className="px-2 py-2">{c.default_priority}</td>
-                      <td className="px-2 py-2 font-bold" style={{ color: c.sensitive ? "var(--jm-status-danger)" : "var(--jm-text-muted)" }}>{c.sensitive ? "YES" : "NO"}</td>
-                      <td className="px-2 py-2">{c.auto_resolution_allowed ? "YES" : "NO"}</td>
+                      <td className="px-2 py-2 font-bold" style={{ color: c.sensitive ? "var(--jm-status-danger)" : "var(--jm-text-muted)" }}>{c.sensitive ? "LOCKED" : "NO"}</td>
+                      <td className="px-2 py-2 font-bold" style={{ color: c.identity_hiding ? "var(--jm-primary)" : "var(--jm-text-muted)" }}>{c.identity_hiding ? "PROTECTED" : "NO"}</td>
+                      <td className="px-2 py-2">{c.sensitive ? "NEVER" : c.auto_resolution_allowed ? "YES" : "NO"}</td>
                       <td className="px-2 py-2">
                         <button type="button" onClick={() => openPolicyEditor(c)} className="font-semibold underline" style={{ color: "var(--jm-primary)" }}>
                           New Version
@@ -349,8 +399,8 @@ export default function MainConfigPage() {
                       <span>Sensitive</span>
                     </label>
                     <label className="inline-flex items-center gap-1.5 font-semibold">
-                      <input type="checkbox" checked={polHideId} onChange={(e) => setPolHideId(e.target.checked)} />
-                      <span>Hide Identity</span>
+                      <input type="checkbox" checked={polHideId} disabled={target.identity_hiding} onChange={(e) => setPolHideId(e.target.checked)} />
+                      <span>Hide Identity{target.identity_hiding ? " (Locked)" : ""}</span>
                     </label>
                     <label className="inline-flex items-center gap-1.5 font-semibold">
                       <input type="checkbox" checked={polAutoRes} disabled={target.sensitive || polSensitive} onChange={(e) => setPolAutoRes(e.target.checked)} />
