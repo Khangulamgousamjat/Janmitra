@@ -11,6 +11,7 @@ import {
 import { Feather } from "@expo/vector-icons";
 import {
   ActionButton,
+  AutoText,
   EmptyState,
   ErrorState,
   FeedbackNotice,
@@ -122,7 +123,66 @@ export function AgentTraceModal({ visible, onClose }: AgentTraceModalProps) {
                 </Text>
                 <Text style={[styles.meta, tabularNums, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
                   Duplicates linked: {selectedDetail.duplicate_candidates_count}
+                  {selectedDetail.retrieval_method
+                    ? ` · RAG: ${selectedDetail.retrieval_method.replace(/_/g, " ")}`
+                    : ""}
                 </Text>
+                {selectedDetail.autonomous_action_outcome && (
+                  <View
+                    style={[
+                      styles.subBox,
+                      {
+                        backgroundColor:
+                          selectedDetail.autonomous_action_outcome === "EXECUTED_SAFE"
+                            ? colors.statusSuccessBg
+                            : colors.bgGingerCream,
+                        borderColor:
+                          selectedDetail.autonomous_action_outcome === "EXECUTED_SAFE"
+                            ? colors.statusSuccessBorder
+                            : colors.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <AutoText
+                      style={[
+                        styles.rowTitle,
+                        {
+                          color:
+                            selectedDetail.autonomous_action_outcome === "EXECUTED_SAFE"
+                              ? colors.statusSuccess
+                              : colors.primary,
+                          fontFamily: resolveFont(fontsLoaded, "latoBold"),
+                        },
+                      ]}
+                    >
+                      {selectedDetail.autonomous_action_outcome === "EXECUTED_SAFE"
+                        ? "AUTO-EXECUTED (policy-cleared dispatch)"
+                        : "HUMAN-GATED (awaiting staff review)"}
+                    </AutoText>
+                  </View>
+                )}
+                {selectedDetail.delay_forecast && (
+                  <View
+                    style={[
+                      styles.subBox,
+                      {
+                        backgroundColor: colors.bgCream,
+                        borderColor: colors.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.rowTitle, tabularNums, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                      Delay Risk: {selectedDetail.delay_forecast.breach_risk_forecast} ·{" "}
+                      {Math.round(selectedDetail.delay_forecast.breach_probability * 100)}% (+
+                      {selectedDetail.delay_forecast.estimated_delay_days}d est.)
+                    </Text>
+                    <Text style={[styles.meta, tabularNums, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                      Queue: {selectedDetail.delay_forecast.open_queue_count} open ·{" "}
+                      {selectedDetail.delay_forecast.active_staff_count} staff · Avg{" "}
+                      {selectedDetail.delay_forecast.avg_resolution_hours}h
+                    </Text>
+                  </View>
+                )}
                 {!selectedDetail.observability_configured && (
                   <Text style={[styles.warnText, { color: colors.statusWarning, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
                     Observability not configured — external trace URL unavailable.

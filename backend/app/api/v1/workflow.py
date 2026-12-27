@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Header, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,7 +11,7 @@ from app.api.deps import AuthContext, require_permissions, require_roles
 from app.core.config import get_settings
 from app.core.envelope import make_success_response
 from app.core.errors import AppError, ErrorCode
-from app.core.security import ensure_utc
+from app.core.security import constant_time_equals, ensure_utc
 from app.db.enums import RoleCode
 from app.db.session import get_db
 from app.models.governance import AuditEvent
@@ -160,6 +160,33 @@ def trigger_sla_escalations(request: Request, db: DbDep, _ctx: AuditReadDep) -> 
     return make_success_response(
         data=data,
         message="SLA escalation check completed.",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
+@workflow_router.post("/internal/cron/sla-escalations")
+def cron_sla_escalations(
+    request: Request,
+    db: DbDep,
+    x_cron_secret: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    """Fail-closed cron endpoint for automated hourly PRE_BREACH_75 + SLA_BREACH checks."""
+    expected = get_settings().cron_secret.strip()
+    if (
+        not expected
+        or not x_cron_secret
+        or not constant_time_equals(x_cron_secret.strip(), expected)
+    ):
+        raise AppError(
+            message="Unauthorized cron trigger.",
+            error_code=ErrorCode.FORBIDDEN,
+            status_code=403,
+        )
+    data = workflow_service.run_idempotent_sla_escalations(db, correlation_id=_cid(request))
+    return make_success_response(
+        data=data,
+        message="Scheduled SLA escalation sweep completed.",
         correlation_id=_cid(request),
         schema_version=get_settings().schema_version,
     )

@@ -58,6 +58,12 @@ class Settings(BaseSettings):
     whisper_provider: Literal["local", "api", "groq"] = "api"
     embedding_provider: str = ""
     embedding_model: str = ""
+    ai_autonomous_actions_enabled: bool = True
+    ai_autonomous_min_confidence: float = 0.85
+
+    # Proactive SLA escalation scheduler (fail-closed CRON_SECRET for external cron; 0 = off)
+    cron_secret: str = ""
+    auto_escalation_interval_minutes: int = 0
 
     # Observability (Langfuse — graceful fallback when unset)
     langfuse_public_key: str = ""

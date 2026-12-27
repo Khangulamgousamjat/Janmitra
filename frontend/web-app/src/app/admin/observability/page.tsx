@@ -32,6 +32,20 @@ interface AgentRunStep {
   };
 }
 
+interface DelayForecast {
+  advisory_priority: string;
+  breach_risk_forecast: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  breach_probability: number;
+  estimated_delay_days: number;
+  official_sla_days: number;
+  pre_breach_warning_at?: string;
+  open_queue_count: number;
+  active_staff_count: number;
+  avg_resolution_hours: number;
+  historical_breach_rate: number;
+  forecast_factors: string[];
+}
+
 interface AgentRunDetail {
   id: string;
   grievance_public_reference: string | null;
@@ -42,6 +56,9 @@ interface AgentRunDetail {
   observability_configured: boolean;
   trace_id: string | null;
   trace_url: string | null;
+  retrieval_method?: string | null;
+  delay_forecast?: DelayForecast | null;
+  autonomous_action_outcome?: string | null;
   steps: AgentRunStep[];
   rag_retrievals: {
     source_record_id: string;
@@ -270,10 +287,96 @@ export default function AgentObservabilityPage() {
                     <Cpu className="h-5 w-5" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
                     <span>Pipeline Execution ({selected.steps.length}/8 nodes)</span>
                   </h2>
-                  <span className="tabular-nums text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>
-                    Duplicate candidates (staff-only): {selected.duplicate_candidates_count}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                    {selected.autonomous_action_outcome && (
+                      <span
+                        className="rounded-full px-2.5 py-0.5"
+                        style={{
+                          backgroundColor:
+                            selected.autonomous_action_outcome === "EXECUTED_SAFE"
+                              ? "var(--jm-status-ok-bg)"
+                              : "var(--jm-bg-almond)",
+                          color:
+                            selected.autonomous_action_outcome === "EXECUTED_SAFE"
+                              ? "var(--jm-status-ok)"
+                              : "var(--jm-primary)",
+                        }}
+                      >
+                        {selected.autonomous_action_outcome === "EXECUTED_SAFE"
+                          ? "AUTO-EXECUTED"
+                          : "HUMAN-GATED"}
+                      </span>
+                    )}
+                    {selected.retrieval_method && (
+                      <span
+                        className="rounded-full px-2.5 py-0.5"
+                        style={{ backgroundColor: "var(--jm-bg-ginger-cream)", color: "var(--jm-text-primary)" }}
+                      >
+                        RAG: {selected.retrieval_method.replace(/_/g, " ")}
+                      </span>
+                    )}
+                    <span className="tabular-nums text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>
+                      Duplicates (staff-only): {selected.duplicate_candidates_count}
+                    </span>
+                  </div>
                 </div>
+
+                {selected.delay_forecast && (
+                  <div
+                    className="mb-4 grid gap-3 rounded-xl border p-3.5 text-xs sm:grid-cols-4"
+                    style={{
+                      backgroundColor:
+                        selected.delay_forecast.breach_risk_forecast === "CRITICAL" ||
+                        selected.delay_forecast.breach_risk_forecast === "HIGH"
+                          ? "var(--jm-status-warn-bg)"
+                          : "var(--jm-bg-cream)",
+                      borderColor:
+                        selected.delay_forecast.breach_risk_forecast === "CRITICAL" ||
+                        selected.delay_forecast.breach_risk_forecast === "HIGH"
+                          ? "var(--jm-status-warn-border)"
+                          : "var(--jm-border-subtle)",
+                    }}
+                  >
+                    <div>
+                      <p className="font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>
+                        Delay Risk
+                      </p>
+                      <p className="tabular-nums mt-0.5 text-sm font-extrabold" style={{ color: "var(--jm-primary)" }}>
+                        {selected.delay_forecast.breach_risk_forecast} ·{" "}
+                        {Math.round(selected.delay_forecast.breach_probability * 100)}%
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>
+                        Est. Delay
+                      </p>
+                      <p className="tabular-nums mt-0.5 text-sm font-extrabold">
+                        +{selected.delay_forecast.estimated_delay_days}d / {selected.delay_forecast.official_sla_days}d SLA
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>
+                        Dept Load
+                      </p>
+                      <p className="tabular-nums mt-0.5 text-sm font-extrabold">
+                        {selected.delay_forecast.open_queue_count} open · {selected.delay_forecast.active_staff_count} staff
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>
+                        Avg Resolution
+                      </p>
+                      <p className="tabular-nums mt-0.5 text-sm font-extrabold">
+                        {selected.delay_forecast.avg_resolution_hours}h
+                      </p>
+                    </div>
+                    {selected.delay_forecast.forecast_factors.length > 0 && (
+                      <p className="sm:col-span-4" style={{ color: "var(--jm-text-secondary)" }}>
+                        <strong>Factors:</strong> {selected.delay_forecast.forecast_factors.join(" · ")}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <ol className="space-y-2.5">
                   {selected.steps.map((step) => {

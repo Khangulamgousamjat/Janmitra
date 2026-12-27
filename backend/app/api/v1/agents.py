@@ -53,11 +53,13 @@ def agent_status(request: Request, _ctx: StaffAuthDep) -> dict[str, Any]:
     )
     return make_success_response(
         data={
-            "workflow_version": "langgraph-8node-v1",
+            "workflow_version": "janmitra-8node-state-pipeline-v2",
             "llm_provider": active_provider,
             "llm_model": active_model,
             "gemini_configured": gemini_ready,
             "openai_configured": openai_ready,
+            "autonomous_actions_enabled": settings.ai_autonomous_actions_enabled,
+            "semantic_embeddings_configured": bool(gemini_ready or openai_ready),
             "observability_configured": settings.observability_configured,
             "observability_message": (
                 "Langfuse connected."

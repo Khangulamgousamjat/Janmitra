@@ -480,18 +480,73 @@ def add_internal_note(
 
 def run_idempotent_sla_escalations(db: Session, *, correlation_id: str) -> dict[str, Any]:
     """
-    Idempotent background escalation job:
-    Marks overdue ACTIVE SLAs as BREACHED & inserts AT MOST ONE SLA_BREACH escalation
-    without reassigning, changing official status, or resetting SLA!
+    Idempotent proactive + overdue SLA escalation job:
+    - At >=75% SLA window elapsed (before deadline): emits at most ONE PRE_BREACH_75 warning
+      escalation + Notification outbox record.
+    - Once overdue: marks ACTIVE SLA as BREACHED & inserts at most ONE SLA_BREACH escalation
+      + Notification outbox record without reassigning, changing official status, or resetting SLA!
     """
     now = datetime.now(UTC)
     active_slas = db.scalars(select(SlaInstance).where(SlaInstance.state == SlaState.ACTIVE)).all()
 
     breached_count = 0
     escalated_count = 0
+    pre_breach_count = 0
     for sla in active_slas:
-        if ensure_utc(sla.resolution_due_at) >= now:  # type: ignore[operator]
+        started = ensure_utc(sla.started_at)
+        due = ensure_utc(sla.resolution_due_at)
+        if due is None:
             continue
+
+        if due >= now:
+            # Proactive 75% pre-breach check (never modifies SLA state!)
+            if started is not None and due > started:
+                total_sec = (due - started).total_seconds()
+                elapsed_sec = (now - started).total_seconds()
+                if total_sec > 0 and (elapsed_sec / total_sec) >= 0.75:
+                    existing_warn = db.scalar(
+                        select(Escalation).where(
+                            Escalation.grievance_id == sla.grievance_id,
+                            Escalation.escalation_type == "PRE_BREACH_75",
+                        )
+                    )
+                    if existing_warn is None:
+                        db.add(
+                            Escalation(
+                                grievance_id=sla.grievance_id,
+                                escalation_type="PRE_BREACH_75",
+                                from_scope="LOCAL_ASSIGNEE",
+                                to_scope="DISTRICT_LEAD",
+                                trigger_rule="SLA-75PCT-PRE-BREACH-WARNING",
+                                status="OPEN",
+                                detected_at=now,
+                            )
+                        )
+                        db.add(
+                            Notification(
+                                grievance_id=sla.grievance_id,
+                                event_type="SLA_PRE_BREACH_WARNING",
+                                channel=NotificationChannel.IN_APP,
+                                payload_safe_json={
+                                    "elapsed_percent": round((elapsed_sec / total_sec) * 100, 1),
+                                    "resolution_due_at": due.isoformat(),
+                                },
+                                status="PENDING",
+                            )
+                        )
+                        db.add(
+                            AuditEvent(
+                                actor_type=ActorType.SYSTEM,
+                                action="SLA_PRE_BREACH_WARNED",
+                                entity_type="grievance",
+                                entity_id=str(sla.grievance_id),
+                                correlation_id=correlation_id,
+                                outcome="SUCCESS",
+                            )
+                        )
+                        pre_breach_count += 1
+            continue
+
         sla.state = SlaState.BREACHED
         sla.breached_at = now
         breached_count += 1
@@ -515,6 +570,15 @@ def run_idempotent_sla_escalations(db: Session, *, correlation_id: str) -> dict[
                 )
             )
             db.add(
+                Notification(
+                    grievance_id=sla.grievance_id,
+                    event_type="SLA_BREACH_ESCALATED",
+                    channel=NotificationChannel.IN_APP,
+                    payload_safe_json={"resolution_due_at": due.isoformat()},
+                    status="PENDING",
+                )
+            )
+            db.add(
                 AuditEvent(
                     actor_type=ActorType.SYSTEM,
                     action="SLA_BREACH_ESCALATED",
@@ -527,4 +591,8 @@ def run_idempotent_sla_escalations(db: Session, *, correlation_id: str) -> dict[
             escalated_count += 1
 
     db.commit()
-    return {"breached_marked": breached_count, "escalations_created": escalated_count}
+    return {
+        "breached_marked": breached_count,
+        "escalations_created": escalated_count,
+        "pre_breach_warnings": pre_breach_count,
+    }

@@ -7,7 +7,7 @@
 **AI-Powered, Multilingual, Agentic Public Grievance Redressal Ecosystem**  
 **Team SPARTANS · HackFusion 4**
 
-[![Status](https://img.shields.io/badge/Status-Web%20Phases%200--14%20Complete%20%7C%20Hosting%20Deferred-14475A?style=flat-square)](#current-repository-status)
+[![Status](https://img.shields.io/badge/Status-Web%20%2B%20Mobile%20Live%20%7C%20Agentic%20AI%20v2-14475A?style=flat-square)](#current-repository-status)
 [![Languages](https://img.shields.io/badge/Languages-Marathi%20%7C%20Hindi%20%7C%20English-F4E9DC?style=flat-square&labelColor=2B181B)](#key-capabilities)
 [![Logins](https://img.shields.io/badge/Auth%20Model-4%20Logins%20%2B%20Guest%20ID-14475A?style=flat-square)](#canonical-4-login-architecture)
 [![Security](https://img.shields.io/badge/Security-Email%20OTP%20MFA%20%7C%20HttpOnly%20%7C%20DPDP-1F6B4E?style=flat-square)](#security-privacy--governance)
@@ -32,7 +32,8 @@ Citizens submit complaints in **Marathi, Hindi, or English** via text or voice, 
 | Area | Status | Location |
 | :--- | :--- | :--- |
 | **Web Specification Suite (`12` docs)** | **Complete & Synced (`v3.4` + Phases 0–14)** | [`web docs/`](./web%20docs) |
-| **React Native + `@janmitra/shared` Mobile Suite (`11` docs)** | **Planned & Documented (no mobile app code built yet)** | [`app docs/`](./app%20docs) |
+| **React Native + `@janmitra/shared` Mobile App (`Phases M0–M11`)** | **Implemented & Verified (`tsc --noEmit`, `vitest` `12/12` files / `45/45` tests, EAS preview APK)** | [`frontend/mobile-app/`](./frontend/mobile-app) |
+| **Agentic AI v2 Pipeline (`web docs/AGENTIC_AI_ARCHITECTURE.md`)** | **Semantic RAG (cosine + lexical fallback), GPS Haversine duplicates, workload-aware delay forecast, safe autonomous dispatch (`EXECUTED_SAFE`), 75% pre-breach + overdue SLA cron** | [`web docs/AGENTIC_AI_ARCHITECTURE.md`](./web%20docs/AGENTIC_AI_ARCHITECTURE.md) |
 | **FastAPI Backend (`83` OpenAPI paths, `61` SQLAlchemy tables)** | **Implemented & Verified (`ruff` clean, `pytest` `46/46` passed)** | [`backend/`](./backend) |
 | **Shared TS Contract (`@janmitra/shared`)** | **Implemented & Verified (`tsc --noEmit`)** | [`frontend/shared/`](./frontend/shared) |
 | **Next.js `15.5.31` Web App (`33` routes)** | **Implemented & Verified (`typecheck`, `lint`, `vitest` `10/10` files / `32/32` tests, `next build` `33/33`)** | [`frontend/web-app/`](./frontend/web-app) |
@@ -55,25 +56,20 @@ Citizens submit complaints in **Marathi, Hindi, or English** via text or voice, 
 
 ---
 
-## Agentic Workflow (8-Node LangGraph Pipeline)
+## Agentic Workflow (`janmitra-8node-state-pipeline-v2`)
 
-```mermaid
-flowchart LR
-    A["Citizen Input\n(Text / Voice + Evidence)"] --> B["1. Intake Agent\n(Language, Whisper, Extract)"]
-    B --> C["Citizen Review\n+ 3 Declarations"]
-    C --> D["2. Classification Agent\n(Category + Evidence Adv.)"]
-    D --> E["3. RAG / Context Agent\n(Approved Policy + History)"]
-    D --> F["4. Duplicate Agent\n(Incident Linking — Staff Only)"]
-    E --> G["5. Policy & Compliance Gate\n(Deterministic Rule IDs)"]
-    F --> G
-    G -->|"Sensitive / Low Conf"| H["Human Review Queue"]
-    G -->|"Permitted"| I["6. Priority & SLA Agent\n(Severity / Breach Risk)"]
-    I --> J["7. Department Routing\n(Ward → Taluka → District)"]
-    J --> K["8. Action & Workflow Agent\n(Validated Tools + Audit)"]
-    K --> L["Backend Commit\n& Progress Timeline"]
-```
+Full technical breakdown: [`web docs/AGENTIC_AI_ARCHITECTURE.md`](./web%20docs/AGENTIC_AI_ARCHITECTURE.md).
 
-*Encapsulates all 12 PRD sub-capabilities cleanly inside 8 deterministic LangGraph nodes with typed Pydantic envelopes, `route_and_respond` delegation telemetry, and bounded exponential backoff + jitter (`retry_with_backoff`) for transient failures only.*
+- **Node 1 (`intake`):** EN/HI/MR normalization, prompt-injection & short-text flagging.
+- **Node 2 (`classification`):** Gemini primary (OpenAI fallback) structured JSON classification against active DB categories.
+- **Node 3 (`rag_context`):** Cross-language **semantic embedding RAG** (`text-embedding-004` / `text-embedding-3-small`, cosine similarity) with automatic Jaccard lexical fallback.
+- **Node 4 (`duplicate_detection`):** Staff-only clustering combining semantic/lexical similarity, **GPS Haversine distance (`<= 500m` / `<= 2km`)**, and temporal recency. Never deletes Grievance IDs.
+- **Node 5 (`policy_gate`):** Deterministic DB-backed sensitivity, identity-hiding, critical-priority, prompt-injection, and outage guard forcing mandatory human review.
+- **Node 6 (`priority_sla`):** **Workload-aware delay prediction** (`breach_probability`, `estimated_delay_days`, `pre_breach_warning_at` at 75% elapsed) from live open queue depth, active staff count, historical resolution hours, and breach rate.
+- **Node 7 (`department_routing`):** Deterministic `Category` → `Department` + `Jurisdiction` mapping.
+- **Node 8 (`action_workflow`):** Safe autonomous execution (`EXECUTED_SAFE`: route, assign least-loaded officer, append `GrievanceStatusHistory` + `AuditEvent`, queue `Notification` + officer email) strictly for policy-cleared, high-confidence LLM runs; all sensitive/uncertain/injection/outage runs remain `PROPOSED_SAFE` (`HUMAN_REVIEW_REQUIRED`).
+
+*Implemented as a clean, auditable Python state pipeline (zero hidden chain-of-thought; does not import external `langgraph`). Proactive hourly `PRE_BREACH_75` + `SLA_BREACH` sweeps run via `.github/workflows/sla-escalation.yml` (`POST /api/v1/internal/cron/sla-escalations` with `X-Cron-Secret`) or optional `AUTO_ESCALATION_INTERVAL_MINUTES`.*
 
 ---
 

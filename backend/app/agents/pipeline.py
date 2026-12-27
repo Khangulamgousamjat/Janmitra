@@ -1,12 +1,20 @@
-"""8-Node Deterministic JanMitra AI Pipeline (Phase 8 — zero hidden CoT, DB policy gate)."""
+"""8-Node JanMitra AI State Pipeline v2 (deterministic policy gate, zero hidden CoT).
+
+Upgrades over v1:
+- Node 3: Cross-language semantic RAG (Gemini/OpenAI embeddings + cosine) w/ lexical fallback.
+- Node 4: Duplicate detection combining semantic/lexical similarity + GPS Haversine distance.
+- Node 6: Workload-aware delay prediction (queue depth, staff load, breach rate, 75% warning).
+- Node 8: Safe autonomous routing/assignment/notification ONLY for policy-cleared, high-confidence
+  non-sensitive LLM runs; all sensitive/ambiguous/injection/outage cases stay human-gated.
+"""
 
 import hashlib
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.agents.utils import (
@@ -20,19 +28,54 @@ from app.agents.utils import (
 )
 from app.core.config import get_settings
 from app.core.security import ensure_utc
-from app.db.enums import PriorityLevel, ReviewState
+from app.db.enums import (
+    AccountStatus,
+    ActorType,
+    AssignmentType,
+    GrievanceStatus,
+    NotificationChannel,
+    PriorityLevel,
+    ReviewState,
+    RoleCode,
+    SlaState,
+)
 from app.models.ai import (
     AiActionExecution,
     AiAgentStep,
     AiRecommendation,
     AiRun,
     DuplicateCandidate,
+    HistoricalCaseEmbedding,
     RagRetrieval,
 )
-from app.models.grievance import Grievance
-from app.models.identity import Department, Jurisdiction
+from app.models.governance import AuditEvent
+from app.models.grievance import (
+    Assignment,
+    Grievance,
+    GrievanceLocation,
+    GrievanceStatusHistory,
+    ResolutionRecord,
+    SlaInstance,
+)
+from app.models.identity import (
+    Department,
+    Jurisdiction,
+    JurisdictionScope,
+    Role,
+    User,
+    UserRoleAssignment,
+)
 from app.models.reference import Category, CategoryPolicyVersion, DemoHistoricalGrievance
+from app.models.workflow import Notification
+from app.services.email_service import send_email
+from app.services.embedding_service import (
+    cosine_similarity,
+    generate_embedding,
+    haversine_meters,
+)
 from app.services.llm_service import emit_langfuse_trace, generate_structured_json
+
+WORKFLOW_VERSION = "janmitra-8node-state-pipeline-v2"
 
 _CATEGORY_KEYWORDS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("water", "पाणी", "पानी", "pipeline", "tap", "leak"), "water"),
@@ -81,6 +124,8 @@ def _node_1_intake(ctx: PipelineContext) -> AgentOutputEnvelope:
 def _node_2_classification(db: Session, ctx: PipelineContext) -> AgentOutputEnvelope:
     if ctx.simulated_llm_failure:
         ctx.state["classification_failed"] = True
+        ctx.state["llm_used"] = False
+        ctx.state["classification_confidence"] = 0.0
         ctx.state["actual_provider"] = "deterministic_fallback"
         ctx.state["actual_model"] = "rule-engine-v1"
         return AgentOutputEnvelope(
@@ -102,7 +147,6 @@ def _node_2_classification(db: Session, ctx: PipelineContext) -> AgentOutputEnve
     model_used = "rule-engine-v1"
     llm_used = False
 
-    # Call real LLM (Gemini primary -> OpenAI fallback) when configured and text is present
     if all_cats and not ctx.state.get("injection_hits"):
         cat_catalog = [{"id": c.source_category_id, "name": c.category_name} for c in all_cats[:40]]
         system_instruction = (
@@ -127,7 +171,8 @@ def _node_2_classification(db: Session, ctx: PipelineContext) -> AgentOutputEnve
         parsed, provider_used, model_used = generate_structured_json(
             system_instruction=system_instruction,
             user_payload=user_payload,
-            timeout=16,
+            timeout=14,
+            max_attempts=1,
         )
         if parsed is not None:
             raw_cat_id = str(parsed.get("category_id") or "").strip().upper()
@@ -146,7 +191,6 @@ def _node_2_classification(db: Session, ctx: PipelineContext) -> AgentOutputEnve
             except (TypeError, ValueError):
                 ai_confidence = 0.85
 
-    # Respect citizen-declared or keyword fallback whenever LLM is unconfigured/unavailable
     if chosen is None:
         chosen = by_code.get(ctx.category_source_id or "")
     text_lower = f"{ctx.state['clean_title']} {ctx.state['clean_description']}".lower()
@@ -157,13 +201,16 @@ def _node_2_classification(db: Session, ctx: PipelineContext) -> AgentOutputEnve
                 if chosen:
                     break
 
+    confidence = (
+        ai_confidence if (llm_used and ai_confidence is not None) else (0.88 if chosen else 0.35)
+    )
     ctx.state["classified_category"] = chosen
     ctx.state["actual_provider"] = provider_used
     ctx.state["actual_model"] = model_used
     ctx.state["ai_summary"] = ai_summary
-    confidence = (
-        ai_confidence if (llm_used and ai_confidence is not None) else (0.88 if chosen else 0.35)
-    )
+    ctx.state["llm_used"] = llm_used
+    ctx.state["classification_confidence"] = confidence
+
     flags = [] if chosen else ["ambiguous_category"]
     if llm_used:
         summary_text = ai_summary or (
@@ -198,7 +245,8 @@ def _node_3_rag_context(
     ctx: PipelineContext,
     ai_run_id: uuid.UUID,
 ) -> AgentOutputEnvelope:
-    query_tokens = tokenize_text(f"{ctx.state['clean_title']} {ctx.state['clean_description']}")
+    query_text = f"{ctx.state['clean_title']} {ctx.state['clean_description']}"
+    query_tokens = tokenize_text(query_text)
     cat: Category | None = ctx.state.get("classified_category")
 
     stmt = select(DemoHistoricalGrievance)
@@ -206,13 +254,60 @@ def _node_3_rag_context(
         stmt = stmt.where(DemoHistoricalGrievance.category_id == cat.id)
     candidates = db.scalars(stmt.limit(120)).all()
 
+    query_vec, emb_model = generate_embedding(query_text)
+    ctx.state["query_embedding"] = query_vec
+
     scored: list[tuple[float, DemoHistoricalGrievance]] = []
-    for row in candidates:
-        score = jaccard_similarity(query_tokens, tokenize_text(row.complaint_text))
-        if score > 0.0:
-            scored.append((score, row))
+    retrieval_method = "lexical_fallback"
+
+    if query_vec is not None:
+        emb_rows = []
+        cand_map = {c.source_grievance_id: c for c in candidates}
+        if candidates:
+            emb_rows = db.scalars(
+                select(HistoricalCaseEmbedding).where(
+                    HistoricalCaseEmbedding.source_dataset == "mock_grievance_history",
+                    HistoricalCaseEmbedding.source_record_id.in_(list(cand_map.keys())),
+                )
+            ).all()
+        if not emb_rows:
+            # Also search cross-category embeddings so semantic RAG catches misclassified/
+            # cross-language precedents before falling back to lexical matching.
+            emb_rows = db.scalars(
+                select(HistoricalCaseEmbedding)
+                .where(HistoricalCaseEmbedding.source_dataset == "mock_grievance_history")
+                .limit(120)
+            ).all()
+            if emb_rows:
+                rec_ids = [r.source_record_id for r in emb_rows]
+                for extra in db.scalars(
+                    select(DemoHistoricalGrievance).where(
+                        DemoHistoricalGrievance.source_grievance_id.in_(rec_ids)
+                    )
+                ).all():
+                    cand_map[extra.source_grievance_id] = extra
+        emb_map = {r.source_record_id: r.embedding_json for r in emb_rows if r.embedding_json}
+        if emb_map:
+            for rec_id, vec in emb_map.items():
+                row = cand_map.get(rec_id)
+                if row is None:
+                    continue
+                score = cosine_similarity(query_vec, vec)
+                if score >= 0.35:
+                    scored.append((score, row))
+            if scored:
+                retrieval_method = "semantic_embedding"
+
+    if not scored:
+        retrieval_method = "lexical_fallback"
+        for row in candidates:
+            score = jaccard_similarity(query_tokens, tokenize_text(row.complaint_text))
+            if score > 0.0:
+                scored.append((score, row))
+
     scored.sort(key=lambda item: item[0], reverse=True)
     top_hits = scored[:3]
+    ctx.state["retrieval_method"] = retrieval_method
 
     refs: list[str] = []
     rag_items: list[dict[str, Any]] = []
@@ -234,6 +329,7 @@ def _node_3_rag_context(
                 "source_record_id": row.source_grievance_id,
                 "score": score,
                 "data_origin": row.data_origin,
+                "retrieval_method": retrieval_method,
                 "note": "Supporting context only — never overrides policy.",
             }
         )
@@ -244,8 +340,16 @@ def _node_3_rag_context(
         confidence=top_hits[0][0] if top_hits else 0.0,
         uncertainty_flags=[] if top_hits else ["no_historical_precedent"],
         references=refs,
-        summary=f"Retrieved {len(top_hits)} supporting synthetic precedent(s).",
-        data={"hits": rag_items, "supporting_context_only": True},
+        summary=(
+            f"Retrieved {len(top_hits)} supporting precedent(s) via "
+            f"{retrieval_method.replace('_', ' ')}."
+        ),
+        data={
+            "hits": rag_items,
+            "retrieval_method": retrieval_method,
+            "embedding_model": emb_model,
+            "supporting_context_only": True,
+        },
     )
 
 
@@ -255,27 +359,67 @@ def _node_4_duplicate_detection(
     ctx: PipelineContext,
     ai_run_id: uuid.UUID,
 ) -> AgentOutputEnvelope:
-    """Staff-only duplicate candidate detection — NEVER deletes IDs or exposes to citizens!"""
-    query_tokens = tokenize_text(f"{ctx.state['clean_title']} {ctx.state['clean_description']}")
+    """Staff-only duplicate candidate detection (semantic/lexical + GPS Haversine + temporal)."""
+    query_text = f"{ctx.state['clean_title']} {ctx.state['clean_description']}"
+    query_tokens = tokenize_text(query_text)
+    query_vec: list[float] | None = ctx.state.get("query_embedding")
+    my_loc = db.scalar(select(GrievanceLocation).where(GrievanceLocation.grievance_id == grv.id))
+
     peers = db.scalars(
         select(Grievance)
         .where(Grievance.id != grv.id)
         .order_by(Grievance.submitted_at.desc())
-        .limit(100)
+        .limit(80)
     ).all()
+
+    peer_locs: dict[uuid.UUID, GrievanceLocation] = {}
+    if peers:
+        peer_ids = [p.id for p in peers]
+        for loc in db.scalars(
+            select(GrievanceLocation).where(GrievanceLocation.grievance_id.in_(peer_ids))
+        ).all():
+            peer_locs[loc.grievance_id] = loc
 
     linked_refs: list[str] = []
     candidates_out: list[dict[str, Any]] = []
     now = datetime.now(UTC)
+    used_semantic = False
 
     for peer in peers:
-        sem = jaccard_similarity(
-            query_tokens,
-            tokenize_text(f"{peer.title} {peer.description_original}"),
-        )
+        peer_text = f"{peer.title} {peer.description_original}"
+        sem = jaccard_similarity(query_tokens, tokenize_text(peer_text))
+        method = "lexical"
+
+        # If query has an embedding and either peer shares language difference or lexical is close,
+        # also consult peer semantic vector to catch cross-language Marathi/Hindi/English repeats!
+        if query_vec is not None and (
+            sem >= 0.15 or peer.description_language != grv.description_language
+        ):
+            peer_vec, _ = generate_embedding(peer_text)
+            if peer_vec is not None:
+                cos = cosine_similarity(query_vec, peer_vec)
+                if cos > sem:
+                    sem = cos
+                    method = "semantic_embedding"
+                    used_semantic = True
+
         if sem < 0.25:
             continue
-        geo = 1.0 if (grv.jurisdiction_id and grv.jurisdiction_id == peer.jurisdiction_id) else 0.3
+
+        peer_loc = peer_locs.get(peer.id)
+        distance_m = haversine_meters(
+            my_loc.latitude if my_loc else None,
+            my_loc.longitude if my_loc else None,
+            peer_loc.latitude if peer_loc else None,
+            peer_loc.longitude if peer_loc else None,
+        )
+        if distance_m is not None:
+            geo = 1.0 if distance_m <= 500 else (0.75 if distance_m <= 2000 else 0.25)
+        elif grv.jurisdiction_id and grv.jurisdiction_id == peer.jurisdiction_id:
+            geo = 0.65
+        else:
+            geo = 0.2
+
         peer_time = ensure_utc(peer.submitted_at) or now
         age_days = abs((now - peer_time).days)
         temporal = 1.0 if age_days <= 3 else (0.5 if age_days <= 14 else 0.2)
@@ -310,7 +454,9 @@ def _node_4_duplicate_detection(
                 "combined_score": combined,
                 "semantic_score": sem,
                 "geo_score": geo,
+                "geo_distance_m": distance_m,
                 "temporal_score": temporal,
+                "matching_method": method,
             }
         )
 
@@ -321,18 +467,14 @@ def _node_4_duplicate_detection(
         references=linked_refs,
         summary=(
             f"Flagged {len(candidates_out)} duplicate candidate(s) for staff review "
-            "(no grievance deleted; hidden from citizens)."
+            f"({'semantic+GPS' if used_semantic else 'lexical+GPS'}; no ID deleted)."
         ),
         data={"staff_only": True, "candidates": candidates_out},
     )
 
 
 def _node_5_policy_gate(db: Session, ctx: PipelineContext) -> AgentOutputEnvelope:
-    """
-    Deterministic Policy & Compliance Gate:
-    Reads sensitive / identity_hiding / auto_resolution_allowed STRICTLY from DB!
-    Prompt-injection flags or provider outages ALWAYS force HITL human review.
-    """
+    """Deterministic Policy & Compliance Gate — reads safety flags strictly from DB."""
     cat: Category | None = ctx.state.get("classified_category")
     policy: CategoryPolicyVersion | None = None
     if cat is not None:
@@ -404,26 +546,155 @@ def _node_5_policy_gate(db: Session, ctx: PipelineContext) -> AgentOutputEnvelop
     )
 
 
-def _node_6_priority_sla(ctx: PipelineContext) -> AgentOutputEnvelope:
+def _node_6_priority_sla(db: Session, grv: Grievance, ctx: PipelineContext) -> AgentOutputEnvelope:
+    """Workload-aware delay prediction from live queue depth, staff count & SLA history."""
     policy: CategoryPolicyVersion | None = ctx.state.get("policy_version")
+    cat: Category | None = ctx.state.get("classified_category")
     priority = policy.default_priority.value if policy else PriorityLevel.MEDIUM.value
-    sla_days = policy.sla_days if policy else 7
-    breach_risk = "HIGH" if priority in {"HIGH", "CRITICAL"} or sla_days <= 2 else "LOW"
+    sla_days = int(policy.sla_days) if policy else 7
+
+    target_dept_id = cat.responsible_department_id if cat else grv.department_id
+    open_statuses = (
+        GrievanceStatus.SUBMITTED,
+        GrievanceStatus.UNDER_AI_ANALYSIS,
+        GrievanceStatus.PENDING_OFFICER_REVIEW,
+        GrievanceStatus.ASSIGNED,
+        GrievanceStatus.IN_PROGRESS,
+        GrievanceStatus.REOPENED,
+    )
+    open_queue_count = (
+        int(
+            db.scalar(
+                select(func.count(Grievance.id)).where(
+                    Grievance.department_id == target_dept_id,
+                    Grievance.status.in_(open_statuses),
+                )
+            )
+            or 0
+        )
+        if target_dept_id
+        else 0
+    )
+
+    local_role = db.scalar(select(Role).where(Role.code == RoleCode.DISTRICT_MUNICIPAL_ADMIN))
+    active_staff_count = (
+        int(
+            db.scalar(
+                select(func.count(UserRoleAssignment.id))
+                .join(User, User.id == UserRoleAssignment.user_id)
+                .where(
+                    UserRoleAssignment.role_id == local_role.id,
+                    UserRoleAssignment.status == "ACTIVE",
+                    User.account_status == AccountStatus.ACTIVE,
+                )
+            )
+            or 0
+        )
+        if local_role
+        else 0
+    )
+    effective_staff = max(1, active_staff_count)
+    load_ratio = round(open_queue_count / effective_staff, 2)
+
+    # Historical average resolution time (hours) for same category
+    resolved_durations: list[float] = []
+    if cat is not None:
+        rows = db.execute(
+            select(
+                Grievance.submitted_at,
+                func.coalesce(ResolutionRecord.verified_at, ResolutionRecord.submitted_at),
+            )
+            .join(ResolutionRecord, ResolutionRecord.grievance_id == Grievance.id)
+            .where(Grievance.category_id == cat.id, Grievance.submitted_at.is_not(None))
+            .limit(50)
+        ).all()
+        for sub_at, res_at in rows:
+            s = ensure_utc(sub_at)
+            r = ensure_utc(res_at)
+            if s and r and r > s:
+                resolved_durations.append((r - s).total_seconds() / 3600.0)
+    avg_res_hours = (
+        round(sum(resolved_durations) / len(resolved_durations), 1)
+        if resolved_durations
+        else round(sla_days * 16.0, 1)
+    )
+
+    total_slas = int(db.scalar(select(func.count(SlaInstance.id))) or 0)
+    breached_slas = int(
+        db.scalar(select(func.count(SlaInstance.id)).where(SlaInstance.state == SlaState.BREACHED))
+        or 0
+    )
+    breach_rate = round(breached_slas / total_slas, 3) if total_slas > 0 else 0.0
+
+    # Combine transparent, auditable delay risk factors into [0.05, 0.95]
+    score = 0.15
+    factors: list[str] = []
+    if priority == PriorityLevel.CRITICAL.value:
+        score += 0.35
+        factors.append("CRITICAL priority case")
+    elif priority == PriorityLevel.HIGH.value:
+        score += 0.22
+        factors.append("HIGH priority case")
+    if sla_days <= 2:
+        score += 0.20
+        factors.append(f"Tight SLA window ({sla_days}d)")
+    if load_ratio >= 10:
+        score += 0.28
+        factors.append(f"High department load ({open_queue_count} open / {effective_staff} staff)")
+    elif load_ratio >= 4:
+        score += 0.15
+        factors.append(f"Moderate queue load ({open_queue_count} open / {effective_staff} staff)")
+    if breach_rate >= 0.25:
+        score += 0.18
+        factors.append(f"Elevated SLA breach rate ({int(breach_rate * 100)}%)")
+    elif breach_rate > 0:
+        score += 0.08
+        factors.append(f"Historical breach rate ({int(breach_rate * 100)}%)")
+    if not factors:
+        factors.append("Normal queue load and SLA window")
+
+    breach_prob = round(max(0.05, min(0.95, score)), 2)
+    if breach_prob >= 0.75:
+        breach_risk = "CRITICAL"
+    elif breach_prob >= 0.55:
+        breach_risk = "HIGH"
+    elif breach_prob >= 0.30:
+        breach_risk = "MEDIUM"
+    else:
+        breach_risk = "LOW"
+
+    estimated_delay_days = round(max(0.0, (breach_prob - 0.35) * sla_days * 0.8), 1)
+    start_ts = ensure_utc(grv.submitted_at) or datetime.now(UTC)
+    pre_breach_at = (start_ts + timedelta(hours=sla_days * 24 * 0.75)).isoformat()
+
+    forecast = {
+        "advisory_priority": priority,
+        "breach_risk_forecast": breach_risk,
+        "breach_probability": breach_prob,
+        "estimated_delay_days": estimated_delay_days,
+        "official_sla_days": sla_days,
+        "pre_breach_warning_at": pre_breach_at,
+        "open_queue_count": open_queue_count,
+        "active_staff_count": active_staff_count,
+        "load_ratio": load_ratio,
+        "avg_resolution_hours": avg_res_hours,
+        "historical_breach_rate": breach_rate,
+        "forecast_factors": factors,
+        "is_forecast_only": True,
+    }
+    ctx.state["delay_forecast"] = forecast
+
     return AgentOutputEnvelope(
         correlation_id=ctx.correlation_id,
         agent_name="priority_sla_node",
-        confidence=0.9 if policy else 0.5,
-        references=[f"policy:sla_days={sla_days}"],
+        confidence=0.88 if resolved_durations else 0.72,
+        uncertainty_flags=["high_delay_risk"] if breach_risk in {"HIGH", "CRITICAL"} else [],
+        references=[f"policy:sla_days={sla_days}", f"queue_load:{load_ratio}"],
         summary=(
-            f"Advisory priority {priority}; breach-risk forecast {breach_risk} "
-            "(separate from official SLA)."
+            f"Priority {priority}; breach risk {breach_risk} ({int(breach_prob * 100)}%, "
+            f"est. +{estimated_delay_days}d delay; {open_queue_count} open in dept)."
         ),
-        data={
-            "advisory_priority": priority,
-            "breach_risk_forecast": breach_risk,
-            "official_sla_days": sla_days,
-            "is_forecast_only": True,
-        },
+        data=forecast,
     )
 
 
@@ -436,6 +707,8 @@ def _node_7_department_routing(
     ambiguous = dept is None or jur is None
     if ambiguous:
         ctx.state["human_review_required"] = True
+    ctx.state["routed_department"] = dept
+    ctx.state["routed_jurisdiction"] = jur
     return AgentOutputEnvelope(
         correlation_id=ctx.correlation_id,
         agent_name="department_routing_node",
@@ -455,17 +728,169 @@ def _node_7_department_routing(
     )
 
 
+def _pick_least_loaded_local_admin(db: Session, jurisdiction_id: uuid.UUID | None) -> User | None:
+    local_role = db.scalar(select(Role).where(Role.code == RoleCode.DISTRICT_MUNICIPAL_ADMIN))
+    if local_role is None:
+        return None
+    stmt = (
+        select(User)
+        .join(UserRoleAssignment, UserRoleAssignment.user_id == User.id)
+        .where(
+            UserRoleAssignment.role_id == local_role.id,
+            UserRoleAssignment.status == "ACTIVE",
+            User.account_status == AccountStatus.ACTIVE,
+        )
+    )
+    if jurisdiction_id is not None:
+        scoped = db.scalars(
+            stmt.join(
+                JurisdictionScope,
+                JurisdictionScope.role_assignment_id == UserRoleAssignment.id,
+            ).where(JurisdictionScope.jurisdiction_id == jurisdiction_id)
+        ).all()
+        candidates = scoped or db.scalars(stmt).all()
+    else:
+        candidates = db.scalars(stmt).all()
+    if not candidates:
+        return None
+
+    best_user: User | None = None
+    best_load = 10**9
+    for candidate in candidates:
+        load = int(
+            db.scalar(
+                select(func.count(Assignment.id)).where(
+                    Assignment.assignee_user_id == candidate.id,
+                    Assignment.active.is_(True),
+                    Assignment.assignment_type == AssignmentType.PRIMARY,
+                )
+            )
+            or 0
+        )
+        if load < best_load:
+            best_load = load
+            best_user = candidate
+    return best_user
+
+
 def _node_8_action_workflow(
     db: Session,
     grv: Grievance,
     ctx: PipelineContext,
     ai_run_id: uuid.UUID,
 ) -> AgentOutputEnvelope:
+    settings = get_settings()
     human_review = bool(ctx.state.get("human_review_required", True))
+    routed_dept: Department | None = ctx.state.get("routed_department")
+    llm_used = bool(ctx.state.get("llm_used", False))
+    conf = float(ctx.state.get("classification_confidence", 0.0))
+
+    existing_primary = db.scalar(
+        select(Assignment).where(
+            Assignment.grievance_id == grv.id,
+            Assignment.active.is_(True),
+            Assignment.assignment_type == AssignmentType.PRIMARY,
+        )
+    )
+    can_auto_execute = bool(
+        settings.ai_autonomous_actions_enabled
+        and not human_review
+        and llm_used
+        and conf >= settings.ai_autonomous_min_confidence
+        and routed_dept is not None
+        and grv.status == GrievanceStatus.SUBMITTED
+        and existing_primary is None
+    )
+
     action_type = "ROUTE_TO_HUMAN_REVIEW" if human_review else "RECORD_ADVISORY_RECOMMENDATION"
+    outcome = "PROPOSED_SAFE"
+    assigned_name: str | None = None
+
+    if can_auto_execute and routed_dept is not None:
+        assignee = _pick_least_loaded_local_admin(db, grv.jurisdiction_id)
+        now = datetime.now(UTC)
+        grv.department_id = routed_dept.id
+        if assignee is not None:
+            from_status = grv.status
+            grv.status = GrievanceStatus.ASSIGNED
+            grv.version = int(grv.version or 1) + 1
+            db.add(
+                Assignment(
+                    grievance_id=grv.id,
+                    department_id=routed_dept.id,
+                    assignee_user_id=assignee.id,
+                    assignment_type=AssignmentType.PRIMARY,
+                    reason="Autonomous AI dispatch (policy-cleared, high confidence).",
+                    started_at=now,
+                    active=True,
+                )
+            )
+            db.add(
+                GrievanceStatusHistory(
+                    grievance_id=grv.id,
+                    from_status=from_status,
+                    to_status=GrievanceStatus.ASSIGNED,
+                    actor_type=ActorType.AI_SYSTEM,
+                    reason_code="AI_AUTO_DISPATCH",
+                    reason_text=f"Auto-routed to {routed_dept.name} ({assignee.display_name}).",
+                    metadata_json={"confidence": conf, "ai_run_id": str(ai_run_id)},
+                    created_at=now,
+                )
+            )
+            db.add(
+                Notification(
+                    user_id=assignee.id,
+                    grievance_id=grv.id,
+                    event_type="AI_AUTONOMOUS_DISPATCH",
+                    channel=NotificationChannel.IN_APP,
+                    payload_safe_json={
+                        "public_reference": grv.public_reference,
+                        "department": routed_dept.name,
+                        "confidence": conf,
+                    },
+                    status="PENDING",
+                )
+            )
+            if assignee.email_normalized:
+                try:
+                    send_email(
+                        to_email=assignee.email_normalized,
+                        subject=f"JanMitra Auto-Assigned — {grv.public_reference}",
+                        body_text=(
+                            f"A policy-cleared grievance has been assigned to you:\n"
+                            f"Grievance ID: {grv.public_reference}\n"
+                            f"Department: {routed_dept.name}\n"
+                        ),
+                        template_kind="ai_auto_dispatch",
+                    )
+                except Exception:
+                    pass
+            action_type = "AUTONOMOUS_ROUTE_AND_ASSIGN"
+            assigned_name = assignee.display_name
+        else:
+            grv.version = int(grv.version or 1) + 1
+            action_type = "AUTONOMOUS_DEPARTMENT_ROUTE"
+
+        db.add(
+            AuditEvent(
+                actor_type=ActorType.AI_SYSTEM,
+                action=action_type,
+                entity_type="grievance",
+                entity_id=str(grv.id),
+                after_json={
+                    "public_reference": grv.public_reference,
+                    "department": routed_dept.name,
+                    "assigned_to": assigned_name,
+                    "confidence": conf,
+                },
+                correlation_id=ctx.correlation_id,
+                outcome="SUCCESS",
+            )
+        )
+        outcome = "EXECUTED_SAFE"
+
     idem_key = f"ai-act-{ai_run_id}-{action_type}"
     req_hash = hashlib.sha256(f"{grv.id}:{action_type}".encode()).hexdigest()
-
     db.add(
         AiActionExecution(
             ai_run_id=ai_run_id,
@@ -473,17 +898,21 @@ def _node_8_action_workflow(
             target_type="grievance",
             target_id=str(grv.id),
             request_hash=req_hash,
-            outcome="PROPOSED_SAFE",
+            outcome=outcome,
             idempotency_key=idem_key,
         )
     )
     ai_note = ctx.state.get("ai_rationale") or ctx.state.get("ai_summary")
-    base_rationale = (
-        "Policy Gate routed case to mandatory human review."
-        if human_review
-        else "Advisory routing suggestion recorded without altering official status."
-    )
+    if outcome == "EXECUTED_SAFE":
+        base_rationale = (
+            f"Autonomously executed {action_type} (policy-cleared, conf {int(conf * 100)}%)."
+        )
+    elif human_review:
+        base_rationale = "Policy Gate routed case to mandatory human review."
+    else:
+        base_rationale = "Advisory routing suggestion recorded without altering official status."
     rationale_summary = f"{base_rationale} {ai_note}" if ai_note else base_rationale
+
     db.add(
         AiRecommendation(
             ai_run_id=ai_run_id,
@@ -491,25 +920,40 @@ def _node_8_action_workflow(
             recommendation_type="ROUTING_AND_POLICY",
             proposed_value={
                 "action_type": action_type,
+                "outcome": outcome,
+                "assigned_to": assigned_name,
                 "human_review_required": human_review,
                 "auto_resolution_allowed": bool(ctx.state.get("auto_resolution_allowed", False)),
                 "rule_ids": ctx.state.get("rule_ids", []),
                 "provider_used": ctx.state.get("actual_provider", "deterministic_fallback"),
                 "model_used": ctx.state.get("actual_model", "rule-engine-v1"),
             },
-            confidence=1.0 if human_review else 0.88,
+            confidence=conf if outcome == "EXECUTED_SAFE" else (1.0 if human_review else 0.88),
             rationale_summary=rationale_summary[:500],
             policy_rule_ref=",".join(ctx.state.get("rule_ids", [])) or None,
-            review_state=ReviewState.PENDING if human_review else ReviewState.NOT_REQUIRED,
+            review_state=(
+                ReviewState.PENDING
+                if human_review
+                else (
+                    ReviewState.APPROVED
+                    if outcome == "EXECUTED_SAFE"
+                    else ReviewState.NOT_REQUIRED
+                )
+            ),
         )
     )
     return AgentOutputEnvelope(
         correlation_id=ctx.correlation_id,
         agent_name="action_workflow_node",
-        confidence=1.0,
+        confidence=conf if outcome == "EXECUTED_SAFE" else 1.0,
         references=[f"ai_action:{idem_key}"],
-        summary=f"Recorded safe allowlisted action proposal: {action_type}.",
-        data={"action_type": action_type, "human_review_required": human_review},
+        summary=f"{outcome}: {action_type}" + (f" -> {assigned_name}" if assigned_name else ""),
+        data={
+            "action_type": action_type,
+            "outcome": outcome,
+            "assigned_to": assigned_name,
+            "human_review_required": human_review,
+        },
     )
 
 
@@ -531,13 +975,13 @@ def execute_eight_node_pipeline(
     run = AiRun(
         grievance_id=grv.id,
         trigger_type=trigger_type,
-        workflow_version="langgraph-8node-v1",
+        workflow_version=WORKFLOW_VERSION,
         provider="deterministic_fallback",
         model="rule-engine-v1",
         status="RUNNING",
         trace_id=f"jm-trace-{uuid.uuid4().hex[:12]}" if settings.observability_configured else None,
         input_hash=input_hash,
-        output_schema_version="v1",
+        output_schema_version="v2",
         started_at=datetime.now(UTC),
     )
     db.add(run)
@@ -560,7 +1004,7 @@ def execute_eight_node_pipeline(
         (3, "rag_context", lambda: _node_3_rag_context(db, ctx, run.id)),
         (4, "duplicate_detection", lambda: _node_4_duplicate_detection(db, grv, ctx, run.id)),
         (5, "policy_gate", lambda: _node_5_policy_gate(db, ctx)),
-        (6, "priority_sla", lambda: _node_6_priority_sla(ctx)),
+        (6, "priority_sla", lambda: _node_6_priority_sla(db, grv, ctx)),
         (7, "department_routing", lambda: _node_7_department_routing(db, grv, ctx)),
         (8, "action_workflow", lambda: _node_8_action_workflow(db, grv, ctx, run.id)),
     ]
@@ -600,7 +1044,7 @@ def execute_eight_node_pipeline(
     if run.trace_id and settings.observability_configured:
         emit_langfuse_trace(
             trace_id=run.trace_id,
-            name="janmitra_8node_pipeline",
+            name="janmitra_8node_pipeline_v2",
             metadata={
                 "public_reference": grv.public_reference,
                 "workflow_version": run.workflow_version,
@@ -612,6 +1056,8 @@ def execute_eight_node_pipeline(
             output_summary={
                 "status": run.status,
                 "human_review_required": bool(ctx.state.get("human_review_required")),
+                "retrieval_method": ctx.state.get("retrieval_method"),
+                "delay_forecast": ctx.state.get("delay_forecast"),
                 "rule_ids": ctx.state.get("rule_ids", []),
             },
         )
@@ -636,6 +1082,9 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
         .order_by(RagRetrieval.rank.asc())
     ).all()
     recs = db.scalars(select(AiRecommendation).where(AiRecommendation.ai_run_id == run.id)).all()
+    actions = db.scalars(
+        select(AiActionExecution).where(AiActionExecution.ai_run_id == run.id)
+    ).all()
     dups = (
         db.scalars(
             select(DuplicateCandidate).where(
@@ -647,6 +1096,15 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
     )
     grv = db.get(Grievance, run.grievance_id) if run.grievance_id else None
 
+    delay_forecast = None
+    retrieval_method = None
+    for s in steps:
+        data_blob = (s.output_json or {}).get("data") or {}
+        if s.step_name == "priority_sla" and isinstance(data_blob, dict):
+            delay_forecast = data_blob
+        elif s.step_name == "rag_context" and isinstance(data_blob, dict):
+            retrieval_method = data_blob.get("retrieval_method")
+
     return {
         "id": str(run.id),
         "grievance_public_reference": grv.public_reference if grv else None,
@@ -657,9 +1115,12 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
         "status": run.status,
         "observability_configured": settings.observability_configured,
         "trace_id": run.trace_id,
-        "trace_url": None,  # Never fabricate public Langfuse/LangSmith URLs!
+        "trace_url": None,
         "started_at": ensure_utc(run.started_at).isoformat(),  # type: ignore[union-attr]
         "completed_at": ensure_utc(run.completed_at).isoformat() if run.completed_at else None,
+        "retrieval_method": retrieval_method,
+        "delay_forecast": delay_forecast,
+        "autonomous_action_outcome": actions[-1].outcome if actions else None,
         "steps": [
             {
                 "sequence_no": s.sequence_no,

@@ -1517,15 +1517,13 @@ def tech_health_dashboard(request: Request, db: DbDep, _ctx: OpsDep) -> dict[str
 
 @main_admin_router.post("/admin/main/tech/vector-reindex")
 def trigger_vector_reindex(request: Request, db: DbDep, ctx: OpsDep) -> dict[str, Any]:
+    from app.services.embedding_service import sync_historical_embeddings
+
     settings = get_settings()
-    dialect = db.bind.dialect.name if db.bind is not None else "unknown"
+    sync_result = sync_historical_embeddings(db, limit=120)
     historical_count = int(db.scalar(select(func.count(DemoHistoricalGrievance.id))) or 0)
     embedding_count = int(db.scalar(select(func.count(HistoricalCaseEmbedding.id))) or 0)
-    mode = (
-        "queued"
-        if dialect == "postgresql" and settings.embedding_provider
-        else "skipped_no_pgvector_or_embedding_key"
-    )
+    mode = str(sync_result.get("mode", "skipped_no_embedding_key"))
     db.add(
         AuditEvent(
             actor_type=ActorType.DEVELOPER_MAIN_ADMIN,
@@ -1537,6 +1535,9 @@ def trigger_vector_reindex(request: Request, db: DbDep, ctx: OpsDep) -> dict[str
                 "mode": mode,
                 "historical_cases": historical_count,
                 "embeddings": embedding_count,
+                "embedded_new": sync_result.get("embedded_new", 0),
+                "skipped_existing": sync_result.get("skipped_existing", 0),
+                "failed": sync_result.get("failed", 0),
             },
             correlation_id=_cid(request),
             outcome="SUCCESS",
@@ -1546,13 +1547,20 @@ def trigger_vector_reindex(request: Request, db: DbDep, ctx: OpsDep) -> dict[str
     return make_success_response(
         data={
             "mode": mode,
+            "model": sync_result.get("model"),
             "historical_cases": historical_count,
             "embeddings": embedding_count,
+            "embedded_new": sync_result.get("embedded_new", 0),
+            "skipped_existing": sync_result.get("skipped_existing", 0),
+            "failed": sync_result.get("failed", 0),
         },
         message=(
-            "Vector re-index audit recorded (skipped: pgvector/embedding provider unset)."
-            if mode != "queued"
-            else "Vector re-index requested."
+            "Vector re-index skipped: configure GEMINI_API_KEY or OPENAI_API_KEY."
+            if mode == "skipped_no_embedding_key"
+            else (
+                f"Vector re-index complete: {sync_result.get('embedded_new', 0)} new, "
+                f"{sync_result.get('skipped_existing', 0)} cached."
+            )
         ),
         correlation_id=_cid(request),
         schema_version=settings.schema_version,

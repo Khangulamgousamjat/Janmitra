@@ -1,0 +1,24 @@
+name: JanMitra Proactive SLA Escalation Cron
+
+on:
+  schedule:
+    - cron: "15 * * * *" # Every hour at :15 UTC
+  workflow_dispatch:
+
+jobs:
+  run-sla-sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger PRE_BREACH_75 + SLA_BREACH Escalation Sweep
+        env:
+          API_BASE_URL: ${{ vars.JANMITRA_API_BASE_URL || 'https://janmitra-gzz8.onrender.com' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET GitHub repository secret is not configured — skipping."
+            exit 0
+          fi
+          curl --fail-with-body -sS -X POST \
+            -H "X-Cron-Secret: $CRON_SECRET" \
+            -H "Accept: application/json" \
+            "$API_BASE_URL/api/v1/internal/cron/sla-escalations"

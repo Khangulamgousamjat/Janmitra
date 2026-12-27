@@ -79,6 +79,19 @@ export interface AgentRunDetail {
   trace_url: string | null;
   started_at: string;
   completed_at: string | null;
+  retrieval_method?: string | null;
+  autonomous_action_outcome?: string | null;
+  delay_forecast?: {
+    advisory_priority: string;
+    breach_risk_forecast: string;
+    breach_probability: number;
+    estimated_delay_days: number;
+    official_sla_days: number;
+    open_queue_count: number;
+    active_staff_count: number;
+    avg_resolution_hours: number;
+    forecast_factors: string[];
+  } | null;
   steps: {
     sequence_no: number;
     step_name: string;

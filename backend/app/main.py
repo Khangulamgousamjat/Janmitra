@@ -1,5 +1,7 @@
 import logging
+import threading
 import uuid
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -23,15 +25,53 @@ def _correlation_id(request: Request) -> str:
     return getattr(request.state, "correlation_id", str(uuid.uuid4()))
 
 
+def _start_sla_scheduler_if_enabled():
+    """Optional daemon thread running idempotent 75% pre-breach + breach checks when enabled."""
+    settings = get_settings()
+    interval_mins = int(settings.auto_escalation_interval_minutes or 0)
+    if interval_mins <= 0:
+        return None, None
+    stop_event = threading.Event()
+
+    def _loop() -> None:
+        from app.db.session import get_session_factory
+        from app.services.workflow_service import run_idempotent_sla_escalations
+
+        while not stop_event.wait(interval_mins * 60):
+            try:
+                factory = get_session_factory()
+                with factory() as db:
+                    res = run_idempotent_sla_escalations(
+                        db, correlation_id=f"cron-{uuid.uuid4().hex[:8]}"
+                    )
+                    logger.info("auto_sla_sweep=%s", res)
+            except Exception as exc:
+                logger.warning("auto_sla_sweep_failed=%s", type(exc).__name__)
+
+    t = threading.Thread(target=_loop, daemon=True, name="janmitra-sla-scheduler")
+    t.start()
+    return stop_event, t
+
+
 def create_app() -> FastAPI:
     configure_logging()
     settings = get_settings()
+
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI):
+        stop_event, _thread = _start_sla_scheduler_if_enabled()
+        try:
+            yield
+        finally:
+            if stop_event is not None:
+                stop_event.set()
 
     app = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
         docs_url="/docs" if settings.app_env != "production" else None,
         redoc_url="/redoc" if settings.app_env != "production" else None,
+        lifespan=_lifespan,
     )
 
     # Starlette executes middleware in LIFO order:
