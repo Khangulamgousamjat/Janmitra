@@ -32,3 +32,4 @@ export * from "./modals/ScopedAccountsModal";
 export * from "./notification/BrandToast";
 export * from "./state/DefensiveStates";
 export * from "./state/NotFoundState";
+export * from "./ui/AutoText";

@@ -1,21 +1,78 @@
 import { JANMITRA_API_PATHS, type LocaleCode } from "@janmitra/shared";
 import { apiRequest } from "@/lib/apiClient";
 
+const STORAGE_CACHE_KEY = "jm_i18n_cache_v1";
+const MAX_CACHE_ENTRIES = 1500;
+
 const clientCache = new Map<string, string>();
+let storageLoaded = false;
+let persistTimer: number | null = null;
+
+function ensureCacheLoaded(): void {
+  if (storageLoaded || typeof window === "undefined") return;
+  storageLoaded = true;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    if (!parsed || typeof parsed !== "object") return;
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === "string") {
+        clientCache.set(k, v);
+      }
+    }
+  } catch {
+    // Ignore storage read / JSON errors; keep in-memory cache working.
+  }
+}
+
+function schedulePersist(): void {
+  if (typeof window === "undefined") return;
+  if (persistTimer !== null) return;
+  persistTimer = window.setTimeout(() => {
+    persistTimer = null;
+    try {
+      // Bound cache size cleanly (FIFO eviction of oldest keys).
+      if (clientCache.size > MAX_CACHE_ENTRIES) {
+        const dropCount = clientCache.size - MAX_CACHE_ENTRIES;
+        const iter = clientCache.keys();
+        for (let i = 0; i < dropCount; i += 1) {
+          const next = iter.next();
+          if (next.done) break;
+          clientCache.delete(next.value);
+        }
+      }
+      const obj: Record<string, string> = {};
+      clientCache.forEach((v, k) => {
+        obj[k] = v;
+      });
+      window.localStorage.setItem(STORAGE_CACHE_KEY, JSON.stringify(obj));
+    } catch {
+      // Ignore quota errors gracefully.
+    }
+  }, 400);
+}
+
+export function getCachedTranslation(text: string, targetLang: LocaleCode): string | undefined {
+  ensureCacheLoaded();
+  return clientCache.get(`${targetLang}::${text}`);
+}
 
 /**
- * Free on-demand EN / HI / MR translation client (backed by Groq -> Gemini + server cache).
- * Automatically chunks calls <= 35 items & caches per-session in memory for instant repeats.
+ * Free on-demand EN / HI / MR translation client (backed by Groq -> Gemini + server & browser cache).
+ * Automatically chunks calls <= 30 items & persists translations in localStorage for instant reloads.
  */
 export async function translateTexts(
   texts: string[],
   targetLang: LocaleCode,
 ): Promise<string[]> {
   if (texts.length === 0) return [];
+  ensureCacheLoaded();
 
   const output = new Array<string>(texts.length);
   const missingIdx: number[] = [];
   const missingTexts: string[] = [];
+  const seenMissing = new Map<string, number[]>();
 
   for (let i = 0; i < texts.length; i += 1) {
     const raw = texts[i] ?? "";
@@ -26,8 +83,14 @@ export async function translateTexts(
     } else if (cached !== undefined) {
       output[i] = cached;
     } else {
-      missingIdx.push(i);
-      missingTexts.push(raw);
+      const existingList = seenMissing.get(raw);
+      if (existingList) {
+        existingList.push(i);
+      } else {
+        seenMissing.set(raw, [i]);
+        missingIdx.push(i);
+        missingTexts.push(raw);
+      }
     }
   }
 
@@ -46,11 +109,15 @@ export async function translateTexts(
       throw new Error("Could not complete translation. Please retry.");
     }
     for (let j = 0; j < chunk.length; j += 1) {
-      const idx = missingIdx[start + j]!;
+      const original = chunk[j]!;
       const value = translated[j]!;
-      output[idx] = value;
-      clientCache.set(`${targetLang}::${chunk[j]}`, value);
+      clientCache.set(`${targetLang}::${original}`, value);
+      const targets = seenMissing.get(original) ?? [];
+      for (const targetIndex of targets) {
+        output[targetIndex] = value;
+      }
     }
+    schedulePersist();
   }
 
   return output;

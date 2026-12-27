@@ -16,6 +16,7 @@ import {
   UI_DICTIONARIES,
   type UiDictionary,
 } from "@/lib/i18n";
+import { AutoPageTranslator } from "@/components/providers/AutoPageTranslator";
 import { clearCsrfToken } from "@/lib/csrfStore";
 import { subscribeLogoutBroadcast, type LogoutDoor } from "@/lib/logoutChannel";
 import { applyTheme, DEFAULT_THEME_ID, readStoredTheme } from "@/lib/theme";
@@ -129,7 +130,12 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return <AppUiContext.Provider value={value}>{children}</AppUiContext.Provider>;
+  return (
+    <AppUiContext.Provider value={value}>
+      <AutoPageTranslator locale={locale} />
+      {children}
+    </AppUiContext.Provider>
+  );
 }
 
 export function useAppUi(): AppUiContextValue {

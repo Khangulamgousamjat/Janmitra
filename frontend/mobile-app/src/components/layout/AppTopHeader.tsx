@@ -2,6 +2,7 @@ import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { JanMitraLogo } from "@/components/brand/JanMitraLogo";
+import { useAutoTranslate } from "@/components/ui/AutoText";
 import { Elevations, Radii, resolveFont, tabularNums, useAppTheme } from "@/theme";
 
 interface AppTopHeaderProps {
@@ -30,6 +31,9 @@ export function AppTopHeader({
   rightSlot,
 }: AppTopHeaderProps) {
   const { colors, fontsLoaded } = useAppTheme();
+  const translatedTitle = useAutoTranslate(title ?? "");
+  const syncActiveLabel = useAutoTranslate("Sync Active");
+  const offlineLabel = useAutoTranslate("Offline");
 
   return (
     <View
@@ -55,7 +59,7 @@ export function AppTopHeader({
             ]}
             numberOfLines={1}
           >
-            · {title}
+            · {translatedTitle}
           </Text>
         ) : null}
       </View>
@@ -89,7 +93,7 @@ export function AppTopHeader({
                 },
               ]}
             >
-              {isOnline ? "Sync Active" : "Offline"}
+              {isOnline ? syncActiveLabel : offlineLabel}
             </Text>
           </Pressable>
         )}

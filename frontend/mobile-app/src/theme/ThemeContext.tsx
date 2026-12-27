@@ -8,6 +8,7 @@ import {
   type UiThemeId,
 } from "@janmitra/shared";
 import { buildThemeColors, DEFAULT_THEME_ID, type ActiveColors } from "./colors";
+import { hydrateMobileTranslationCache } from "@/services/translateService";
 
 interface AppThemeContextValue {
   themeId: UiThemeId;
@@ -40,6 +41,7 @@ export function AppThemeProvider({
 
   useEffect(() => {
     let active = true;
+    void hydrateMobileTranslationCache();
     Promise.all([
       AsyncStorage.getItem(THEME_STORAGE_KEY),
       AsyncStorage.getItem(LOCALE_STORAGE_KEY),

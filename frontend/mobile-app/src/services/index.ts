@@ -12,3 +12,4 @@ export * from "./safeLogger";
 export * from "./secureTokenService";
 export * from "./staffOpsService";
 export * from "./staffService";
+export * from "./translateService";

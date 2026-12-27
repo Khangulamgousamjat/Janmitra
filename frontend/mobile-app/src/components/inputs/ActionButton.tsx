@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import { useAutoTranslate } from "@/components/ui/AutoText";
 import { Radii, resolveFont, Timings, useAppTheme } from "@/theme";
 
 export type ActionButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "destructive";
@@ -49,6 +50,7 @@ export function ActionButton({
   onAction,
 }: ActionButtonProps) {
   const { colors, fontsLoaded } = useAppTheme();
+  const translatedLabel = useAutoTranslate(typeof children === "string" ? children : null);
   const [phase, setPhase] = useState<"idle" | "loading" | "success">("idle");
   const isExecutingRef = useRef(false);
   const mountedRef = useRef(true);
@@ -148,7 +150,7 @@ export function ActionButton({
             ]}
             numberOfLines={1}
           >
-            {children}
+            {typeof children === "string" ? translatedLabel : children}
           </Text>
         ) : (
           children
