@@ -60,6 +60,31 @@ interface PolicyGateSummary {
   rule_ids: string[];
 }
 
+interface RagContextSummary {
+  top_k?: number;
+  retrieval_method?: string;
+  embedding_model?: string;
+  inbound_embedding_saved?: boolean;
+  evidence_rationale?: string;
+  precedent_synthesis?: {
+    total_retrieved: number;
+    resolved_count: number;
+    human_reviewed_count: number;
+    avg_resolution_days: number | null;
+    sample_resolutions: string[];
+  };
+  hits?: {
+    source_record_id: string;
+    score: number;
+    taluka?: string;
+    status?: string;
+    resolution_text?: string | null;
+    resolution_actor?: string;
+    citizen_feedback?: string | null;
+    sla_days?: number;
+  }[];
+}
+
 interface AgentRunDetail {
   id: string;
   grievance_public_reference: string | null;
@@ -73,6 +98,7 @@ interface AgentRunDetail {
   retrieval_method?: string | null;
   delay_forecast?: DelayForecast | null;
   policy_gate?: PolicyGateSummary | null;
+  rag_context?: RagContextSummary | null;
   autonomous_action_outcome?: string | null;
   steps: AgentRunStep[];
   rag_retrievals: {
@@ -483,9 +509,36 @@ export default function AgentObservabilityPage() {
                 className="rounded-2xl border p-5"
                 style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
               >
-                <h3 className="font-display text-base font-bold">
-                  RAG Supporting Precedents ({selected.rag_retrievals.length})
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-display text-base font-bold">
+                    Case Memory Precedents ({selected.rag_retrievals.length}
+                    {selected.rag_context?.top_k ? ` / top-${selected.rag_context.top_k}` : ""})
+                  </h3>
+                  <span
+                    className="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                    style={{ backgroundColor: "var(--jm-bg-ginger-cream)", color: "var(--jm-primary)" }}
+                  >
+                    Supporting Evidence Only
+                  </span>
+                </div>
+                {selected.rag_context?.evidence_rationale && (
+                  <p className="mt-2 text-xs" style={{ color: "var(--jm-text-secondary)" }}>
+                    {selected.rag_context.evidence_rationale}
+                  </p>
+                )}
+                {selected.rag_context?.precedent_synthesis && (
+                  <p className="tabular-nums mt-1.5 text-[11px] font-semibold" style={{ color: "var(--jm-text-muted)" }}>
+                    Resolved: {selected.rag_context.precedent_synthesis.resolved_count}/
+                    {selected.rag_context.precedent_synthesis.total_retrieved} · Human-reviewed:{" "}
+                    {selected.rag_context.precedent_synthesis.human_reviewed_count}
+                    {selected.rag_context.precedent_synthesis.avg_resolution_days != null
+                      ? ` · Avg resolution: ${selected.rag_context.precedent_synthesis.avg_resolution_days}d`
+                      : ""}
+                    {selected.rag_context.inbound_embedding_saved
+                      ? " · Inbound vector persisted"
+                      : ""}
+                  </p>
+                )}
                 {selected.rag_retrievals.length === 0 ? (
                   <p className="mt-2 text-xs" style={{ color: "var(--jm-text-muted)" }}>
                     No matching historical precedents retrieved for this run.
@@ -506,7 +559,7 @@ export default function AgentObservabilityPage() {
                             #{rag.rank} · {rag.source_record_id}
                           </span>
                           <span className="tabular-nums" style={{ color: "var(--jm-primary)" }}>
-                            score {rag.similarity_score}
+                            {Math.round(rag.similarity_score * 100)}% match
                           </span>
                         </div>
                         <p className="mt-1" style={{ color: "var(--jm-text-secondary)" }}>

@@ -72,6 +72,7 @@ from app.services.embedding_service import (
     cosine_similarity,
     generate_embedding,
     haversine_meters,
+    persist_inbound_embedding,
 )
 from app.services.llm_service import emit_langfuse_trace, generate_structured_json
 
@@ -242,6 +243,7 @@ def _node_2_classification(db: Session, ctx: PipelineContext) -> AgentOutputEnve
 
 def _node_3_rag_context(
     db: Session,
+    grv: Grievance,
     ctx: PipelineContext,
     ai_run_id: uuid.UUID,
 ) -> AgentOutputEnvelope:
@@ -252,10 +254,19 @@ def _node_3_rag_context(
     stmt = select(DemoHistoricalGrievance)
     if cat is not None:
         stmt = stmt.where(DemoHistoricalGrievance.category_id == cat.id)
-    candidates = db.scalars(stmt.limit(120)).all()
+    candidates = db.scalars(stmt.limit(800)).all()
 
     query_vec, emb_model = generate_embedding(query_text)
     ctx.state["query_embedding"] = query_vec
+    inbound_vector_saved = False
+    if query_vec is not None:
+        inbound_vector_saved = persist_inbound_embedding(
+            db,
+            source_record_id=grv.public_reference,
+            text=query_text,
+            vec=query_vec,
+            model_label=emb_model,
+        )
 
     scored: list[tuple[float, DemoHistoricalGrievance]] = []
     retrieval_method = "lexical_fallback"
@@ -271,12 +282,11 @@ def _node_3_rag_context(
                 )
             ).all()
         if not emb_rows:
-            # Also search cross-category embeddings so semantic RAG catches misclassified/
-            # cross-language precedents before falling back to lexical matching.
+            # Also search cross-category embeddings across full history (up to 800 rows).
             emb_rows = db.scalars(
                 select(HistoricalCaseEmbedding)
                 .where(HistoricalCaseEmbedding.source_dataset == "mock_grievance_history")
-                .limit(120)
+                .limit(800)
             ).all()
             if emb_rows:
                 rec_ids = [r.source_record_id for r in emb_rows]
@@ -306,13 +316,37 @@ def _node_3_rag_context(
                 scored.append((score, row))
 
     scored.sort(key=lambda item: item[0], reverse=True)
-    top_hits = scored[:3]
+    top_k = 5
+    top_hits = scored[:top_k]
     ctx.state["retrieval_method"] = retrieval_method
 
     refs: list[str] = []
     rag_items: list[dict[str, Any]] = []
+    resolved_count = 0
+    human_reviewed_count = 0
+    res_days_list: list[int] = []
+    sample_resolutions: list[str] = []
+
     for rank, (score, row) in enumerate(top_hits, start=1):
-        summary = f"[{row.data_origin}] {row.complaint_text[:140]}"
+        if row.status.lower() in {"resolved", "closed"}:
+            resolved_count += 1
+        if row.resolution_actor.upper() == "HUMAN_OFFICER":
+            human_reviewed_count += 1
+        if row.resolution_date and row.submission_date:
+            delta = (row.resolution_date - row.submission_date).days
+            if delta >= 0:
+                res_days_list.append(delta)
+        res_snippet = (row.resolution_text or "").strip()
+        if res_snippet and len(sample_resolutions) < 3:
+            sample_resolutions.append(f"{row.source_grievance_id}: {res_snippet[:140]}")
+
+        res_part = f" | Resolution ({row.status}): {res_snippet[:140]}" if res_snippet else (
+            f" | Status: {row.status}"
+        )
+        summary = (
+            f"[{row.data_origin} · {row.broad_location_taluka} · {row.sla_days}d SLA] "
+            f"{row.complaint_text[:120]}{res_part}"
+        )
         db.add(
             RagRetrieval(
                 ai_run_id=ai_run_id,
@@ -330,9 +364,51 @@ def _node_3_rag_context(
                 "score": score,
                 "data_origin": row.data_origin,
                 "retrieval_method": retrieval_method,
-                "note": "Supporting context only — never overrides policy.",
+                "taluka": row.broad_location_taluka,
+                "status": row.status,
+                "resolution_text": res_snippet or None,
+                "resolution_actor": row.resolution_actor,
+                "citizen_feedback": row.citizen_feedback,
+                "sla_days": row.sla_days,
+                "complaint_snippet": row.complaint_text[:180],
+                "note": "Supporting evidence only — not the final decision.",
             }
         )
+
+    avg_days = round(sum(res_days_list) / len(res_days_list), 1) if res_days_list else None
+    precedent_synthesis = {
+        "total_retrieved": len(top_hits),
+        "resolved_count": resolved_count,
+        "human_reviewed_count": human_reviewed_count,
+        "avg_resolution_days": avg_days,
+        "sample_resolutions": sample_resolutions,
+    }
+    if top_hits:
+        top_score_pct = int(top_hits[0][0] * 100)
+        avg_part = f", avg resolution {avg_days}d" if avg_days is not None else ""
+        evidence_rationale = (
+            f"Matched {len(top_hits)} past precedent(s) via "
+            f"{retrieval_method.replace('_', ' ')} (top {top_hits[0][1].source_grievance_id} "
+            f"at {top_score_pct}%, {resolved_count} resolved{avg_part}). "
+            "Supporting evidence only — never overrides policy or replaces human judgment."
+        )
+    else:
+        evidence_rationale = (
+            "No similar historical precedents found in case memory. "
+            "Proceeding strictly on category master policy and human review."
+        )
+
+    rag_payload = {
+        "hits": rag_items,
+        "top_k": top_k,
+        "retrieval_method": retrieval_method,
+        "embedding_model": emb_model,
+        "inbound_embedding_saved": inbound_vector_saved,
+        "precedent_synthesis": precedent_synthesis,
+        "evidence_rationale": evidence_rationale,
+        "supporting_context_only": True,
+    }
+    ctx.state["rag_context"] = rag_payload
 
     return AgentOutputEnvelope(
         correlation_id=ctx.correlation_id,
@@ -340,16 +416,8 @@ def _node_3_rag_context(
         confidence=top_hits[0][0] if top_hits else 0.0,
         uncertainty_flags=[] if top_hits else ["no_historical_precedent"],
         references=refs,
-        summary=(
-            f"Retrieved {len(top_hits)} supporting precedent(s) via "
-            f"{retrieval_method.replace('_', ' ')}."
-        ),
-        data={
-            "hits": rag_items,
-            "retrieval_method": retrieval_method,
-            "embedding_model": emb_model,
-            "supporting_context_only": True,
-        },
+        summary=evidence_rationale,
+        data=rag_payload,
     )
 
 
@@ -964,6 +1032,13 @@ def _node_8_action_workflow(
         )
     )
     ai_note = ctx.state.get("ai_rationale") or ctx.state.get("ai_summary")
+    rag_hits = (ctx.state.get("rag_context") or {}).get("hits") or []
+    rag_ref_note = (
+        f"Supporting precedent: {rag_hits[0]['source_record_id']} "
+        f"({int(float(rag_hits[0]['score']) * 100)}%)."
+        if rag_hits
+        else ""
+    )
     if outcome == "EXECUTED_SAFE":
         base_rationale = (
             f"Autonomously executed {action_type} (policy-cleared, conf {int(conf * 100)}%)."
@@ -972,7 +1047,7 @@ def _node_8_action_workflow(
         base_rationale = "Policy Gate routed case to mandatory human review."
     else:
         base_rationale = "Advisory routing suggestion recorded without altering official status."
-    rationale_summary = f"{base_rationale} {ai_note}" if ai_note else base_rationale
+    rationale_summary = " ".join(p for p in (base_rationale, ai_note, rag_ref_note) if p)
 
     db.add(
         AiRecommendation(
@@ -1064,7 +1139,7 @@ def execute_eight_node_pipeline(
     nodes: list[tuple[int, str, Any]] = [
         (1, "intake", lambda: _node_1_intake(ctx)),
         (2, "classification", lambda: _node_2_classification(db, ctx)),
-        (3, "rag_context", lambda: _node_3_rag_context(db, ctx, run.id)),
+        (3, "rag_context", lambda: _node_3_rag_context(db, grv, ctx, run.id)),
         (4, "duplicate_detection", lambda: _node_4_duplicate_detection(db, grv, ctx, run.id)),
         (5, "policy_gate", lambda: _node_5_policy_gate(db, grv, ctx)),
         (6, "priority_sla", lambda: _node_6_priority_sla(db, grv, ctx)),
@@ -1162,12 +1237,14 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
     delay_forecast = None
     retrieval_method = None
     policy_gate = None
+    rag_context = None
     for s in steps:
         data_blob = (s.output_json or {}).get("data") or {}
         if s.step_name == "priority_sla" and isinstance(data_blob, dict):
             delay_forecast = data_blob
         elif s.step_name == "rag_context" and isinstance(data_blob, dict):
             retrieval_method = data_blob.get("retrieval_method")
+            rag_context = data_blob
         elif s.step_name == "policy_gate" and isinstance(data_blob, dict):
             policy_gate = data_blob
 
@@ -1187,6 +1264,7 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
         "retrieval_method": retrieval_method,
         "delay_forecast": delay_forecast,
         "policy_gate": policy_gate,
+        "rag_context": rag_context,
         "autonomous_action_outcome": actions[-1].outcome if actions else None,
         "steps": [
             {

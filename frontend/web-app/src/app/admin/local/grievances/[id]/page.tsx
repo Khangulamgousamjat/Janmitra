@@ -12,6 +12,19 @@ import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
 import { ApiClientError, apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 
+interface RagPrecedent {
+  source_record_id: string;
+  rank: number;
+  similarity_score: number;
+  evidence_summary: string;
+  taluka?: string | null;
+  status?: string | null;
+  resolution_text?: string | null;
+  resolution_actor?: string | null;
+  citizen_feedback?: string | null;
+  sla_days?: number | null;
+}
+
 interface StaffDetailPayload {
   public_reference: string;
   title: string;
@@ -29,6 +42,9 @@ interface StaffDetailPayload {
     policy_rule_ref?: string | null;
     confidence?: number | null;
     duplicate_candidates_count: number;
+    rag_retrieval_method?: string | null;
+    rag_evidence_rationale?: string | null;
+    rag_precedents?: RagPrecedent[];
   };
   internal_notes: { id: string; body: string; created_at: string }[];
   clarifications: { id: string; question: string; status: string }[];
@@ -184,7 +200,62 @@ export default function StaffGrievanceDetailPage() {
         <p className="tabular-nums mt-1 text-xs" style={{ color: "var(--jm-text-muted)" }}>
           Rule refs: {detail.ai_advisory.policy_rule_ref ?? "—"} · Duplicate candidates:{" "}
           {detail.ai_advisory.duplicate_candidates_count}
+          {detail.ai_advisory.rag_retrieval_method
+            ? ` · RAG: ${detail.ai_advisory.rag_retrieval_method.replace(/_/g, " ")}`
+            : ""}
         </p>
+
+        {detail.ai_advisory.rag_precedents && detail.ai_advisory.rag_precedents.length > 0 && (
+          <div
+            className="mt-3 space-y-2 rounded-xl border p-3.5 text-xs"
+            style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-bold uppercase tracking-wider" style={{ color: "var(--jm-primary)" }}>
+                Similar Past Cases ({detail.ai_advisory.rag_precedents.length} · Supporting Evidence Only)
+              </p>
+              <span className="font-semibold" style={{ color: "var(--jm-text-muted)" }}>
+                Not the final decision
+              </span>
+            </div>
+            {detail.ai_advisory.rag_evidence_rationale && (
+              <p style={{ color: "var(--jm-text-secondary)" }}>
+                {detail.ai_advisory.rag_evidence_rationale}
+              </p>
+            )}
+            <ul className="space-y-2">
+              {detail.ai_advisory.rag_precedents.map((p) => (
+                <li
+                  key={`${p.source_record_id}-${p.rank}`}
+                  className="rounded-lg border p-2.5"
+                  style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                    <span className="tabular-nums">
+                      #{p.rank} · {p.source_record_id}
+                      {p.taluka ? ` · ${p.taluka}` : ""}
+                      {p.status ? ` · ${p.status}` : ""}
+                    </span>
+                    <span className="tabular-nums" style={{ color: "var(--jm-primary)" }}>
+                      {Math.round(p.similarity_score * 100)}% match
+                    </span>
+                  </div>
+                  <p className="mt-1" style={{ color: "var(--jm-text-secondary)" }}>
+                    {p.resolution_text
+                      ? `Past resolution (${p.resolution_actor ?? "STAFF"}): ${p.resolution_text}`
+                      : p.evidence_summary}
+                  </p>
+                  {p.citizen_feedback && (
+                    <p className="mt-0.5" style={{ color: "var(--jm-text-muted)" }}>
+                      Feedback: {p.citizen_feedback}
+                      {p.sla_days != null ? ` · ${p.sla_days}d SLA` : ""}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       {/* Actions Panel — Flag-Gated! */}

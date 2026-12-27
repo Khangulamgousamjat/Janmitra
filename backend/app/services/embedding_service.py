@@ -125,7 +125,11 @@ def generate_embedding(text: str, *, timeout: int = 6) -> tuple[list[float] | No
 
     preferred = (settings.embedding_provider or "").strip().lower()
     gemini_model = (settings.embedding_model or "").strip() or "text-embedding-004"
-    openai_model = "text-embedding-3-small"
+    openai_model = (
+        (settings.embedding_model or "").strip()
+        if preferred == "openai"
+        else ""
+    ) or "text-embedding-3-small"
 
     providers: list[tuple[str, str]] = []
     if preferred == "openai":
@@ -173,7 +177,49 @@ def generate_embedding(text: str, *, timeout: int = 6) -> tuple[list[float] | No
     return None, "lexical_fallback"
 
 
-def sync_historical_embeddings(db: Session, *, limit: int = 120) -> dict[str, Any]:
+def persist_inbound_embedding(
+    db: Session,
+    *,
+    source_record_id: str,
+    text: str,
+    vec: list[float],
+    model_label: str,
+) -> bool:
+    """Persist derived dense vector for an inbound grievance (idempotent, zero PII)."""
+    clean = text.strip()
+    if not source_record_id or not clean or not vec:
+        return False
+    text_hash = hashlib.sha256(clean[:2000].encode("utf-8")).hexdigest()
+    existing = db.scalar(
+        select(HistoricalCaseEmbedding).where(
+            HistoricalCaseEmbedding.source_dataset == "live_grievances",
+            HistoricalCaseEmbedding.source_record_id == source_record_id,
+            HistoricalCaseEmbedding.embedding_version == "v2",
+            HistoricalCaseEmbedding.chunk_index == 0,
+        )
+    )
+    if existing is not None:
+        if existing.text_hash == text_hash:
+            return False
+        existing.text_hash = text_hash
+        existing.embedding_model = model_label
+        existing.embedding_json = vec
+        return True
+    db.add(
+        HistoricalCaseEmbedding(
+            source_record_id=source_record_id,
+            source_dataset="live_grievances",
+            text_hash=text_hash,
+            embedding_model=model_label,
+            embedding_version="v2",
+            chunk_index=0,
+            embedding_json=vec,
+        )
+    )
+    return True
+
+
+def sync_historical_embeddings(db: Session, *, limit: int = 800) -> dict[str, Any]:
     """Generate and persist derived embeddings for DemoHistoricalGrievance rows."""
     settings = get_settings()
     if not (settings.gemini_api_key or settings.openai_api_key):

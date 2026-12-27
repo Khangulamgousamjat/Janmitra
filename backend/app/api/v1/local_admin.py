@@ -14,7 +14,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.security import ensure_utc
 from app.db.enums import AssignmentType, GrievanceStatus, PriorityLevel, RoleCode, SlaState
 from app.db.session import get_db
-from app.models.ai import AiRecommendation, DuplicateCandidate
+from app.models.ai import AiAgentStep, AiRecommendation, DuplicateCandidate, RagRetrieval
 from app.models.governance import DataAccessEvent
 from app.models.grievance import (
     Assignment,
@@ -24,7 +24,7 @@ from app.models.grievance import (
     SlaInstance,
 )
 from app.models.identity import Department, Jurisdiction, Role, User, UserRoleAssignment
-from app.models.reference import Category
+from app.models.reference import Category, DemoHistoricalGrievance
 from app.models.workflow import (
     ClarificationRequest,
     ClarificationResponse,
@@ -347,6 +347,53 @@ def officer_grievance_detail(
         ).all()
     )
 
+    rag_precedents: list[dict[str, Any]] = []
+    rag_evidence_rationale: str | None = None
+    rag_retrieval_method: str | None = None
+    if latest_rec is not None:
+        rag_rows = db.scalars(
+            select(RagRetrieval)
+            .where(RagRetrieval.ai_run_id == latest_rec.ai_run_id)
+            .order_by(RagRetrieval.rank.asc())
+        ).all()
+        if rag_rows:
+            rec_ids = [r.source_record_id for r in rag_rows]
+            hist_map = {
+                h.source_grievance_id: h
+                for h in db.scalars(
+                    select(DemoHistoricalGrievance).where(
+                        DemoHistoricalGrievance.source_grievance_id.in_(rec_ids)
+                    )
+                ).all()
+            }
+            for r in rag_rows:
+                h = hist_map.get(r.source_record_id)
+                rag_precedents.append(
+                    {
+                        "source_record_id": r.source_record_id,
+                        "rank": r.rank,
+                        "similarity_score": r.similarity_score,
+                        "evidence_summary": r.evidence_summary,
+                        "taluka": h.broad_location_taluka if h else None,
+                        "status": h.status if h else None,
+                        "resolution_text": h.resolution_text if h else None,
+                        "resolution_actor": h.resolution_actor if h else None,
+                        "citizen_feedback": h.citizen_feedback if h else None,
+                        "sla_days": h.sla_days if h else None,
+                        "note": "Supporting evidence only — not the final decision.",
+                    }
+                )
+        rag_step = db.scalar(
+            select(AiAgentStep).where(
+                AiAgentStep.ai_run_id == latest_rec.ai_run_id,
+                AiAgentStep.step_name == "rag_context",
+            )
+        )
+        if rag_step and isinstance(rag_step.output_json, dict):
+            s_data = rag_step.output_json.get("data") or {}
+            rag_evidence_rationale = s_data.get("evidence_rationale")
+            rag_retrieval_method = s_data.get("retrieval_method")
+
     return make_success_response(
         data={
             "public_reference": grv.public_reference,
@@ -399,9 +446,12 @@ def officer_grievance_detail(
                     "confidence": latest_rec.confidence,
                     "review_state": latest_rec.review_state.value,
                     "duplicate_candidates_count": dup_count,
+                    "rag_retrieval_method": rag_retrieval_method,
+                    "rag_evidence_rationale": rag_evidence_rationale,
+                    "rag_precedents": rag_precedents,
                 }
                 if latest_rec
-                else {"duplicate_candidates_count": dup_count}
+                else {"duplicate_candidates_count": dup_count, "rag_precedents": []}
             ),
             "internal_notes": [
                 {

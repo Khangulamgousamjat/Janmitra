@@ -81,6 +81,20 @@ export interface AgentRunDetail {
   completed_at: string | null;
   retrieval_method?: string | null;
   autonomous_action_outcome?: string | null;
+  rag_context?: {
+    top_k?: number;
+    retrieval_method?: string;
+    embedding_model?: string;
+    inbound_embedding_saved?: boolean;
+    evidence_rationale?: string;
+    precedent_synthesis?: {
+      total_retrieved: number;
+      resolved_count: number;
+      human_reviewed_count: number;
+      avg_resolution_days: number | null;
+      sample_resolutions: string[];
+    };
+  } | null;
   policy_gate?: {
     source_of_truth: string;
     sensitive: boolean;

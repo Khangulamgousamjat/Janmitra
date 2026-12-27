@@ -1540,13 +1540,39 @@ def tech_health_dashboard(request: Request, db: DbDep, _ctx: OpsDep) -> dict[str
 
 
 @main_admin_router.post("/admin/main/tech/vector-reindex")
-def trigger_vector_reindex(request: Request, db: DbDep, ctx: OpsDep) -> dict[str, Any]:
+def trigger_vector_reindex(
+    request: Request,
+    db: DbDep,
+    ctx: OpsDep,
+    limit: Annotated[int, Query(ge=1, le=2000)] = 800,
+) -> dict[str, Any]:
     from app.services.embedding_service import sync_historical_embeddings
 
     settings = get_settings()
-    sync_result = sync_historical_embeddings(db, limit=120)
+    sync_result = sync_historical_embeddings(db, limit=limit)
     historical_count = int(db.scalar(select(func.count(DemoHistoricalGrievance.id))) or 0)
-    embedding_count = int(db.scalar(select(func.count(HistoricalCaseEmbedding.id))) or 0)
+    history_embed_count = int(
+        db.scalar(
+            select(func.count(HistoricalCaseEmbedding.id)).where(
+                HistoricalCaseEmbedding.source_dataset == "mock_grievance_history"
+            )
+        )
+        or 0
+    )
+    live_embed_count = int(
+        db.scalar(
+            select(func.count(HistoricalCaseEmbedding.id)).where(
+                HistoricalCaseEmbedding.source_dataset == "live_grievances"
+            )
+        )
+        or 0
+    )
+    embedding_count = history_embed_count + live_embed_count
+    coverage_pct = (
+        round((history_embed_count / historical_count) * 100.0, 1)
+        if historical_count > 0
+        else 0.0
+    )
     mode = str(sync_result.get("mode", "skipped_no_embedding_key"))
     db.add(
         AuditEvent(
@@ -1558,7 +1584,9 @@ def trigger_vector_reindex(request: Request, db: DbDep, ctx: OpsDep) -> dict[str
             after_json={
                 "mode": mode,
                 "historical_cases": historical_count,
-                "embeddings": embedding_count,
+                "history_embeddings": history_embed_count,
+                "live_grievance_embeddings": live_embed_count,
+                "coverage_pct": coverage_pct,
                 "embedded_new": sync_result.get("embedded_new", 0),
                 "skipped_existing": sync_result.get("skipped_existing", 0),
                 "failed": sync_result.get("failed", 0),
@@ -1574,6 +1602,9 @@ def trigger_vector_reindex(request: Request, db: DbDep, ctx: OpsDep) -> dict[str
             "model": sync_result.get("model"),
             "historical_cases": historical_count,
             "embeddings": embedding_count,
+            "history_embeddings": history_embed_count,
+            "live_grievance_embeddings": live_embed_count,
+            "coverage_pct": coverage_pct,
             "embedded_new": sync_result.get("embedded_new", 0),
             "skipped_existing": sync_result.get("skipped_existing", 0),
             "failed": sync_result.get("failed", 0),
@@ -1583,7 +1614,7 @@ def trigger_vector_reindex(request: Request, db: DbDep, ctx: OpsDep) -> dict[str
             if mode == "skipped_no_embedding_key"
             else (
                 f"Vector re-index complete: {sync_result.get('embedded_new', 0)} new, "
-                f"{sync_result.get('skipped_existing', 0)} cached."
+                f"{sync_result.get('skipped_existing', 0)} cached ({coverage_pct}% coverage)."
             )
         ),
         correlation_id=_cid(request),

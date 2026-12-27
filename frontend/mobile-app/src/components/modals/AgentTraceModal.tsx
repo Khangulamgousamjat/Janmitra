@@ -282,16 +282,21 @@ export function AgentTraceModal({ visible, onClose }: AgentTraceModalProps) {
 
               {selectedDetail.rag_retrievals.length > 0 && (
                 <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-                  <Text style={[styles.cardTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
-                    RAG Supporting Context ({selectedDetail.rag_retrievals.length})
-                  </Text>
+                  <AutoText style={[styles.cardTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                    {`Case Memory Precedents (${selectedDetail.rag_retrievals.length} · Supporting Evidence Only)`}
+                  </AutoText>
+                  {selectedDetail.rag_context?.evidence_rationale && (
+                    <Text style={[styles.meta, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                      {selectedDetail.rag_context.evidence_rationale}
+                    </Text>
+                  )}
                   {selectedDetail.rag_retrievals.map((rag) => (
                     <View key={`${rag.rank}-${rag.source_record_id}`} style={[styles.subBox, { backgroundColor: colors.bgCream, borderColor: colors.borderSubtle }]}>
                       <Text style={[styles.rowTitle, tabularNums, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
-                        Rank #{rag.rank} · {rag.source_dataset} ({Math.round(rag.similarity_score * 100)}%)
+                        Rank #{rag.rank} · {rag.source_record_id} ({Math.round(rag.similarity_score * 100)}% match)
                       </Text>
                       <Text style={[styles.meta, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
-                        Ref: {rag.source_record_id}
+                        {rag.evidence_summary}
                       </Text>
                     </View>
                   ))}
