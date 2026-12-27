@@ -123,7 +123,7 @@ def register(payload: CitizenRegisterRequest, request: Request, db: DbDep) -> di
 
 @auth_router.post("/login")
 def login(payload: LoginRequest, request: Request, db: DbDep) -> JSONResponse:
-    verify_captcha_if_enabled(request, action=f"login_{payload.door}")
+    # Instant sign-in (no CAPTCHA wait); protected by WAF, rate limit, lockout & Staff OTP MFA.
     data, issued, status_code = auth_service.login_with_password(
         db,
         identifier=payload.identifier,

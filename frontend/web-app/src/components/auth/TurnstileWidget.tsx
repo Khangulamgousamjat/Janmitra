@@ -11,6 +11,7 @@ declare global {
         options: {
           sitekey: string;
           theme?: "light" | "dark" | "auto";
+          appearance?: "always" | "execute" | "interaction-only";
           action?: string;
           callback?: (token: string) => void;
           "expired-callback"?: () => void;
@@ -164,6 +165,7 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
         widgetIdRef.current = window.turnstile.render(containerRef.current, {
           sitekey: cfg.siteKey,
           theme: "light",
+          appearance: "interaction-only",
           action,
           callback: (token) => {
             setLoadFailed(false);

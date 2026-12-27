@@ -103,14 +103,11 @@ export function CitizenAuthScreen({
       throw new Error(msg);
     }
     try {
-      const res = await authService.loginWithPassword(
-        {
-          identifier: identifier.trim(),
-          password: loginPassword,
-          door: "citizen",
-        },
-        captchaToken,
-      );
+      const res = await authService.loginWithPassword({
+        identifier: identifier.trim(),
+        password: loginPassword,
+        door: "citizen",
+      });
       if (res.data?.user) {
         setLoginPassword("");
         finishAuth(res.data.user);
@@ -145,7 +142,6 @@ export function CitizenAuthScreen({
         setShowStaffHint(true);
       }
       setError(msg);
-      setCaptchaReset((v) => v + 1);
       throw err;
     }
   };
@@ -377,12 +373,6 @@ export function CitizenAuthScreen({
                     </View>
                   </View>
                 ) : null}
-
-                <TurnstileWidgetNative
-                  action="login_citizen"
-                  onVerify={setCaptchaToken}
-                  resetSignal={captchaReset}
-                />
 
                 <ActionButton
                   disabled={lockoutSeconds > 0}

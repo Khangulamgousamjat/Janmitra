@@ -45,6 +45,8 @@ export default function RootLayout({
       className={`${manrope.variable} ${lato.variable} ${devanagari.variable}`}
     >
       <head>
+        <link rel="dns-prefetch" href="https://challenges.cloudflare.com" />
+        <link rel="preconnect" href="https://challenges.cloudflare.com" crossOrigin="anonymous" />
         <script dangerouslySetInnerHTML={{ __html: THEME_PREPAINT_SCRIPT }} />
       </head>
       <body className="antialiased">

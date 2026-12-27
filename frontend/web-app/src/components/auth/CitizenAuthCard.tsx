@@ -142,14 +142,11 @@ export function CitizenAuthCard({
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      const res = await loginWithPassword(
-        {
-          identifier: identifier.trim(),
-          password: loginPassword,
-          door: "citizen",
-        },
-        captchaToken,
-      );
+      const res = await loginWithPassword({
+        identifier: identifier.trim(),
+        password: loginPassword,
+        door: "citizen",
+      });
       if (res.data?.user) {
         setLoginPassword("");
         handleSignedIn(res.data.user);
@@ -190,9 +187,6 @@ export function CitizenAuthCard({
       }
       setError(msg);
     } finally {
-      if (captchaToken) {
-        setCaptchaReset((v) => v + 1);
-      }
       submittingRef.current = false;
       setSubmitting(false);
     }
@@ -504,12 +498,6 @@ export function CitizenAuthCard({
                       </div>
                     </div>
                   )}
-
-                  <TurnstileWidget
-                    action="login_citizen"
-                    onVerify={setCaptchaToken}
-                    resetSignal={captchaReset}
-                  />
 
                   <ActionButton
                     type="submit"

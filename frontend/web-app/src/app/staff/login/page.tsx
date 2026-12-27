@@ -49,8 +49,6 @@ export default function StaffLoginPage() {
   const [maskedEmail, setMaskedEmail] = useState("");
   const [cooldown, setCooldown] = useState(60);
   const [lockoutSeconds, setLockoutSeconds] = useState(0);
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const [captchaReset, setCaptchaReset] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submittingRef = useRef(false);
@@ -85,14 +83,11 @@ export default function StaffLoginPage() {
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      const res = await loginWithPassword(
-        {
-          identifier: officialEmail.trim().toLowerCase(),
-          password,
-          door: "staff",
-        },
-        captchaToken,
-      );
+      const res = await loginWithPassword({
+        identifier: officialEmail.trim().toLowerCase(),
+        password,
+        door: "staff",
+      });
       if (res.data?.mfa_required) {
         setPassword("");
         setMaskedEmail(res.data.email_masked ?? officialEmail.trim().toLowerCase());
@@ -115,9 +110,6 @@ export default function StaffLoginPage() {
       }
       setError(err instanceof Error ? err.message : "Authentication failed.");
     } finally {
-      if (captchaToken) {
-        setCaptchaReset((v) => v + 1);
-      }
       submittingRef.current = false;
       setSubmitting(false);
     }
@@ -253,12 +245,6 @@ export default function StaffLoginPage() {
                   {error}
                 </p>
               )}
-
-              <TurnstileWidget
-                action="login_staff"
-                onVerify={setCaptchaToken}
-                resetSignal={captchaReset}
-              />
 
               <ActionButton
                 type="submit"

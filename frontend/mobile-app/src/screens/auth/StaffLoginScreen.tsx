@@ -9,7 +9,6 @@ import {
   OtpCodeInput,
   PasswordInput,
   ScreenContainer,
-  TurnstileWidgetNative,
   useToast,
 } from "@/components";
 import { MobileApiError } from "@/services/apiClient";
@@ -47,8 +46,6 @@ export function StaffLoginScreen({
   const [maskedEmail, setMaskedEmail] = useState("");
   const [cooldown, setCooldown] = useState(60);
   const [lockoutSeconds, setLockoutSeconds] = useState(0);
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const [captchaReset, setCaptchaReset] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [forgotOpen, setForgotOpen] = useState(false);
 
@@ -71,14 +68,11 @@ export function StaffLoginScreen({
 
     try {
       const cleanEmail = officialEmail.trim().toLowerCase();
-      const res = await authService.loginWithPassword(
-        {
-          identifier: cleanEmail,
-          password,
-          door: "staff",
-        },
-        captchaToken,
-      );
+      const res = await authService.loginWithPassword({
+        identifier: cleanEmail,
+        password,
+        door: "staff",
+      });
       if (res.data?.mfa_required) {
         setPassword("");
         setMaskedEmail(res.data.email_masked ?? cleanEmail);
@@ -95,7 +89,6 @@ export function StaffLoginScreen({
         setLockoutSeconds(Number.isFinite(dataRetry) && dataRetry > 0 ? Math.ceil(dataRetry) : 300);
       }
       setError(err instanceof Error ? err.message : "Authentication failed.");
-      setCaptchaReset((v) => v + 1);
       throw err;
     }
   };
@@ -215,12 +208,6 @@ export function StaffLoginScreen({
                 {error}
               </Text>
             ) : null}
-
-            <TurnstileWidgetNative
-              action="login_staff"
-              onVerify={setCaptchaToken}
-              resetSignal={captchaReset}
-            />
 
             <ActionButton disabled={lockoutSeconds > 0} showArrow onAction={handleCredentials}>
               Continue to Email OTP

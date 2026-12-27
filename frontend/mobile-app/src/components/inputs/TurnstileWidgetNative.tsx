@@ -103,6 +103,7 @@ export function TurnstileWidgetNative({
         sitekey: ${safeKey},
         action: ${safeAction},
         theme: "light",
+        appearance: "interaction-only",
         callback: function (t) { post("verified", t); },
         "expired-callback": function () { post("expired", ""); },
         "error-callback": function () { post("error", ""); }

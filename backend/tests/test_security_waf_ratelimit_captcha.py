@@ -171,3 +171,21 @@ def test_captcha_missing_secret_fails_closed_with_503(
         headers={"X-Captcha-Token": "some-token"},
     )
     assert resp.status_code == 503
+
+
+def test_login_skips_captcha_for_fast_signin_when_enabled(
+    sec_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CAPTCHA_ENABLED", "true")
+    monkeypatch.setenv("TURNSTILE_SITE_KEY", "0x4AAAAAAA_PUBLIC")
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "0x4AAAAAAA_SECRET")
+    get_settings.cache_clear()
+
+    # Login must NOT return captcha_required even without X-Captcha-Token
+    resp = sec_client.post(
+        "/api/v1/auth/login",
+        json={"identifier": "nobody@example.com", "password": "wrong", "door": "citizen"},
+    )
+    assert resp.status_code == 401
+    assert not (resp.json().get("data") or {}).get("captcha_required")
