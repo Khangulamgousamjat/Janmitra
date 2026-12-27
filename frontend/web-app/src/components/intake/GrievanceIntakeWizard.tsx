@@ -31,6 +31,7 @@ import {
   fetchPublicCategories,
   fetchPublicJurisdictions,
   getDraftById,
+  structureComplaintText,
   submitGrievanceAtomic,
   updateDraft,
   uploadEvidenceFile,
@@ -78,9 +79,11 @@ function generateIdempotencyKey(): string {
 export function GrievanceIntakeWizard({
   mode = "GUEST",
   initialDraftId = null,
+  initialQuery = null,
 }: {
   mode?: "GUEST" | "REGISTERED_CITIZEN";
   initialDraftId?: string | null;
+  initialQuery?: string | null;
 }) {
   const { locale, showToast } = useAppUi();
   const i = INTAKE_COPY[locale];
@@ -98,8 +101,10 @@ export function GrievanceIntakeWizard({
 
   // Step 2: Issue, Location & Evidence
   const [issueLanguage, setIssueLanguage] = useState<"en" | "hi" | "mr">(locale);
+  const [rawInput, setRawInput] = useState(initialQuery?.trim() ?? "");
+  const [structuring, setStructuring] = useState(false);
   const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const [description, setDescription] = useState(initialQuery?.trim() ?? "");
   const [talukaCode, setTalukaCode] = useState("IN-MH-NANDED-NANDED");
   const [address, setAddress] = useState("");
   const [landmark, setLandmark] = useState("");
@@ -303,6 +308,51 @@ export function GrievanceIntakeWizard({
     }
   };
 
+  const applyStructuredSuggestions = (res: AdvisoryAnalysis) => {
+    if (res.detected_language) setIssueLanguage(res.detected_language);
+    if (res.suggested_category_id) setCategoryId(res.suggested_category_id);
+    if (res.suggested_title) setTitle(res.suggested_title);
+    if (res.ai_summary) {
+      setDescription(res.ai_summary);
+      setReviewedSummary(res.ai_summary);
+    }
+    const loc = res.extracted_location;
+    if (loc?.taluka_code) setTalukaCode(loc.taluka_code);
+    if (loc?.address) setAddress(loc.address);
+    if (loc?.landmark) setLandmark(loc.landmark);
+  };
+
+  const handleAutoStructure = async () => {
+    const source = rawInput.trim() || `${title} ${description}`.trim();
+    if (source.length < 4) {
+      showToast("warning", "Speak or enter at least a short sentence describing your issue.");
+      return;
+    }
+    setError(null);
+    setStructuring(true);
+    try {
+      const res = await structureComplaintText({
+        raw_text: source,
+        language: issueLanguage,
+        address: address.trim(),
+        landmark: landmark.trim(),
+        taluka_code: talukaCode,
+        has_gps: Boolean(gps),
+        has_evidence: uploads.length > 0,
+      });
+      setAnalysis(res);
+      applyStructuredSuggestions(res);
+      showToast("success", "Structured draft filled — review and edit anything before submitting.");
+    } catch (err) {
+      showToast(
+        "warning",
+        err instanceof Error ? err.message : "Could not auto-structure right now. Fill fields manually.",
+      );
+    } finally {
+      setStructuring(false);
+    }
+  };
+
   const allDeclarationsChecked = declAccuracy && declEvidence && declConsequences;
 
   return (
@@ -378,6 +428,19 @@ export function GrievanceIntakeWizard({
           <p lang={locale} className="text-sm" style={{ color: "var(--jm-text-muted)" }}>
             {i.step1Desc}
           </p>
+
+          {initialQuery?.trim() && (
+            <div
+              className="rounded-xl border px-3.5 py-2.5 text-xs font-semibold"
+              style={{
+                backgroundColor: "var(--jm-status-ok-bg)",
+                borderColor: "var(--jm-status-ok-border)",
+                color: "var(--jm-status-ok)",
+              }}
+            >
+              Complaint note saved from home bar — enter your contact to structure &amp; review it in Step 2.
+            </div>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
@@ -455,6 +518,122 @@ export function GrievanceIntakeWizard({
             </select>
           </div>
 
+          {/* 01 Conversational Intake: speak or paste messy EN/HI/MR complaint -> auto-structure */}
+          <div
+            className="space-y-3 rounded-2xl border p-4"
+            style={{
+              backgroundColor: "var(--jm-bg-ginger-cream)",
+              borderColor: "var(--jm-border-strong)",
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
+                <p lang={locale} className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--jm-primary)" }}>
+                  {locale === "mr"
+                    ? "बोलून किंवा साध्या भाषेत तक्रार सांगा (ऑटो-स्ट्रक्चर)"
+                    : locale === "hi"
+                      ? "बोलकर या सरल भाषा में शिकायत बताएँ (ऑटो-स्ट्रक्चर)"
+                      : "Conversational Intake — Speak or Describe Freely"}
+                </p>
+              </div>
+              {analysis?.advisory_urgency && (
+                <span
+                  className="rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
+                  style={{
+                    backgroundColor:
+                      analysis.advisory_urgency.level === "CRITICAL"
+                        ? "var(--jm-status-danger-bg)"
+                        : analysis.advisory_urgency.level === "HIGH"
+                          ? "var(--jm-status-warn-bg)"
+                          : "var(--jm-surface)",
+                    borderColor:
+                      analysis.advisory_urgency.level === "CRITICAL"
+                        ? "var(--jm-status-danger)"
+                        : analysis.advisory_urgency.level === "HIGH"
+                          ? "var(--jm-status-warn-border)"
+                          : "var(--jm-border-subtle)",
+                    color:
+                      analysis.advisory_urgency.level === "CRITICAL"
+                        ? "var(--jm-status-danger)"
+                        : analysis.advisory_urgency.level === "HIGH"
+                          ? "var(--jm-status-warn)"
+                          : "var(--jm-text-primary)",
+                  }}
+                >
+                  Urgency: {analysis.advisory_urgency.level} (Advisory)
+                </span>
+              )}
+            </div>
+            <textarea
+              aria-label="Speak or paste informal complaint"
+              rows={3}
+              value={rawInput}
+              onChange={(e) => setRawInput(e.target.value)}
+              placeholder={
+                locale === "mr"
+                  ? "उदा. आमच्या भागात बस स्थानकाजवळ तीन दिवसांपासून पाणी येत नाही, कृपया मदत करा..."
+                  : locale === "hi"
+                    ? "उदा. हमारे इलाके में बस स्टैंड के पास तीन दिन से पानी नहीं आ रहा है..."
+                    : "e.g. No drinking water near Nanded bus stand since 3 days, huge problem for elders..."
+              }
+              className="w-full rounded-xl border p-3 text-sm"
+              style={{
+                backgroundColor: "var(--jm-surface)",
+                borderColor: "var(--jm-border-subtle)",
+              }}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <VoiceNoteRecorder
+                language={issueLanguage}
+                onDetectedLanguage={(lang) => setIssueLanguage(lang)}
+                onTranscript={(text) => {
+                  setRawInput((prev) => (prev ? `${prev}\n${text}` : text));
+                  setDescription((prev) => (prev ? `${prev}\n${text}` : text));
+                }}
+              />
+              <button
+                type="button"
+                disabled={structuring}
+                onClick={() => void handleAutoStructure()}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-bold text-white disabled:opacity-60"
+                style={{ backgroundColor: "var(--jm-primary)" }}
+              >
+                {structuring ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>
+                  {structuring
+                    ? "Structuring…"
+                    : locale === "mr"
+                      ? "मसुदा ऑटो-भरा"
+                      : locale === "hi"
+                        ? "ड्राफ्ट ऑटो-भरें"
+                        : "Auto-Structure Draft"}
+                </span>
+              </button>
+            </div>
+            {analysis?.missing_details && analysis.missing_details.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {analysis.missing_details.map((m) => (
+                  <span
+                    key={m.field}
+                    className="rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: "var(--jm-surface)",
+                      borderColor: "var(--jm-border-subtle)",
+                      color: "var(--jm-text-muted)",
+                    }}
+                  >
+                    Missing: {m.label}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
           <CharCounterInput
             label={i.issueTitleLabel}
             maxLength={120}
@@ -475,6 +654,7 @@ export function GrievanceIntakeWizard({
             />
             <VoiceNoteRecorder
               language={issueLanguage}
+              onDetectedLanguage={(lang) => setIssueLanguage(lang)}
               onTranscript={(text) =>
                 setDescription((prev) => (prev ? `${prev}\n${text}` : text))
               }
@@ -705,38 +885,88 @@ export function GrievanceIntakeWizard({
           className="space-y-4 rounded-2xl border p-6"
           style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
         >
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
-            <h2 lang={locale} className="font-display text-xl font-bold">{i.step3Title}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-5 w-5" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
+              <h2 lang={locale} className="font-display text-xl font-bold">{i.step3Title}</h2>
+            </div>
+            {analysis && (
+              <ActionButton
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  applyStructuredSuggestions(analysis);
+                  showToast("success", "All structured suggestions applied.");
+                }}
+              >
+                Apply All Suggestions
+              </ActionButton>
+            )}
           </div>
 
-          {analysis?.suggested_category_id && (
-            <div
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3.5 text-sm"
-              style={{
-                backgroundColor: "var(--jm-bg-ginger-cream)",
-                borderColor: "var(--jm-border-subtle)",
-              }}
-            >
-              <div>
-                <p lang={locale} className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--jm-primary)" }}>
-                  {i.aiAdvisoryLabel}
-                </p>
-                <p className="mt-0.5 font-semibold">
-                  {analysis.suggested_category_id} — {analysis.suggested_category_name}
-                </p>
-              </div>
-              {analysis.suggested_category_id !== categoryId && (
-                <ActionButton
-                  variant="outline"
-                  size="sm"
+          {/* Complete Structured Draft Payload (Category · Urgency · Location · Language) */}
+          <dl
+            className="grid gap-3 rounded-xl border p-4 text-sm sm:grid-cols-2"
+            style={{
+              backgroundColor: "var(--jm-bg-ginger-cream)",
+              borderColor: "var(--jm-border-subtle)",
+            }}
+          >
+            <div>
+              <dt lang={locale} className="text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--jm-primary)" }}>
+                {i.aiAdvisoryLabel}
+              </dt>
+              <dd className="mt-0.5 font-semibold">
+                {analysis?.suggested_category_id
+                  ? `${analysis.suggested_category_id} — ${analysis.suggested_category_name}`
+                  : categoryId}
+              </dd>
+              {analysis?.suggested_category_id && analysis.suggested_category_id !== categoryId && (
+                <button
+                  type="button"
                   onClick={() => setCategoryId(analysis.suggested_category_id!)}
+                  className="mt-1 text-xs font-bold underline"
+                  style={{ color: "var(--jm-primary)" }}
                 >
                   {i.applySuggestion}
-                </ActionButton>
+                </button>
               )}
             </div>
-          )}
+            <div>
+              <dt className="text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--jm-primary)" }}>
+                Advisory Urgency
+              </dt>
+              <dd className="mt-0.5 font-semibold">
+                {analysis?.advisory_urgency?.level ?? "MEDIUM"}
+                {analysis?.detected_language ? ` · ${analysis.detected_language.toUpperCase()}` : ""}
+              </dd>
+              {analysis?.advisory_urgency?.rationale && (
+                <p className="mt-0.5 text-xs" style={{ color: "var(--jm-text-muted)" }}>
+                  {analysis.advisory_urgency.rationale}
+                </p>
+              )}
+            </div>
+            <div>
+              <dt className="text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--jm-primary)" }}>
+                Structured Title
+              </dt>
+              <dd className="mt-0.5 font-semibold">{title || analysis?.suggested_title || "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--jm-primary)" }}>
+                Extracted Location
+              </dt>
+              <dd className="mt-0.5 font-semibold">
+                {analysis?.extracted_location?.taluka_name ??
+                  talukas.find((t) => t.code === talukaCode)?.name ??
+                  "Nanded"}
+                {(address || analysis?.extracted_location?.address) &&
+                  ` · ${address || analysis?.extracted_location?.address}`}
+                {(landmark || analysis?.extracted_location?.landmark) &&
+                  ` (near ${landmark || analysis?.extracted_location?.landmark})`}
+              </dd>
+            </div>
+          </dl>
 
           <CharCounterTextarea
             label={i.editableSummary}
@@ -749,15 +979,37 @@ export function GrievanceIntakeWizard({
             }}
           />
 
-          {analysis && analysis.follow_up_questions.length > 0 && (
-            <div className="rounded-xl border p-4 text-xs" style={{ borderColor: "var(--jm-border-subtle)" }}>
-              <p lang={locale} className="font-bold">{i.optionalFollowUp}</p>
-              <ul className="mt-1.5 list-disc space-y-1 pl-5" style={{ color: "var(--jm-text-muted)" }}>
-                {analysis.follow_up_questions.map((q) => (
-                  <li key={q}>{q}</li>
+          {analysis?.missing_details && analysis.missing_details.length > 0 ? (
+            <div
+              className="rounded-xl border p-4 text-xs"
+              style={{
+                backgroundColor: "var(--jm-status-warn-bg)",
+                borderColor: "var(--jm-status-warn-border)",
+              }}
+            >
+              <p className="font-bold" style={{ color: "var(--jm-status-warn)" }}>
+                Missing / Optional Details to Confirm
+              </p>
+              <ul className="mt-1.5 space-y-1.5 pl-4 list-disc" style={{ color: "var(--jm-text-primary)" }}>
+                {analysis.missing_details.map((m) => (
+                  <li key={m.field}>
+                    <span className="font-bold">{m.label}:</span> {m.prompt}
+                  </li>
                 ))}
               </ul>
             </div>
+          ) : (
+            analysis &&
+            analysis.follow_up_questions.length > 0 && (
+              <div className="rounded-xl border p-4 text-xs" style={{ borderColor: "var(--jm-border-subtle)" }}>
+                <p lang={locale} className="font-bold">{i.optionalFollowUp}</p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-5" style={{ color: "var(--jm-text-muted)" }}>
+                  {analysis.follow_up_questions.map((q) => (
+                    <li key={q}>{q}</li>
+                  ))}
+                </ul>
+              </div>
+            )
           )}
 
           <div className="flex flex-wrap justify-between gap-2 pt-2">

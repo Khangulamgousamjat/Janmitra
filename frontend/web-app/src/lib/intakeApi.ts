@@ -69,12 +69,37 @@ export interface DraftPayload {
   uploads?: UploadedEvidenceItem[];
 }
 
+export interface ExtractedLocation {
+  taluka_code: string | null;
+  taluka_name: string | null;
+  address: string | null;
+  landmark: string | null;
+}
+
+export interface AdvisoryUrgency {
+  level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  rationale: string;
+  advisory_only: boolean;
+}
+
+export interface MissingDetailItem {
+  field: string;
+  label: string;
+  prompt: string;
+}
+
 export interface AdvisoryAnalysis {
   ai_status: string;
+  detected_language?: "en" | "hi" | "mr";
   disclaimer: string;
+  confirmation_required?: boolean;
   suggested_category_id: string | null;
   suggested_category_name: string | null;
+  suggested_title?: string | null;
   ai_summary: string;
+  extracted_location?: ExtractedLocation;
+  advisory_urgency?: AdvisoryUrgency;
+  missing_details?: MissingDetailItem[];
   follow_up_questions: string[];
 }
 
@@ -181,10 +206,10 @@ export async function getDraftById(draftId: string, guestDraftToken?: string | n
   return parsed.data as DraftPayload;
 }
 
-export async function transcribeVoiceNote(
+export async function transcribeVoiceNoteDetailed(
   audioBlob: Blob,
   language?: "en" | "hi" | "mr",
-): Promise<string> {
+): Promise<{ transcript: string; detected_language?: "en" | "hi" | "mr"; provider?: string }> {
   const formData = new FormData();
   formData.append("audio", audioBlob, "voice-note.webm");
   if (language) formData.append("language", language);
@@ -208,7 +233,59 @@ export async function transcribeVoiceNote(
       correlationId: parsed?.metadata?.correlation_id ?? null,
     });
   }
-  return String(parsed.data?.transcript ?? "");
+  const d = (parsed.data ?? {}) as {
+    transcript?: string;
+    detected_language?: "en" | "hi" | "mr";
+    provider?: string;
+  };
+  return {
+    transcript: String(d.transcript ?? ""),
+    detected_language: d.detected_language,
+    provider: d.provider,
+  };
+}
+
+export async function transcribeVoiceNote(
+  audioBlob: Blob,
+  language?: "en" | "hi" | "mr",
+): Promise<string> {
+  const res = await transcribeVoiceNoteDetailed(audioBlob, language);
+  return res.transcript;
+}
+
+export async function structureComplaintText(params: {
+  raw_text: string;
+  language?: "en" | "hi" | "mr";
+  address?: string;
+  landmark?: string;
+  taluka_code?: string | null;
+  has_gps?: boolean;
+  has_evidence?: boolean;
+}): Promise<AdvisoryAnalysis> {
+  const response = await safeFetch(
+    `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.intakeStructure}`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        ...(activeCsrfToken() ? { "X-CSRF-Token": activeCsrfToken()! } : {}),
+      },
+      body: JSON.stringify(params),
+    },
+    12_000,
+  );
+  const parsed = await response.json().catch(() => null);
+  if (!response.ok || !parsed || parsed.status === "error") {
+    throw new ApiClientError({
+      message: parsed?.message ?? "Could not structure your complaint right now.",
+      statusCode: response.status,
+      errorCode: parsed?.error_code ?? "UNAVAILABLE_DEPENDENCY",
+      correlationId: parsed?.metadata?.correlation_id ?? null,
+    });
+  }
+  return parsed.data as AdvisoryAnalysis;
 }
 
 export async function updateDraft(

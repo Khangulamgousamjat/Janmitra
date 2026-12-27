@@ -25,12 +25,37 @@ export interface JurisdictionOption {
   parent_code: string | null;
 }
 
+export interface ExtractedLocation {
+  taluka_code: string | null;
+  taluka_name: string | null;
+  address: string | null;
+  landmark: string | null;
+}
+
+export interface AdvisoryUrgency {
+  level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  rationale: string;
+  advisory_only: boolean;
+}
+
+export interface MissingDetailItem {
+  field: string;
+  label: string;
+  prompt: string;
+}
+
 export interface AdvisoryAnalysis {
   ai_status: string;
+  detected_language?: LocaleCode;
   disclaimer: string;
+  confirmation_required?: boolean;
   suggested_category_id: string | null;
   suggested_category_name: string | null;
+  suggested_title?: string | null;
   ai_summary: string;
+  extracted_location?: ExtractedLocation;
+  advisory_urgency?: AdvisoryUrgency;
+  missing_details?: MissingDetailItem[];
   follow_up_questions: string[];
 }
 
@@ -167,7 +192,10 @@ export const intakeService = {
     });
   },
 
-  async transcribeAudio(file: UploadableFile, language: LocaleCode): Promise<string> {
+  async transcribeAudioDetailed(
+    file: UploadableFile,
+    language: LocaleCode,
+  ): Promise<{ transcript: string; detected_language?: LocaleCode }> {
     NetworkService.requireOnline("transcribe voice note");
     const form = new FormData();
     form.append("audio", {
@@ -186,7 +214,10 @@ export const intakeService = {
         body: form,
         signal: controller.signal,
       });
-      const parsed = (await resp.json().catch(() => null)) as ApiEnvelope<{ transcript: string }> | null;
+      const parsed = (await resp.json().catch(() => null)) as ApiEnvelope<{
+        transcript: string;
+        detected_language?: LocaleCode;
+      }> | null;
       if (!resp.ok || !parsed || parsed.status === "error" || !parsed.data) {
         const norm = normalizeApiError(parsed);
         throw new MobileApiError({
@@ -196,10 +227,35 @@ export const intakeService = {
           correlationId: norm.correlationId,
         });
       }
-      return parsed.data.transcript;
+      return parsed.data;
     } finally {
       clearTimeout(timer);
     }
+  },
+
+  async transcribeAudio(file: UploadableFile, language: LocaleCode): Promise<string> {
+    const res = await this.transcribeAudioDetailed(file, language);
+    return res.transcript;
+  },
+
+  async structureComplaint(payload: {
+    raw_text: string;
+    language?: LocaleCode;
+    address?: string;
+    landmark?: string;
+    taluka_code?: string | null;
+    has_evidence?: boolean;
+  }): Promise<AdvisoryAnalysis> {
+    NetworkService.requireOnline("structure your complaint");
+    const res = await apiRequest<AdvisoryAnalysis>(JANMITRA_API_PATHS.intakeStructure, {
+      method: "POST",
+      body: payload,
+      timeoutMs: 15_000,
+    });
+    if (!res.data) {
+      throw new Error("Could not structure your complaint right now.");
+    }
+    return res.data;
   },
 
   async submitGrievanceAtomic(params: {

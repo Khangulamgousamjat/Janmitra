@@ -10,7 +10,29 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
-_MARATHI_MARKERS = ("आहे", "नाही", "आमच्या", "पाणी", "रस्ता", "तक्रार", "दिवसांपासून", "कृपया")
+# Strictly Marathi-distinctive tokens & character 'ळ' (excludes shared 'कृपया').
+_MARATHI_MARKERS = (
+    "ळ",
+    "आहे",
+    "आहेत",
+    "नाही",
+    "आमच्या",
+    "माझ्या",
+    "पाणी",
+    "रस्ता",
+    "खड्डा",
+    "गटार",
+    "तक्रार",
+    "दिवसांपासून",
+    "येत",
+    "झाले",
+    "वीज",
+    "मध्ये",
+    "जवळ",
+    "परिसरात",
+    "कृपया करा",
+)
+_HINDI_MARKERS = ("है", "हैं", "नहीं", "हमारे", "मेरा", "मेरी", "पानी", "सड़क", "गड्ढा", "शिकायत", "बिजली")
 _TOKEN_RE = re.compile(r"[a-zA-Z0-9\u0900-\u097F]{2,}")
 
 # Prompt-injection pattern detectors (untrusted input hygiene — NEVER rely on prompts alone!)
@@ -56,9 +78,15 @@ class PipelineContext:
 def detect_language_script(text: str, declared: str = "en") -> str:
     """Detect mr / hi / en conservatively from Devanagari characters and markers."""
     if _DEVANAGARI_RE.search(text):
-        if any(marker in text for marker in _MARATHI_MARKERS):
+        mr_hits = sum(1 for marker in _MARATHI_MARKERS if marker in text)
+        hi_hits = sum(1 for marker in _HINDI_MARKERS if marker in text)
+        if mr_hits > hi_hits:
             return "mr"
-        return "hi"
+        if hi_hits > mr_hits:
+            return "hi"
+        if declared in {"hi", "mr"}:
+            return declared
+        return "mr" if mr_hits > 0 else "hi"
     return declared if declared in {"en", "hi", "mr"} else "en"
 
 

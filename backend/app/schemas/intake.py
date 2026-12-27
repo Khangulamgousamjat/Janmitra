@@ -18,6 +18,18 @@ class UpdateDraftRequest(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
+class StructureIntakeRequest(BaseModel):
+    """Conversational raw voice/text complaint -> structured draft (pre-submission)."""
+
+    raw_text: str = Field(min_length=4, max_length=5000)
+    language: str | None = Field(default=None, pattern="^(en|hi|mr)$")
+    address: str = Field(default="", max_length=500)
+    landmark: str = Field(default="", max_length=240)
+    taluka_code: str | None = Field(default=None, max_length=80)
+    has_gps: bool = False
+    has_evidence: bool = False
+
+
 class SubmitGrievanceRequest(BaseModel):
     draft_id: str = Field(min_length=8, max_length=64)
     title: str = Field(min_length=4, max_length=240)

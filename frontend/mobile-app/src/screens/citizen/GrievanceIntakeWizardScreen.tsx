@@ -89,6 +89,8 @@ export function GrievanceIntakeWizardScreen({
 
   // Step 2: Issue, Location & Evidence
   const [issueLang, setIssueLang] = useState<LocaleCode>(locale);
+  const [rawInput, setRawInput] = useState(initialTitle);
+  const [structuring, setStructuring] = useState(false);
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState("");
   const [categoryId, setCategoryId] = useState("C001");
@@ -154,6 +156,50 @@ export function GrievanceIntakeWizardScreen({
     setDraftId(createdId);
     setGuestDraftToken(tok);
     return { id: createdId, token: tok };
+  };
+
+  const applyStructuredSuggestions = (res: AdvisoryAnalysis) => {
+    if (res.detected_language) setIssueLang(res.detected_language);
+    if (res.suggested_category_id) setCategoryId(res.suggested_category_id);
+    if (res.suggested_title) setTitle(res.suggested_title);
+    if (res.ai_summary) {
+      setDescription(res.ai_summary);
+      setReviewedSummary(res.ai_summary);
+    }
+    const loc = res.extracted_location;
+    if (loc?.taluka_code) setTalukaCode(loc.taluka_code);
+    if (loc?.address) setAddress(loc.address);
+    if (loc?.landmark) setLandmark(loc.landmark);
+  };
+
+  const handleAutoStructure = async () => {
+    const source = rawInput.trim() || `${title} ${description}`.trim();
+    if (source.length < 4) {
+      showToast("warning", "Speak or enter a short description of your issue first.");
+      return;
+    }
+    setError(null);
+    setStructuring(true);
+    try {
+      const res = await intakeService.structureComplaint({
+        raw_text: source,
+        language: issueLang,
+        address: address.trim(),
+        landmark: landmark.trim(),
+        taluka_code: talukaCode,
+        has_evidence: uploads.length > 0,
+      });
+      setAnalysis(res);
+      applyStructuredSuggestions(res);
+      showToast("success", "Structured draft ready — review & edit anything before submitting.");
+    } catch (err) {
+      showToast(
+        "warning",
+        err instanceof Error ? err.message : "Could not structure right now. Fill fields manually.",
+      );
+    } finally {
+      setStructuring(false);
+    }
   };
 
   const handleRequestExit = () => {
@@ -455,9 +501,9 @@ export function GrievanceIntakeWizardScreen({
 
         {step === 2 && (
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-            <Text style={[styles.stepHeading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+            <AutoText style={[styles.stepHeading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
               Describe Issue, Location &amp; Evidence
-            </Text>
+            </AutoText>
 
             <View style={styles.chipRow}>
               {SUPPORTED_LOCALES.map((loc) => {
@@ -482,6 +528,73 @@ export function GrievanceIntakeWizardScreen({
               })}
             </View>
 
+            {/* 01 Conversational Intake Box */}
+            <View
+              style={[
+                styles.selectorWrap,
+                {
+                  backgroundColor: colors.bgGingerCream,
+                  borderColor: colors.borderStrong,
+                  borderWidth: 1,
+                  borderRadius: Radii.md,
+                  padding: 12,
+                  gap: 8,
+                },
+              ]}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <AutoText style={[styles.smallLbl, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                  Speak or Type Freely (Auto-Structure)
+                </AutoText>
+                {analysis?.advisory_urgency ? (
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      color:
+                        analysis.advisory_urgency.level === "CRITICAL"
+                          ? colors.statusDanger
+                          : colors.primary,
+                      fontFamily: resolveFont(fontsLoaded, "latoBold"),
+                    }}
+                  >
+                    {analysis.advisory_urgency.level}
+                  </Text>
+                ) : null}
+              </View>
+              <TextInput
+                value={rawInput}
+                onChangeText={setRawInput}
+                multiline
+                placeholder="Describe in Marathi, Hindi, or English (e.g. No water near bus stand since 3 days…)"
+                placeholderTextColor={colors.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.borderSubtle,
+                    color: colors.textPrimary,
+                    minHeight: 74,
+                    textAlignVertical: "top",
+                  },
+                ]}
+              />
+              <VoiceRecorderNative
+                language={issueLang}
+                onDetectedLanguage={(lang) => setIssueLang(lang)}
+                onTranscript={(text) => {
+                  setRawInput((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
+                  setDescription((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
+                }}
+              />
+              <ActionButton
+                size="sm"
+                isLoading={structuring}
+                onAction={handleAutoStructure}
+              >
+                Auto-Structure Draft
+              </ActionButton>
+            </View>
+
             <CharCounterInput
               label="Issue Title"
               value={title}
@@ -500,6 +613,7 @@ export function GrievanceIntakeWizardScreen({
 
             <VoiceRecorderNative
               language={issueLang}
+              onDetectedLanguage={(lang) => setIssueLang(lang)}
               onTranscript={(text) =>
                 setDescription((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text))
               }
@@ -596,9 +710,9 @@ export function GrievanceIntakeWizardScreen({
 
         {step === 3 && (
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-            <Text style={[styles.stepHeading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+            <AutoText style={[styles.stepHeading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
               Pre-Submission Review
-            </Text>
+            </AutoText>
 
             {analysis?.suggested_category_id ? (
               <FeedbackNotice
@@ -612,39 +726,103 @@ export function GrievanceIntakeWizardScreen({
               />
             )}
 
-            {analysis?.suggested_category_id && analysis.suggested_category_id !== categoryId && (
-              <ActionButton
-                variant="outline"
-                size="sm"
-                onPress={() => {
-                  setCategoryId(analysis.suggested_category_id!);
-                  showToast("success", `Updated category to ${analysis.suggested_category_id}.`);
-                }}
+            {analysis ? (
+              <View
+                style={[
+                  styles.selectorWrap,
+                  {
+                    backgroundColor: colors.bgGingerCream,
+                    borderColor: colors.borderSubtle,
+                    borderWidth: 1,
+                    borderRadius: Radii.md,
+                    padding: 12,
+                    gap: 6,
+                  },
+                ]}
               >
-                Use {analysis.suggested_category_id}
-              </ActionButton>
-            )}
+                <AutoText style={[styles.smallLbl, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                  Structured Draft Details
+                </AutoText>
+                <Text style={[styles.copy, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                  Title: {title || analysis.suggested_title || "—"}
+                </Text>
+                <Text style={[styles.copy, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                  Urgency: {analysis.advisory_urgency?.level ?? "MEDIUM"} (Advisory)
+                  {analysis.detected_language ? ` · ${analysis.detected_language.toUpperCase()}` : ""}
+                </Text>
+                <Text style={[styles.copy, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                  Location:{" "}
+                  {analysis.extracted_location?.taluka_name ??
+                    talukas.find((t) => t.code === talukaCode)?.name ??
+                    "Nanded"}
+                  {(address || analysis.extracted_location?.address)
+                    ? ` · ${address || analysis.extracted_location?.address}`
+                    : ""}
+                  {(landmark || analysis.extracted_location?.landmark)
+                    ? ` (near ${landmark || analysis.extracted_location?.landmark})`
+                    : ""}
+                </Text>
+                <ActionButton
+                  variant="outline"
+                  size="sm"
+                  onPress={() => {
+                    applyStructuredSuggestions(analysis);
+                    showToast("success", "All structured suggestions applied.");
+                  }}
+                >
+                  Apply All Suggestions
+                </ActionButton>
+              </View>
+            ) : null}
 
             <CharCounterInput
               label="Editable Summary"
               value={reviewedSummary}
-              onChangeText={setReviewedSummary}
+              onChangeText={(txt) => {
+                setReviewedSummary(txt);
+                setDescription(txt);
+              }}
               maxLength={2000}
               multiline
             />
 
-            {analysis?.follow_up_questions && analysis.follow_up_questions.length > 0 && (
+            {analysis?.missing_details && analysis.missing_details.length > 0 ? (
+              <View
+                style={[
+                  styles.selectorWrap,
+                  {
+                    backgroundColor: colors.bgCream,
+                    borderColor: colors.borderSubtle,
+                    borderWidth: 1,
+                    borderRadius: Radii.md,
+                    padding: 12,
+                  },
+                ]}
+              >
+                <AutoText style={[styles.smallLbl, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                  Missing / Optional Details to Confirm
+                </AutoText>
+                {analysis.missing_details.map((m) => (
+                  <Text
+                    key={m.field}
+                    style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}
+                  >
+                    • {m.label}: {m.prompt}
+                  </Text>
+                ))}
+              </View>
+            ) : analysis?.follow_up_questions && analysis.follow_up_questions.length > 0 ? (
               <View style={styles.selectorWrap}>
-                <Text style={[styles.smallLbl, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                <AutoText style={[styles.smallLbl, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
                   Optional Details to Clarify
-                </Text>
+                </AutoText>
                 {analysis.follow_up_questions.map((q) => (
                   <Text key={q} style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
                     • {q}
                   </Text>
                 ))}
               </View>
-            )}
+            ) : null}
           </View>
         )}
 

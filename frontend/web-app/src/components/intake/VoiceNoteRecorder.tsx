@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Mic, Square } from "lucide-react";
 import { useAppUi } from "@/components/providers/AppUiProvider";
-import { transcribeVoiceNote } from "@/lib/intakeApi";
+import { transcribeVoiceNoteDetailed } from "@/lib/intakeApi";
 
 interface VoiceNoteRecorderProps {
   /** Explicit complaint language (falls back to header UI locale). */
   language?: "en" | "hi" | "mr";
   onTranscript: (text: string) => void;
+  onDetectedLanguage?: (lang: "en" | "hi" | "mr") => void;
 }
 
 interface SpeechRecognitionEventLike {
@@ -121,7 +122,11 @@ const SPEECH_LANG_MAP = {
  *   Android Web Speech duplicate sentences or Latin transliteration).
  * - For English (or fallback): Web Speech API with overlap deduplication.
  */
-export function VoiceNoteRecorder({ language, onTranscript }: VoiceNoteRecorderProps) {
+export function VoiceNoteRecorder({
+  language,
+  onTranscript,
+  onDetectedLanguage,
+}: VoiceNoteRecorderProps) {
   const { locale } = useAppUi();
   const activeLang = language ?? locale;
   const copy = VOICE_COPY[activeLang];
@@ -244,9 +249,12 @@ export function VoiceNoteRecorder({ language, onTranscript }: VoiceNoteRecorderP
         setBusy(true);
         try {
           const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
-          const text = await transcribeVoiceNote(blob, activeLang);
-          if (text) {
-            onTranscript(normalizeSpaces(text));
+          const res = await transcribeVoiceNoteDetailed(blob, activeLang);
+          if (res.transcript) {
+            if (res.detected_language && onDetectedLanguage) {
+              onDetectedLanguage(res.detected_language);
+            }
+            onTranscript(normalizeSpaces(res.transcript));
             setNotice(copy.added);
           } else {
             setNotice(copy.fallback);

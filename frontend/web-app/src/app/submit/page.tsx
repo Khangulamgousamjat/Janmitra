@@ -7,7 +7,14 @@ import { GrievanceIntakeWizard } from "@/components/intake/GrievanceIntakeWizard
 function CitizenSubmitInner() {
   const params = useSearchParams();
   const draftId = params?.get("draftId") ?? null;
-  return <GrievanceIntakeWizard mode="REGISTERED_CITIZEN" initialDraftId={draftId} />;
+  const initialQuery = params?.get("q") ?? null;
+  return (
+    <GrievanceIntakeWizard
+      mode="REGISTERED_CITIZEN"
+      initialDraftId={draftId}
+      initialQuery={initialQuery}
+    />
+  );
 }
 
 export default function CitizenSubmitPage() {

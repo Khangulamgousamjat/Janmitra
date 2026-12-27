@@ -10,6 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, Req
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
+from app.agents.utils import detect_language_script
 from app.api.deps import AuthContext, get_optional_auth, require_auth
 from app.core.config import get_settings
 from app.core.envelope import make_success_response
@@ -17,6 +18,7 @@ from app.core.errors import AppError, ErrorCode
 from app.db.session import get_db
 from app.schemas.intake import (
     CreateDraftRequest,
+    StructureIntakeRequest,
     SubmitGrievanceRequest,
     UpdateDraftRequest,
 )
@@ -187,14 +189,47 @@ async def transcribe_voice(
         ) from exc
 
     transcript = str(payload.get("text") or "").strip()
+    detected_language = detect_language_script(
+        transcript,
+        declared=(language or "").strip().lower() or "en",
+    )
     return JSONResponse(
         status_code=200,
         content=make_success_response(
-            data={"transcript": transcript, "provider": provider_label},
+            data={
+                "transcript": transcript,
+                "provider": provider_label,
+                "detected_language": detected_language,
+            },
             message="Voice note transcribed.",
             correlation_id=_cid(request),
             schema_version=settings.schema_version,
         ),
+    )
+
+
+@intake_router.post("/intake/structure")
+def structure_intake(
+    payload: StructureIntakeRequest,
+    request: Request,
+    db: DbDep,
+) -> dict[str, Any]:
+    """Convert raw colloquial voice/text complaint (EN/HI/MR) into structured draft fields."""
+    data = intake_service.structure_conversational_complaint(
+        db,
+        raw_text=payload.raw_text,
+        explicit_locale=payload.language,
+        existing_taluka_code=payload.taluka_code,
+        existing_address=payload.address,
+        existing_landmark=payload.landmark,
+        has_gps=payload.has_gps,
+        has_evidence=payload.has_evidence,
+    )
+    return make_success_response(
+        data=data,
+        message="Structured draft extracted (advisory — please confirm before submitting).",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
     )
 
 

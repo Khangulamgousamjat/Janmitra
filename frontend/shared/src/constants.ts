@@ -29,6 +29,7 @@ export const JANMITRA_API_PATHS = {
   // Intake, Drafts & Grievances
   intakeMessages: "/api/v1/intake/messages",
   intakeTranscribe: "/api/v1/intake/transcribe",
+  intakeStructure: "/api/v1/intake/structure",
   drafts: "/api/v1/grievances/drafts",
   draftById: (id: string) => `/api/v1/grievances/drafts/${encodeURIComponent(id)}`,
   draftAnalyse: (id: string) => `/api/v1/grievances/drafts/${encodeURIComponent(id)}/analyse`,

@@ -4,12 +4,14 @@ import { Audio } from "expo-av";
 import { Feather } from "@expo/vector-icons";
 import type { LocaleCode } from "@janmitra/shared";
 import { ActionButton } from "@/components/inputs/ActionButton";
+import { AutoText } from "@/components/ui/AutoText";
 import { intakeService } from "@/services/intakeService";
 import { Radii, resolveFont, tabularNums, useAppTheme } from "@/theme";
 
 interface VoiceRecorderNativeProps {
   language: LocaleCode;
   onTranscript: (text: string) => void;
+  onDetectedLanguage?: (lang: LocaleCode) => void;
 }
 
 /**
@@ -17,7 +19,11 @@ interface VoiceRecorderNativeProps {
  * - Requests Microphone permission STRICTLY on user tap (MOB-B09).
  * - Graceful manual typing fallback whenever permission denied or Whisper unavailable.
  */
-export function VoiceRecorderNative({ language, onTranscript }: VoiceRecorderNativeProps) {
+export function VoiceRecorderNative({
+  language,
+  onTranscript,
+  onDetectedLanguage,
+}: VoiceRecorderNativeProps) {
   const { colors, fontsLoaded } = useAppTheme();
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [seconds, setSeconds] = useState(0);
@@ -74,12 +80,15 @@ export function VoiceRecorderNative({ language, onTranscript }: VoiceRecorderNat
         return;
       }
       setLastUri(uri);
-      const transcript = await intakeService.transcribeAudio(
+      const res = await intakeService.transcribeAudioDetailed(
         { uri, name: "voice-note.m4a", mimeType: "audio/m4a" },
         language,
       );
-      if (transcript.trim()) {
-        onTranscript(transcript.trim());
+      if (res.transcript.trim()) {
+        if (res.detected_language && onDetectedLanguage) {
+          onDetectedLanguage(res.detected_language);
+        }
+        onTranscript(res.transcript.trim());
         setStatusMsg("Voice note transcribed — review or edit text below.");
       } else {
         setIsError(true);
@@ -128,7 +137,7 @@ export function VoiceRecorderNative({ language, onTranscript }: VoiceRecorderNat
           onAction={recording ? stopAndTranscribe : startRecording}
         >
           <Feather name={recording ? "square" : "mic"} size={14} color={recording ? "#FFFFFF" : colors.primary} />
-          <Text
+          <AutoText
             style={[
               styles.btnLabel,
               tabularNums,
@@ -139,7 +148,7 @@ export function VoiceRecorderNative({ language, onTranscript }: VoiceRecorderNat
             ]}
           >
             {recording ? `Stop (${seconds}s)` : "Voice Note (optional)"}
-          </Text>
+          </AutoText>
         </ActionButton>
 
         {lastUri && !recording && (

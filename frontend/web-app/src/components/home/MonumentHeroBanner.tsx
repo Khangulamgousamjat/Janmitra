@@ -53,7 +53,7 @@ export function MonumentHeroBanner() {
       router.push(`/track?id=${encodeURIComponent(maybeId)}`);
       return;
     }
-    router.push("/submit/guest");
+    router.push(`/submit/guest?q=${encodeURIComponent(cleaned.slice(0, 1500))}`);
   };
 
   return (
