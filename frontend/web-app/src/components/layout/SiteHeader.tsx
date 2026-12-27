@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { JanMitraLogo } from "@/components/brand/JanMitraLogo";
 import { LanguageShutterDropdown } from "@/components/brand/LanguageShutterDropdown";
@@ -18,6 +19,7 @@ import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
  * - Responsive mobile drawer down to 320px
  */
 export function SiteHeader() {
+  const pathname = usePathname();
   const { t, locale } = useAppUi();
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -123,26 +125,39 @@ export function SiteHeader() {
         </div>
       </div>
 
-      {/* Slim mobile secondary upper nav strip (Home · Submit · Track · Help) */}
+      {/* Slim mobile secondary upper nav strip — circular bordered pills (mobile only, desktop unchanged) */}
       <nav
         aria-label="Mobile quick navigation"
-        className="flex items-center justify-around border-t px-2 py-1 lg:hidden"
+        className="flex items-center justify-between gap-1.5 border-t px-2.5 py-2 lg:hidden"
         style={{
           backgroundColor: "var(--jm-bg-ginger-cream)",
           borderColor: "var(--jm-border-subtle)",
         }}
       >
-        {navItems.map((item) => (
-          <Link
-            key={item.label}
-            href={item.href}
-            lang={locale}
-            className="inline-flex min-h-9 items-center whitespace-nowrap rounded-full px-3 text-xs font-bold transition-colors hover:bg-[#efe1d1]"
-            style={{ color: "var(--jm-text-primary)" }}
-          >
-            {item.label}
-          </Link>
-        ))}
+        {navItems.map((item) => {
+          const isActive =
+            item.href === "/"
+              ? pathname === "/"
+              : item.href === "/submit/guest"
+                ? Boolean(pathname?.startsWith("/submit"))
+                : Boolean(pathname?.startsWith(item.href));
+          return (
+            <Link
+              key={item.label}
+              href={item.href}
+              lang={locale}
+              aria-current={isActive ? "page" : undefined}
+              className="inline-flex min-h-9 flex-1 items-center justify-center whitespace-nowrap rounded-full border px-2 text-xs font-bold transition-colors"
+              style={{
+                backgroundColor: isActive ? "var(--jm-primary)" : "var(--jm-surface)",
+                borderColor: isActive ? "var(--jm-primary)" : "var(--jm-border-strong)",
+                color: isActive ? "#ffffff" : "var(--jm-text-primary)",
+              }}
+            >
+              {item.label}
+            </Link>
+          );
+        })}
       </nav>
 
       {/* True slide-over SIDEBAR drawer (overlays cleanly without pushing page down) */}

@@ -8,6 +8,7 @@ import { ToastHost } from "@/components/ui/ToastHost";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => "/citizen",
   useSearchParams: () => new URLSearchParams(),
 }));
 
