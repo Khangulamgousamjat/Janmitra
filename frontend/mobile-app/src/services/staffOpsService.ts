@@ -95,6 +95,13 @@ export interface AgentRunDetail {
   provider: string;
   model: string;
   status: string;
+  ai_actor_log?: {
+    actor: string;
+    model: string;
+    confidence: number;
+    timestamp: string;
+    reasoning: string;
+  } | null;
   observability_configured: boolean;
   trace_id: string | null;
   trace_url: string | null;

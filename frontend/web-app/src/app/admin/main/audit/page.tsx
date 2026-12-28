@@ -10,14 +10,24 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest } from "@/lib/apiClient";
 import { webEnv } from "@/lib/env";
 
+interface AiActorLog {
+  actor: string;
+  model: string;
+  confidence: number;
+  timestamp: string;
+  reasoning: string;
+}
+
 interface AuditRow {
   id: string;
+  actor?: string;
   actor_type: string;
   action: string;
   entity_type: string;
   entity_id: string;
   reason: string | null;
   outcome: string;
+  ai_actor_log?: AiActorLog | null;
   occurred_at: string;
 }
 
@@ -44,10 +54,14 @@ export default function MainAuditPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionFilter, setActionFilter] = useState("");
+  const [actorFilter, setActorFilter] = useState<"" | "AI_SYSTEM" | "HUMAN">("");
 
   const load = useCallback(async () => {
     try {
-      const qs = actionFilter.trim() ? `?action=${encodeURIComponent(actionFilter.trim())}` : "";
+      const params = new URLSearchParams();
+      if (actionFilter.trim()) params.set("action", actionFilter.trim());
+      if (actorFilter) params.set("actor_type", actorFilter);
+      const qs = params.toString() ? `?${params.toString()}` : "";
       const [ov, aRes, sRes] = await Promise.all([
         apiRequest<{ permissions: string[] }>("/api/v1/admin/main/overview"),
         apiRequest<{ items: AuditRow[] }>(`/api/v1/admin/main/audit-logs${qs}`),
@@ -61,7 +75,7 @@ export default function MainAuditPage() {
     } finally {
       setLoading(false);
     }
-  }, [actionFilter]);
+  }, [actionFilter, actorFilter]);
 
   useEffect(() => {
     void load();
@@ -140,16 +154,41 @@ export default function MainAuditPage() {
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {tab === "audit" && (
-                <input
-                  type="search"
-                  value={actionFilter}
-                  onChange={(e) => setActionFilter(e.target.value)}
-                  placeholder="Filter by action…"
-                  className="min-h-9 rounded-xl border px-3 text-xs"
-                  style={{ borderColor: "var(--jm-border-strong)", backgroundColor: "var(--jm-surface)" }}
-                />
+                <>
+                  {(
+                    [
+                      ["", "All Actors"],
+                      ["AI_SYSTEM", "AI_SYSTEM"],
+                      ["HUMAN", "Human Officers"],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => setActorFilter(val)}
+                      className="inline-flex min-h-9 items-center rounded-full border px-3 text-[11px] font-bold"
+                      style={{
+                        backgroundColor:
+                          actorFilter === val ? "var(--jm-primary)" : "var(--jm-surface)",
+                        borderColor:
+                          actorFilter === val ? "var(--jm-primary)" : "var(--jm-border-subtle)",
+                        color: actorFilter === val ? "#fff" : "var(--jm-text-primary)",
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  <input
+                    type="search"
+                    value={actionFilter}
+                    onChange={(e) => setActionFilter(e.target.value)}
+                    placeholder="Filter by action…"
+                    className="min-h-9 rounded-xl border px-3 text-xs"
+                    style={{ borderColor: "var(--jm-border-strong)", backgroundColor: "var(--jm-surface)" }}
+                  />
+                </>
               )}
               <ActionButton size="sm" onAction={handleExportCsv}>
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -160,15 +199,41 @@ export default function MainAuditPage() {
 
           {tab === "audit" && (
             <ul className="space-y-2 text-xs">
-              {audits.map((r) => (
-                <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-3.5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
-                  <div>
-                    <p className="font-mono font-bold">{r.action} <span style={{ color: "var(--jm-text-muted)" }}>({r.outcome})</span></p>
-                    <p style={{ color: "var(--jm-text-muted)" }}>{r.actor_type} · {r.entity_type}:{r.entity_id}{r.reason ? ` — ${r.reason}` : ""}</p>
-                  </div>
-                  <span className="tabular-nums" style={{ color: "var(--jm-text-muted)" }}>{new Date(r.occurred_at).toLocaleString()}</span>
-                </li>
-              ))}
+              {audits.map((r) => {
+                const isAi = r.actor_type === "AI_SYSTEM";
+                return (
+                  <li key={r.id} className="space-y-2 rounded-2xl border p-3.5" style={{ backgroundColor: "var(--jm-surface)", borderColor: isAi ? "var(--jm-primary)" : "var(--jm-border-subtle)" }}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className="rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider"
+                          style={{
+                            backgroundColor: isAi ? "var(--jm-primary)" : "var(--jm-bg-almond)",
+                            color: isAi ? "#fff" : "var(--jm-text-primary)",
+                          }}
+                        >
+                          {r.actor_type}
+                        </span>
+                        <p className="font-mono font-bold">{r.action} <span style={{ color: "var(--jm-text-muted)" }}>({r.outcome})</span></p>
+                      </div>
+                      <span className="tabular-nums" style={{ color: "var(--jm-text-muted)" }}>{new Date(r.occurred_at).toLocaleString()}</span>
+                    </div>
+                    <p style={{ color: "var(--jm-text-muted)" }}>{r.entity_type}:{r.entity_id}{r.reason ? ` — ${r.reason}` : ""}</p>
+                    {isAi && r.ai_actor_log && (
+                      <pre
+                        className="overflow-x-auto rounded-xl border p-2.5 font-mono text-[11px] leading-relaxed"
+                        style={{
+                          backgroundColor: "var(--jm-bg-cream)",
+                          borderColor: "var(--jm-border-subtle)",
+                          color: "var(--jm-text-primary)",
+                        }}
+                      >
+                        {JSON.stringify(r.ai_actor_log, null, 2)}
+                      </pre>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
 

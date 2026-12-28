@@ -1196,6 +1196,7 @@ def list_audit_logs(
     ctx: AuditReadDep,
     action: Annotated[str | None, Query(max_length=100)] = None,
     entity_type: Annotated[str | None, Query(max_length=80)] = None,
+    actor_type: Annotated[str | None, Query(max_length=40)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 80,
 ) -> dict[str, Any]:
     stmt = select(AuditEvent).order_by(AuditEvent.occurred_at.desc()).limit(limit)
@@ -1203,6 +1204,22 @@ def list_audit_logs(
         stmt = stmt.where(AuditEvent.action.ilike(f"%{action.strip()}%"))
     if entity_type and entity_type.strip():
         stmt = stmt.where(AuditEvent.entity_type == entity_type.strip())
+    if actor_type and actor_type.strip():
+        normalized = actor_type.strip().upper()
+        if normalized == "HUMAN":
+            stmt = stmt.where(
+                AuditEvent.actor_type.notin_([ActorType.AI_SYSTEM, ActorType.SYSTEM])
+            )
+        else:
+            try:
+                stmt = stmt.where(AuditEvent.actor_type == ActorType(normalized))
+            except ValueError:
+                return make_success_response(
+                    data={"items": [], "total": 0},
+                    message="Audit logs loaded.",
+                    correlation_id=_cid(request),
+                    schema_version=get_settings().schema_version,
+                )
     rows = db.scalars(stmt).all()
     # Viewing immutable audit logs is itself audited!
     db.add(
@@ -1215,25 +1232,40 @@ def list_audit_logs(
         )
     )
     db.commit()
+    items = []
+    for r in rows:
+        ts_iso = ensure_utc(r.occurred_at).isoformat()  # type: ignore[union-attr]
+        after = r.after_json if isinstance(r.after_json, dict) else {}
+        ai_actor_log = None
+        if r.actor_type == ActorType.AI_SYSTEM:
+            ai_actor_log = after.get("ai_actor_log") or {
+                "actor": "AI_SYSTEM",
+                "model": str(after.get("model") or "rule-engine-v1"),
+                "confidence": float(after.get("confidence", 0.0) or 0.0),
+                "timestamp": ts_iso,
+                "reasoning": str(r.reason or r.action),
+            }
+        items.append(
+            {
+                "id": str(r.id),
+                "actor": r.actor_type.value,
+                "actor_type": r.actor_type.value,
+                "actor_id": str(r.actor_id) if r.actor_id else None,
+                "action": r.action,
+                "entity_type": r.entity_type,
+                "entity_id": r.entity_id,
+                "reason": r.reason,
+                "outcome": r.outcome,
+                "ai_actor_log": ai_actor_log,
+                "before_json": r.before_json,
+                "after_json": r.after_json,
+                "occurred_at": ts_iso,
+            }
+        )
     return make_success_response(
         data={
-            "items": [
-                {
-                    "id": str(r.id),
-                    "actor_type": r.actor_type.value,
-                    "actor_id": str(r.actor_id) if r.actor_id else None,
-                    "action": r.action,
-                    "entity_type": r.entity_type,
-                    "entity_id": r.entity_id,
-                    "reason": r.reason,
-                    "outcome": r.outcome,
-                    "before_json": r.before_json,
-                    "after_json": r.after_json,
-                    "occurred_at": ensure_utc(r.occurred_at).isoformat(),  # type: ignore[union-attr]
-                }
-                for r in rows
-            ],
-            "total": len(rows),
+            "items": items,
+            "total": len(items),
         },
         message="Audit logs loaded.",
         correlation_id=_cid(request),

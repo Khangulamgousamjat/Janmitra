@@ -92,6 +92,14 @@ interface RagContextSummary {
   }[];
 }
 
+interface AiActorLog {
+  actor: string;
+  model: string;
+  confidence: number;
+  timestamp: string;
+  reasoning: string;
+}
+
 interface AgentRunDetail {
   id: string;
   grievance_public_reference: string | null;
@@ -99,6 +107,7 @@ interface AgentRunDetail {
   provider: string;
   model: string;
   status: string;
+  ai_actor_log?: AiActorLog | null;
   observability_configured: boolean;
   trace_id: string | null;
   trace_url: string | null;
@@ -598,6 +607,36 @@ export default function AgentObservabilityPage() {
                   })}
                 </ol>
               </div>
+
+              {/* Canonical AI_SYSTEM Audit Actor Log */}
+              {selected.ai_actor_log && (
+                <div
+                  className="space-y-2 rounded-2xl border p-5 text-xs"
+                  style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-primary)" }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-display text-base font-bold">
+                      AI_SYSTEM Audit Actor Log
+                    </h3>
+                    <span
+                      className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white"
+                      style={{ backgroundColor: "var(--jm-primary)" }}
+                    >
+                      {selected.ai_actor_log.actor}
+                    </span>
+                  </div>
+                  <pre
+                    className="overflow-x-auto rounded-xl border p-3 font-mono text-[11px] leading-relaxed"
+                    style={{
+                      backgroundColor: "var(--jm-bg-cream)",
+                      borderColor: "var(--jm-border-subtle)",
+                      color: "var(--jm-text-primary)",
+                    }}
+                  >
+                    {JSON.stringify(selected.ai_actor_log, null, 2)}
+                  </pre>
+                </div>
+              )}
 
               {/* Executed Tools, WorkOrders & Simulated Channels */}
               {(selected.executed_tools?.length ||

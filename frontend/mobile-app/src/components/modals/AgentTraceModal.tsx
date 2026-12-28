@@ -252,6 +252,20 @@ export function AgentTraceModal({ visible, onClose }: AgentTraceModalProps) {
                 )}
               </View>
 
+              {selectedDetail.ai_actor_log && (
+                <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.primary }]}>
+                  <AutoText style={[styles.cardTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                    {`Audit Actor: ${selectedDetail.ai_actor_log.actor}`}
+                  </AutoText>
+                  <Text selectable style={[styles.meta, tabularNums, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                    {`Model: ${selectedDetail.ai_actor_log.model} · Confidence: ${selectedDetail.ai_actor_log.confidence} · ${selectedDetail.ai_actor_log.timestamp}`}
+                  </Text>
+                  <Text selectable style={[styles.meta, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                    {selectedDetail.ai_actor_log.reasoning}
+                  </Text>
+                </View>
+              )}
+
               <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
                 <Text style={[styles.cardTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
                   Pipeline Nodes ({selectedDetail.steps.length})

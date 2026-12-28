@@ -4,7 +4,7 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.agents.pipeline import execute_eight_node_pipeline, get_agent_run_detail
@@ -13,10 +13,13 @@ from app.core.config import get_settings
 from app.core.envelope import make_success_response
 from app.core.errors import AppError, ErrorCode
 from app.core.security import ensure_utc
-from app.db.enums import RoleCode
+from app.db.enums import ActorType, RoleCode
 from app.db.session import get_db
 from app.models.ai import AiRun
+from app.models.governance import AuditEvent
 from app.models.grievance import Grievance
+from app.models.identity import Department
+from app.models.reference import Category, DemoHistoricalGrievance
 from app.services.citizen_service import sanitize_public_ref
 
 agents_router = APIRouter(prefix="/agents", tags=["agents"])
@@ -70,6 +73,62 @@ def agent_status(request: Request, _ctx: StaffAuthDep) -> dict[str, Any]:
         message="Agent runtime status loaded.",
         correlation_id=_cid(request),
         schema_version=settings.schema_version,
+    )
+
+
+@agents_router.get("/data-assets")
+def get_hosted_data_assets(request: Request, db: DbDep, _ctx: StaffAuthDep) -> dict[str, Any]:
+    """Inventory of mock backend datasets, agent CRUD endpoints & AI_SYSTEM audit spec."""
+    return make_success_response(
+        data={
+            "cms_provided": False,
+            "backend_hosted": True,
+            "data_origin": "SYNTHETIC_DEMO",
+            "assets": {
+                "grievance_category_master": {
+                    "rows": int(db.scalar(select(func.count(Category.id))) or 0),
+                    "public_endpoint": "/api/v1/public/categories",
+                    "staff_endpoint": "/api/v1/officer/categories",
+                },
+                "mock_grievance_history": {
+                    "rows": int(db.scalar(select(func.count(DemoHistoricalGrievance.id))) or 0),
+                    "staff_endpoint": "/api/v1/officer/history",
+                },
+                "department_directory": {
+                    "rows": int(db.scalar(select(func.count(Department.id))) or 0),
+                    "public_endpoint": "/api/v1/public/departments",
+                    "staff_endpoint": "/api/v1/officer/departments",
+                },
+            },
+            "runtime_counts": {
+                "live_grievances": int(db.scalar(select(func.count(Grievance.id))) or 0),
+                "ai_runs": int(db.scalar(select(func.count(AiRun.id))) or 0),
+                "ai_system_audit_events": int(
+                    db.scalar(
+                        select(func.count(AuditEvent.id)).where(
+                            AuditEvent.actor_type == ActorType.AI_SYSTEM
+                        )
+                    )
+                    or 0
+                ),
+            },
+            "agent_interaction_endpoints": {
+                "read_categories": "GET /api/v1/officer/categories",
+                "read_departments": "GET /api/v1/officer/departments",
+                "read_history": "GET /api/v1/officer/history",
+                "write_grievance": "POST /api/v1/grievances",
+                "run_agent_pipeline": "POST /api/v1/agents/grievances/{ref}/run",
+                "update_status_or_assignment": "POST /api/v1/grievances/{ref}/actions",
+                "read_audit_logs": "GET /api/v1/admin/main/audit-logs?actor_type=AI_SYSTEM",
+            },
+            "audit_actor_spec": {
+                "actor": "AI_SYSTEM",
+                "required_fields": ["actor", "model", "confidence", "timestamp", "reasoning"],
+            },
+        },
+        message="Mock backend data assets & agent interaction contract loaded.",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
     )
 
 

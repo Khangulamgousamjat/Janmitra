@@ -42,8 +42,15 @@ from app.models.grievance import (
     InternalNote,
     SlaInstance,
 )
-from app.models.identity import Department, Jurisdiction, Role, User, UserRoleAssignment
-from app.models.reference import Category, DemoHistoricalGrievance
+from app.models.identity import (
+    Department,
+    DepartmentChannel,
+    Jurisdiction,
+    Role,
+    User,
+    UserRoleAssignment,
+)
+from app.models.reference import Category, CategoryPolicyVersion, DemoHistoricalGrievance
 from app.models.workflow import (
     ClarificationRequest,
     ClarificationResponse,
@@ -579,6 +586,103 @@ def officer_bottleneck_insights(
     return make_success_response(
         data=data,
         message="Department bottleneck insights loaded.",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
+@local_admin_router.get("/officer/categories")
+def list_master_categories(
+    request: Request,
+    db: DbDep,
+    _ctx: StaffDep,
+    sensitive: Annotated[bool | None, Query()] = None,
+    department_id: Annotated[str | None, Query(max_length=40)] = None,
+) -> dict[str, Any]:
+    """Staff-only authoritative Grievance Category Master Sheet (Source of Truth)."""
+    cats = db.scalars(
+        select(Category).where(Category.active.is_(True)).order_by(Category.source_category_id)
+    ).all()
+    depts = {d.id: d for d in db.scalars(select(Department)).all()}
+    policies: dict[uuid.UUID, CategoryPolicyVersion] = {}
+    for p in db.scalars(
+        select(CategoryPolicyVersion)
+        .where(CategoryPolicyVersion.effective_to.is_(None))
+        .order_by(CategoryPolicyVersion.policy_version.desc())
+    ).all():
+        policies.setdefault(p.category_id, p)
+
+    dept_filter = department_id.strip().upper() if department_id and department_id.strip() else None
+    items = []
+    for cat in cats:
+        dept = depts.get(cat.responsible_department_id)
+        if dept_filter and (dept is None or dept.source_department_id != dept_filter):
+            continue
+        pol = policies.get(cat.id)
+        is_sensitive = bool(pol.sensitive) if pol else False
+        if sensitive is not None and is_sensitive != sensitive:
+            continue
+        items.append(
+            {
+                "category_id": cat.source_category_id,
+                "category_name": cat.category_name,
+                "subcategory_name": cat.subcategory_name,
+                "department_id": dept.source_department_id if dept else None,
+                "department_name": dept.name if dept else None,
+                "default_assignee": cat.default_assignee_source,
+                "sla_days": pol.sla_days if pol else 7,
+                "sensitive": is_sensitive,
+                "identity_hiding": bool(pol.identity_hiding) if pol else False,
+                "default_priority": pol.default_priority.value if pol else "MEDIUM",
+                "auto_resolution_allowed": bool(pol.auto_resolution_allowed) if pol else False,
+                "policy_note": pol.policy_note if pol else None,
+                "data_origin": "SYNTHETIC_DEMO",
+            }
+        )
+    return make_success_response(
+        data={"items": items, "total": len(items), "source_of_truth": "grievance_category_master"},
+        message="Grievance Category Master loaded.",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
+@local_admin_router.get("/officer/departments")
+def list_officer_departments(
+    request: Request,
+    db: DbDep,
+    _ctx: StaffDep,
+) -> dict[str, Any]:
+    """Staff-only Department Directory including synthetic mock routing metadata."""
+    depts = db.scalars(
+        select(Department).where(Department.active.is_(True)).order_by(Department.source_department_id)
+    ).all()
+    channels_by_dept: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    for ch in db.scalars(select(DepartmentChannel).where(DepartmentChannel.active.is_(True))).all():
+        channels_by_dept.setdefault(ch.department_id, []).append(
+            {
+                "channel_type": ch.channel_type.value,
+                "endpoint_ref": ch.endpoint_ref,
+                "is_mock": bool(ch.is_mock),
+                "is_real_contact": bool(ch.is_real_contact),
+            }
+        )
+    items = [
+        {
+            "department_id": d.source_department_id,
+            "name": d.name,
+            "service_scope": d.service_scope,
+            "jurisdiction_type": d.jurisdiction_type,
+            "jurisdiction_mapping": d.jurisdiction_mapping,
+            "is_mock_data": bool(d.is_mock_data),
+            "channels": channels_by_dept.get(d.id, []),
+            "data_origin": "SYNTHETIC_DEMO" if d.is_mock_data else "LIVE",
+        }
+        for d in depts
+    ]
+    return make_success_response(
+        data={"items": items, "total": len(items), "source_dataset": "department_directory"},
+        message="Department Directory loaded (synthetic mock channels must not be contacted).",
         correlation_id=_cid(request),
         schema_version=get_settings().schema_version,
     )

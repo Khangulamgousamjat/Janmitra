@@ -1041,6 +1041,23 @@ def _pick_least_loaded_local_admin(db: Session, jurisdiction_id: uuid.UUID | Non
     return best_user
 
 
+def _build_ai_actor_log(
+    *,
+    model: str,
+    confidence: float,
+    reasoning: str,
+    timestamp: str | None = None,
+) -> dict[str, Any]:
+    """Canonical AI_SYSTEM audit actor payload (zero hidden chain-of-thought)."""
+    return {
+        "actor": ActorType.AI_SYSTEM.value,
+        "model": str(model or "rule-engine-v1"),
+        "confidence": round(max(0.0, min(1.0, float(confidence))), 4),
+        "timestamp": timestamp or datetime.now(UTC).isoformat(),
+        "reasoning": str(reasoning or "Structured AI evaluation.")[:500],
+    }
+
+
 def _node_8_action_workflow(
     db: Session,
     grv: Grievance,
@@ -1172,23 +1189,6 @@ def _node_8_action_workflow(
             ),
             ai_run_id=ai_run_id,
         )
-
-        db.add(
-            AuditEvent(
-                actor_type=ActorType.AI_SYSTEM,
-                action=action_type,
-                entity_type="grievance",
-                entity_id=str(grv.id),
-                after_json={
-                    "public_reference": grv.public_reference,
-                    "department": routed_dept.name,
-                    "assigned_to": assigned_name,
-                    "confidence": conf,
-                },
-                correlation_id=ctx.correlation_id,
-                outcome="SUCCESS",
-            )
-        )
         outcome = "EXECUTED_SAFE"
 
     idem_key = f"ai-act-{ai_run_id}-{action_type}"
@@ -1222,6 +1222,38 @@ def _node_8_action_workflow(
         base_rationale = "Advisory routing suggestion recorded without altering official status."
     rationale_summary = " ".join(p for p in (base_rationale, ai_note, rag_ref_note) if p)
 
+    actual_model = str(ctx.state.get("actual_model") or "rule-engine-v1")
+    effective_conf = conf if outcome == "EXECUTED_SAFE" else (1.0 if human_review else 0.88)
+    now_iso = datetime.now(UTC).isoformat()
+    ai_actor_log = _build_ai_actor_log(
+        model=actual_model,
+        confidence=effective_conf,
+        reasoning=rationale_summary,
+        timestamp=now_iso,
+    )
+
+    # Mandatory AI_SYSTEM AuditEvent logged for EVERY AI-processed case (auto OR human-gated)
+    db.add(
+        AuditEvent(
+            actor_type=ActorType.AI_SYSTEM,
+            action=action_type,
+            entity_type="grievance",
+            entity_id=str(grv.id),
+            reason=rationale_summary[:500],
+            after_json={
+                "public_reference": grv.public_reference,
+                "department": routed_dept.name if routed_dept else None,
+                "assigned_to": assigned_name,
+                "outcome": outcome,
+                "model": actual_model,
+                "confidence": ai_actor_log["confidence"],
+                "ai_actor_log": ai_actor_log,
+            },
+            correlation_id=ctx.correlation_id,
+            outcome="SUCCESS" if outcome == "EXECUTED_SAFE" else outcome,
+        )
+    )
+
     db.add(
         AiRecommendation(
             ai_run_id=ai_run_id,
@@ -1238,9 +1270,10 @@ def _node_8_action_workflow(
                 "sentiment": ctx.state.get("sentiment", "NEUTRAL"),
                 "rule_ids": ctx.state.get("rule_ids", []),
                 "provider_used": ctx.state.get("actual_provider", "deterministic_fallback"),
-                "model_used": ctx.state.get("actual_model", "rule-engine-v1"),
+                "model_used": actual_model,
+                "ai_actor_log": ai_actor_log,
             },
-            confidence=conf if outcome == "EXECUTED_SAFE" else (1.0 if human_review else 0.88),
+            confidence=effective_conf,
             rationale_summary=rationale_summary[:500],
             policy_rule_ref=",".join(ctx.state.get("rule_ids", [])) or None,
             review_state=(
@@ -1257,7 +1290,7 @@ def _node_8_action_workflow(
     return AgentOutputEnvelope(
         correlation_id=ctx.correlation_id,
         agent_name="action_workflow_node",
-        confidence=conf if outcome == "EXECUTED_SAFE" else 1.0,
+        confidence=effective_conf,
         references=[f"ai_action:{idem_key}"],
         summary=f"{outcome}: {action_type}" + (f" -> {assigned_name}" if assigned_name else ""),
         data={
@@ -1265,6 +1298,7 @@ def _node_8_action_workflow(
             "outcome": outcome,
             "assigned_to": assigned_name,
             "human_review_required": human_review,
+            "ai_actor_log": ai_actor_log,
         },
     )
 
@@ -1432,6 +1466,7 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
     retrieval_method = None
     policy_gate = None
     rag_context = None
+    ai_actor_log = None
     for s in steps:
         data_blob = (s.output_json or {}).get("data") or {}
         if s.step_name == "priority_sla" and isinstance(data_blob, dict):
@@ -1441,6 +1476,27 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
             rag_context = data_blob
         elif s.step_name == "policy_gate" and isinstance(data_blob, dict):
             policy_gate = data_blob
+        elif s.step_name == "action_workflow" and isinstance(data_blob, dict):
+            candidate_log = data_blob.get("ai_actor_log")
+            if isinstance(candidate_log, dict):
+                ai_actor_log = candidate_log
+
+    if ai_actor_log is None:
+        latest_rec = recs[-1] if recs else None
+        ai_actor_log = _build_ai_actor_log(
+            model=run.model,
+            confidence=float(latest_rec.confidence) if latest_rec else 0.0,
+            reasoning=(
+                latest_rec.rationale_summary
+                if latest_rec
+                else f"Pipeline run {run.status} ({run.workflow_version})."
+            ),
+            timestamp=(
+                ensure_utc(run.completed_at).isoformat()  # type: ignore[union-attr]
+                if run.completed_at
+                else ensure_utc(run.started_at).isoformat()  # type: ignore[union-attr]
+            ),
+        )
 
     return {
         "id": str(run.id),
@@ -1450,6 +1506,7 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
         "provider": run.provider,
         "model": run.model,
         "status": run.status,
+        "ai_actor_log": ai_actor_log,
         "observability_configured": settings.observability_configured,
         "trace_id": run.trace_id,
         "trace_url": (
