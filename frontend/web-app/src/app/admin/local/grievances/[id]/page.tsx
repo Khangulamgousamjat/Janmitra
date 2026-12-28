@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useParams } from "next/navigation";
 import { Sparkles } from "lucide-react";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
@@ -11,7 +11,9 @@ import { Conflict409Banner } from "@/components/ui/Conflict409Banner";
 import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
 import { ApiClientError, apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { webEnv } from "@/lib/env";
+import { isStaffRole } from "@/lib/safeRedirect";
 
 interface RagPrecedent {
   source_record_id: string;
@@ -103,6 +105,12 @@ export default function StaffGrievanceDetailPage() {
   const params = useParams<{ id: string }>();
   const publicRef = decodeURIComponent(params?.id ?? "");
   const { showToast } = useAppUi();
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const isVerifiedStaff = isStaffRole(sessionPreview?.role);
 
   const [detail, setDetail] = useState<StaffDetailPayload | null>(null);
   const [staffList, setStaffList] = useState<{ id: string; display_name: string }[]>([]);
@@ -132,8 +140,9 @@ export default function StaffGrievanceDetailPage() {
   }, [publicRef]);
 
   useEffect(() => {
+    if (!isVerifiedStaff) return;
     void load();
-  }, [load]);
+  }, [isVerifiedStaff, load]);
 
   if (error || !detail) {
     return (

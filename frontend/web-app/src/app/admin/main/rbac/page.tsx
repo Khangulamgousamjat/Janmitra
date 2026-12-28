@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
 import { useAppUi } from "@/components/providers/AppUiProvider";
@@ -8,6 +8,8 @@ import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { isStaffRole } from "@/lib/safeRedirect";
 
 interface RbacPayload {
   roles: { code: string; name: string; permissions: string[] }[];
@@ -33,6 +35,12 @@ interface UserOption {
 /** SA-03 RBAC & Permission Flags Manager. */
 export default function MainRbacPage() {
   const { showToast } = useAppUi();
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const isVerifiedStaff = isStaffRole(sessionPreview?.role);
   const [data, setData] = useState<RbacPayload | null>(null);
   const [userOptions, setUserOptions] = useState<UserOption[]>([]);
   const [perms, setPerms] = useState<string[]>([]);
@@ -60,8 +68,9 @@ export default function MainRbacPage() {
   }, []);
 
   useEffect(() => {
+    if (!isVerifiedStaff) return;
     void load();
-  }, [load]);
+  }, [isVerifiedStaff, load]);
 
   return (
     <AdminWorkspaceShell

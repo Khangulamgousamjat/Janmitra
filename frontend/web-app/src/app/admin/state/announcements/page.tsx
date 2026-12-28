@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Megaphone, Pin, Trash2 } from "lucide-react";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { STATE_NAV_ITEMS } from "@/components/admin/stateNav";
@@ -9,6 +9,8 @@ import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { ApiClientError, apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { isStaffRole } from "@/lib/safeRedirect";
 
 interface AnnouncementRow {
   id: string;
@@ -29,6 +31,12 @@ interface AnnouncementRow {
  */
 export default function AnnouncementsManagerPage() {
   const { showToast } = useAppUi();
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const isVerifiedStaff = isStaffRole(sessionPreview?.role);
   const [items, setItems] = useState<AnnouncementRow[]>([]);
   const [perms, setPerms] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -57,8 +65,9 @@ export default function AnnouncementsManagerPage() {
   }, []);
 
   useEffect(() => {
+    if (!isVerifiedStaff) return;
     void load();
-  }, [load]);
+  }, [isVerifiedStaff, load]);
 
   return (
     <AdminWorkspaceShell

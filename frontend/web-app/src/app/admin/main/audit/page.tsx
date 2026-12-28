@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Download, ShieldAlert } from "lucide-react";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
@@ -8,7 +8,9 @@ import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest } from "@/lib/apiClient";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { webEnv } from "@/lib/env";
+import { isStaffRole } from "@/lib/safeRedirect";
 
 interface AiActorLog {
   actor: string;
@@ -39,6 +41,12 @@ interface SecurityPayload {
 /** SA-05 Immutable Audit, Security & Data Access Logs. */
 export default function MainAuditPage() {
   const { showToast } = useAppUi();
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const isVerifiedStaff = isStaffRole(sessionPreview?.role);
   const [tab, setTab] = useState<"audit" | "security" | "access">("audit");
 
   useEffect(() => {
@@ -78,8 +86,9 @@ export default function MainAuditPage() {
   }, [actionFilter, actorFilter]);
 
   useEffect(() => {
+    if (!isVerifiedStaff) return;
     void load();
-  }, [load]);
+  }, [isVerifiedStaff, load]);
 
   const handleExportCsv = async () => {
     const controller = new AbortController();

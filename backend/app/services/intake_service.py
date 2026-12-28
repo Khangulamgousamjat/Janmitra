@@ -439,9 +439,9 @@ def structure_conversational_complaint(
         parsed, provider_used, _model_used = generate_structured_json(
             system_instruction=system_instruction,
             user_payload=user_payload,
-            timeout=timeout,
+            timeout=max(timeout, 8),
             max_attempts=1,
-            allow_fallback_provider=False,
+            allow_fallback_provider=True,
         )
         if parsed is not None:
             ai_status = f"{provider_used}_advisory"

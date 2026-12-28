@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { AlertTriangle, Copy, ShieldAlert, Sparkles } from "lucide-react";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { EmptyState, SkeletonCard } from "@/components/state/DefensiveStates";
 import { apiRequest } from "@/lib/apiClient";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { isStaffRole } from "@/lib/safeRedirect";
 
 interface QueueRow {
   public_reference: string;
@@ -40,6 +42,12 @@ interface QueueRow {
 
 /** STF-03 Enriched Agentic Grievance Queue (AI Summary, Sentiment, Confidence, Policy Gate, Duplicates, SLA Alerts). */
 export default function LocalQueuePage() {
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const isVerifiedStaff = isStaffRole(sessionPreview?.role);
   const [items, setItems] = useState<QueueRow[]>([]);
   const [perms, setPerms] = useState<string[]>([]);
   const [status, setStatus] = useState("");
@@ -49,6 +57,7 @@ export default function LocalQueuePage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isVerifiedStaff) return;
     setLoading(true);
     const qs = new URLSearchParams();
     if (status) qs.set("status", status);
@@ -67,7 +76,7 @@ export default function LocalQueuePage() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load queue."))
       .finally(() => setLoading(false));
-  }, [status, search, chip]);
+  }, [isVerifiedStaff, status, search, chip]);
 
   return (
     <AdminWorkspaceShell

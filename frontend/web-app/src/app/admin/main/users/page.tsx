@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
 import { useAppUi } from "@/components/providers/AppUiProvider";
@@ -9,6 +9,8 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { isStaffRole } from "@/lib/safeRedirect";
 
 interface ManagedUser {
   id: string;
@@ -28,6 +30,12 @@ interface HistoryPayload {
 /** SA-02 Global Account & Role Governance. */
 export default function MainUsersPage() {
   const { showToast } = useAppUi();
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const isVerifiedStaff = isStaffRole(sessionPreview?.role);
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [perms, setPerms] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -87,8 +95,9 @@ export default function MainUsersPage() {
   }, [roleFilter, debouncedSearch]);
 
   useEffect(() => {
+    if (!isVerifiedStaff) return;
     void load();
-  }, [load]);
+  }, [isVerifiedStaff, load]);
 
   const loadHistory = async (uid: string) => {
     try {

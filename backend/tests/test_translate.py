@@ -70,7 +70,7 @@ def test_translate_falls_back_to_gemini_when_groq_fails(monkeypatch: pytest.Monk
     client = TestClient(app)
     with patch("app.services.translate_service.httpx.Client") as mock_client:
         post_fn = mock_client.return_value.__enter__.return_value.post
-        post_fn.side_effect = [groq_fail, groq_fail, gem_ok]
+        post_fn.side_effect = [groq_fail, groq_fail, groq_fail, gem_ok]
         resp = client.post(
             "/api/v1/public/translate",
             json={"texts": ["Water complaint"], "target_lang": "mr"},
@@ -108,6 +108,52 @@ def test_translate_falls_back_to_openai_when_groq_and_gemini_fail(
     assert resp.status_code == 200
     assert resp.json()["data"]["provider"] == "openai"
     assert resp.json()["data"]["translations"] == ["रस्ता दुरुस्ती"]
+
+
+def test_llm_service_falls_back_to_groq_when_gemini_404s(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+    import urllib.error
+    from io import BytesIO
+    from urllib import request as urllib_request
+
+    from app.services.llm_service import generate_structured_json
+
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "gem_bad")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-4-hydrogen")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_ok")
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    get_settings.cache_clear()
+
+    class _FakeResp:
+        def read(self) -> bytes:
+            return json.dumps(
+                {"choices": [{"message": {"content": '{"category_id":"C003","confidence":0.9}'}}]}
+            ).encode("utf-8")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(req, timeout=10):
+        if "generativelanguage.googleapis.com" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, BytesIO(b"{}"))
+        return _FakeResp()
+
+    monkeypatch.setattr(urllib_request, "urlopen", _fake_urlopen)
+    parsed, provider, model = generate_structured_json(
+        system_instruction="Return JSON",
+        user_payload="water issue",
+        timeout=5,
+        max_attempts=1,
+    )
+    assert parsed == {"category_id": "C003", "confidence": 0.9}
+    assert provider == "groq"
+    assert model == "qwen/qwen3.8-27b"
 
 
 def test_translate_returns_503_when_no_provider_keys(monkeypatch: pytest.MonkeyPatch) -> None:

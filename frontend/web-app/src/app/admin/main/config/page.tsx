@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
@@ -9,6 +9,8 @@ import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { isStaffRole } from "@/lib/safeRedirect";
 
 interface LeaderRow {
   slot_key: string;
@@ -62,6 +64,12 @@ interface MainConfigPayload {
 /** SA-04 Master Data, Category Policy Versions, Security Posture & Portal Assets/Leadership (APR-048). */
 export default function MainConfigPage() {
   const { showToast } = useAppUi();
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const isVerifiedStaff = isStaffRole(sessionPreview?.role);
   const [data, setData] = useState<MainConfigPayload | null>(null);
   const [perms, setPerms] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -114,8 +122,9 @@ export default function MainConfigPage() {
   }, []);
 
   useEffect(() => {
+    if (!isVerifiedStaff) return;
     void load();
-  }, [load]);
+  }, [isVerifiedStaff, load]);
 
   const openPolicyEditor = (c: CategoryRow) => {
     setPolicyEditCatId(policyEditCatId === c.id ? null : c.id);

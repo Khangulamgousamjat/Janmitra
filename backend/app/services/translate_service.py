@@ -25,9 +25,16 @@ _LANG_NAMES: dict[str, str] = {
     "mr": "Marathi (Devanagari script)",
 }
 
-_GROQ_MODELS: tuple[str, ...] = ("llama-3.3-70b-versatile", "llama-3.1-8b-instant")
-_DEFAULT_GEMINI_MODELS: tuple[str, ...] = ("gemini-2.5-flash", "gemini-2.0-flash")
-_DEFAULT_OPENAI_MODELS: tuple[str, ...] = ("gpt-4o-mini",)
+_GROQ_MODELS: tuple[str, ...] = (
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b",
+)
+_DEFAULT_GEMINI_MODELS: tuple[str, ...] = (
+    "gemini-flash-lite-latest",
+    "gemini-3.5-flash-lite",
+)
+_DEFAULT_OPENAI_MODELS: tuple[str, ...] = ("gpt-4o-mini", "gpt-5.4-nano")
 
 _MAX_CACHE_ENTRIES = 4000
 _CACHE_LOCK = threading.Lock()
@@ -111,7 +118,7 @@ def _translate_via_openai_compat(
     api_key: str,
     model: str,
     provider_label: str,
-    timeout: float = 18.0,
+    timeout: float = 12.0,
 ) -> tuple[list[str] | None, str]:
     prompt = _build_prompt(texts, target_lang)
     try:
@@ -183,7 +190,7 @@ def _translate_via_gemini(
     for model in models:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         try:
-            with httpx.Client(timeout=20.0) as client:
+            with httpx.Client(timeout=12.0) as client:
                 resp = client.post(
                     url,
                     headers={
@@ -236,7 +243,7 @@ def _translate_via_openai(
         )
         if translated is not None:
             return translated
-        if "http_401" in reason or "http_403" in reason:
+        if "http_401" in reason or "http_403" in reason or "http_429" in reason:
             break
     return None
 

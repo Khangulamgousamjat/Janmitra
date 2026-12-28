@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { STATE_NAV_ITEMS } from "@/components/admin/stateNav";
 import { useAppUi } from "@/components/providers/AppUiProvider";
@@ -9,6 +9,8 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { isStaffRole } from "@/lib/safeRedirect";
 
 interface LocalAdminRow {
   id: string;
@@ -21,6 +23,12 @@ interface LocalAdminRow {
 /** Scoped District / Municipal Admin Management (State Admin cannot touch Main Admin). */
 export default function StateLocalAdminsPage() {
   const { showToast } = useAppUi();
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const isVerifiedStaff = isStaffRole(sessionPreview?.role);
   const [items, setItems] = useState<LocalAdminRow[]>([]);
   const [perms, setPerms] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,8 +55,9 @@ export default function StateLocalAdminsPage() {
   }, []);
 
   useEffect(() => {
+    if (!isVerifiedStaff) return;
     void load();
-  }, [load]);
+  }, [isVerifiedStaff, load]);
 
   return (
     <AdminWorkspaceShell

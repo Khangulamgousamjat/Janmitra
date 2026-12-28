@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { DistrictHotspotMap, type HotspotAreaItem } from "@/components/admin/DistrictHotspotMap";
@@ -9,6 +9,8 @@ import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { isStaffRole } from "@/lib/safeRedirect";
 
 interface DupCandidateRow {
   id: string;
@@ -47,6 +49,12 @@ interface IncidentGroupRow {
 /** Lead-only privacy-safe area counts, multi-factor duplicate candidates & root IncidentGroups. */
 export default function LocalInsightsPage() {
   const { showToast } = useAppUi();
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const isVerifiedStaff = isStaffRole(sessionPreview?.role);
   const [areas, setAreas] = useState<HotspotAreaItem[]>([]);
   const [dups, setDups] = useState<DupCandidateRow[]>([]);
   const [incidents, setIncidents] = useState<IncidentGroupRow[]>([]);
@@ -75,8 +83,9 @@ export default function LocalInsightsPage() {
   }, []);
 
   useEffect(() => {
+    if (!isVerifiedStaff) return;
     void load();
-  }, [load]);
+  }, [isVerifiedStaff, load]);
 
   return (
     <AdminWorkspaceShell

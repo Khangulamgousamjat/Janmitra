@@ -102,15 +102,16 @@ def _call_gemini_json(
     raise RuntimeError(f"gemini_exhausted:{type(last_exc).__name__}")
 
 
-def _call_openai_json(
+def _call_openai_compat_json(
     *,
+    url: str,
     api_key: str,
     model: str,
     system_instruction: str,
     user_payload: str,
+    provider_label: str,
     timeout: int = 18,
 ) -> dict[str, Any]:
-    url = "https://api.openai.com/v1/chat/completions"
     body = json.dumps(
         {
             "model": model,
@@ -138,14 +139,58 @@ def _call_openai_json(
         content = envelope["choices"][0]["message"]["content"]
         parsed = json.loads(_strip_code_fences(str(content)))
         if not isinstance(parsed, dict):
-            raise ValueError("OpenAI response JSON is not an object.")
+            raise ValueError(f"{provider_label} response JSON is not an object.")
         return parsed
     except urllib.error.HTTPError as exc:
-        logger.warning("openai_http_error status=%s", exc.code)
-        raise RuntimeError(f"openai_http_{exc.code}") from exc
+        logger.warning("%s_http_error model=%s status=%s", provider_label, model, exc.code)
+        raise RuntimeError(f"{provider_label}_http_{exc.code}") from exc
     except (OSError, ValueError, KeyError, IndexError) as exc:
-        logger.warning("openai_call_failed error=%s", type(exc).__name__)
-        raise RuntimeError(f"openai_{type(exc).__name__}") from exc
+        logger.warning(
+            "%s_call_failed model=%s error=%s", provider_label, model, type(exc).__name__
+        )
+        raise RuntimeError(f"{provider_label}_{type(exc).__name__}") from exc
+
+
+def _call_openai_json(
+    *,
+    api_key: str,
+    model: str,
+    system_instruction: str,
+    user_payload: str,
+    timeout: int = 18,
+) -> dict[str, Any]:
+    return _call_openai_compat_json(
+        url="https://api.openai.com/v1/chat/completions",
+        api_key=api_key,
+        model=model,
+        system_instruction=system_instruction,
+        user_payload=user_payload,
+        provider_label="openai",
+        timeout=timeout,
+    )
+
+
+def _call_groq_json(
+    *,
+    api_key: str,
+    model: str,
+    system_instruction: str,
+    user_payload: str,
+    timeout: int = 12,
+) -> dict[str, Any]:
+    return _call_openai_compat_json(
+        url="https://api.groq.com/openai/v1/chat/completions",
+        api_key=api_key,
+        model=model,
+        system_instruction=system_instruction,
+        user_payload=user_payload,
+        provider_label="groq",
+        timeout=timeout,
+    )
+
+
+_DEFAULT_GEMINI_MODEL = "gemini-flash-lite-latest"
+_DEFAULT_GROQ_MODELS: tuple[str, ...] = ("qwen/qwen3.8-27b", "openai/gpt-oss-20b")
 
 
 def generate_structured_json(
@@ -158,25 +203,46 @@ def generate_structured_json(
 ) -> tuple[dict[str, Any] | None, str, str]:
     """Call configured LLM provider and return (json_dict | None, provider_used, model_used).
 
+    Fallback chain prefers configured provider, then Groq (free/fast), Gemini, and OpenAI.
     Strictly never throws on provider outages — returns (None, 'deterministic_fallback',
     'rule-engine-v1') so callers degrade cleanly and accurately label the engine used.
     """
     settings = get_settings()
     preferred = (settings.llm_provider or "").strip().lower()
-    gemini_model = (settings.gemini_model or "").strip() or "gemini-2.5-flash"
+    gemini_model = (settings.gemini_model or "").strip() or _DEFAULT_GEMINI_MODEL
     openai_model = (settings.openai_model or "").strip() or "gpt-4o-mini"
+
+    def _add_gemini(dest: list[tuple[str, str]]) -> None:
+        if settings.gemini_api_key:
+            dest.append(("gemini", gemini_model))
+            if gemini_model != _DEFAULT_GEMINI_MODEL and allow_fallback_provider:
+                dest.append(("gemini", _DEFAULT_GEMINI_MODEL))
+
+    def _add_groq(dest: list[tuple[str, str]]) -> None:
+        if settings.groq_api_key:
+            for gm in _DEFAULT_GROQ_MODELS:
+                dest.append(("groq", gm))
+
+    def _add_openai(dest: list[tuple[str, str]]) -> None:
+        if settings.openai_api_key:
+            dest.append(("openai", openai_model))
 
     providers: list[tuple[str, str]] = []
     if preferred == "openai":
-        if settings.openai_api_key:
-            providers.append(("openai", openai_model))
-        if allow_fallback_provider and settings.gemini_api_key:
-            providers.append(("gemini", gemini_model))
+        _add_openai(providers)
+        if allow_fallback_provider:
+            _add_groq(providers)
+            _add_gemini(providers)
+    elif preferred == "groq":
+        _add_groq(providers)
+        if allow_fallback_provider:
+            _add_gemini(providers)
+            _add_openai(providers)
     else:
-        if settings.gemini_api_key:
-            providers.append(("gemini", gemini_model))
-        if allow_fallback_provider and settings.openai_api_key:
-            providers.append(("openai", openai_model))
+        _add_gemini(providers)
+        if allow_fallback_provider:
+            _add_groq(providers)
+            _add_openai(providers)
 
     for provider, model in providers:
         try:
@@ -188,6 +254,14 @@ def generate_structured_json(
                     user_payload=user_payload,
                     timeout=timeout,
                     max_attempts=max_attempts,
+                )
+            elif provider == "groq":
+                parsed = _call_groq_json(
+                    api_key=settings.groq_api_key,
+                    model=model,
+                    system_instruction=system_instruction,
+                    user_payload=user_payload,
+                    timeout=timeout,
                 )
             else:
                 parsed = _call_openai_json(
