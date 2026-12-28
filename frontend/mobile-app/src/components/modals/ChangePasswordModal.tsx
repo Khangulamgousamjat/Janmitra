@@ -5,6 +5,7 @@ import { validatePasswordPolicy, type AuthUser } from "@janmitra/shared";
 import { ActionButton } from "@/components/inputs/ActionButton";
 import { PasswordInput } from "@/components/inputs/PasswordInput";
 import { useToast } from "@/components/notification/BrandToast";
+import { AutoText } from "@/components/ui/AutoText";
 import { authService } from "@/services/authService";
 import { NetworkService } from "@/services/networkService";
 import { Elevations, Radii, resolveFont, useAppTheme } from "@/theme";
@@ -103,14 +104,14 @@ export function ChangePasswordModal({
           ]}
         >
           <View style={styles.header}>
-            <Text
+            <AutoText
               style={[
                 styles.title,
                 { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
               ]}
             >
               Change My Password
-            </Text>
+            </AutoText>
             <Pressable
               onPress={resetAndClose}
               hitSlop={10}
@@ -148,7 +149,7 @@ export function ChangePasswordModal({
               </View>
             )}
 
-            <Text
+            <AutoText
               style={[
                 styles.hint,
                 { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
@@ -156,7 +157,7 @@ export function ChangePasswordModal({
             >
               Use at least 8 characters with uppercase, lowercase, and a number. Leading or
               trailing spaces are preserved exactly as typed.
-            </Text>
+            </AutoText>
 
             <PasswordInput
               label="Current Password"
@@ -188,14 +189,14 @@ export function ChangePasswordModal({
                 size={18}
                 color={revokeOthers ? colors.primary : colors.textMuted}
               />
-              <Text
+              <AutoText
                 style={[
                   styles.checkboxLabel,
                   { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
                 ]}
               >
                 Sign out my other active devices
-              </Text>
+              </AutoText>
             </Pressable>
 
             {error ? (

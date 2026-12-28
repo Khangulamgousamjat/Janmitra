@@ -2,6 +2,7 @@ import React from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { ActionButton } from "@/components/inputs/ActionButton";
+import { AutoText } from "@/components/ui/AutoText";
 import { Elevations, Radii, resolveFont, useAppTheme } from "@/theme";
 
 interface ConfirmationModalProps {
@@ -45,23 +46,23 @@ export function ConfirmationModal({
               size={20}
               color={destructive ? colors.statusDanger : colors.primary}
             />
-            <Text
+            <AutoText
               style={[
                 styles.title,
                 { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
               ]}
             >
               {title}
-            </Text>
+            </AutoText>
           </View>
-          <Text
+          <AutoText
             style={[
               styles.body,
               { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
             ]}
           >
             {message}
-          </Text>
+          </AutoText>
           <View style={styles.actions}>
             <ActionButton variant="outline" size="sm" onPress={onCancel}>
               {cancelLabel}

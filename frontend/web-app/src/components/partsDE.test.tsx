@@ -74,7 +74,14 @@ describe("Parts D & E UI: CitizenChatPortal (Hinglish + Track) & DistrictHotspot
       </AppUiProvider>,
     );
 
+    // Initial English greeting updates immediately on EN -> मराठी -> हिंदी -> Hinglish!
+    expect(screen.getByText(/Describe your complaint in your own words/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "मराठी" }));
+    expect(screen.getByText(/तुमची तक्रार तुमच्या शब्दांत लिहा किंवा बोला/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "हिंदी" }));
+    expect(screen.getByText(/अपनी शिकायत अपने शब्दों में लिखें या बोलें/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Hinglish" }));
+    expect(screen.getByText(/Apni complaint simple Hinglish mein likhiye ya boliye/i)).toBeInTheDocument();
     const input = screen.getByPlaceholderText(/Complaint ya Grievance ID likho/i);
     await user.type(input, "Mere ward 5 Bhokar mein 3 din se paani nahi aa raha");
     await user.click(screen.getByRole("button", { name: /Bhejo/i }));

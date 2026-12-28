@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { ActionButton, ScreenContainer, useToast } from "@/components";
+import { ActionButton, AutoText, ScreenContainer, useToast } from "@/components";
 import { authService } from "@/services/authService";
 import { Elevations, Radii, resolveFont, tabularNums, useAppTheme } from "@/theme";
 
@@ -43,22 +43,22 @@ export function EmailVerifyRecoveryScreen({
         ]}
       >
         <Feather name="mail" size={32} color={colors.primary} />
-        <Text
+        <AutoText
           style={[
             styles.title,
             { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
           ]}
         >
           Email Verification Needed
-        </Text>
-        <Text
+        </AutoText>
+        <AutoText
           style={[
             styles.copy,
             { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
           ]}
         >
-          We sent a verification code to {maskedEmail}. Verify your email before signing in.
-        </Text>
+          {`We sent a verification code to ${maskedEmail}. Verify your email before signing in.`}
+        </AutoText>
 
         <ActionButton showArrow onPress={onVerified}>
           I&apos;ve Verified My Email

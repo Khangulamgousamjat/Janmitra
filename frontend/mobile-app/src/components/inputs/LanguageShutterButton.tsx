@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { SUPPORTED_LOCALES } from "@janmitra/shared";
+import { AutoText } from "@/components/ui/AutoText";
 import { Elevations, Radii, resolveFont, useAppTheme } from "@/theme";
 
 /**
@@ -57,14 +58,14 @@ export function LanguageShutterButton() {
               },
             ]}
           >
-            <Text
+            <AutoText
               style={[
                 styles.sheetTitle,
                 { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
               ]}
             >
               Select Language
-            </Text>
+            </AutoText>
             {SUPPORTED_LOCALES.map((item) => {
               const active = item.code === locale;
               return (

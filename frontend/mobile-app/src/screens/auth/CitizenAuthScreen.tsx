@@ -9,12 +9,14 @@ import {
 } from "@janmitra/shared";
 import {
   ActionButton,
+  AutoText,
   ForgotPasswordModal,
   JanMitraLogo,
   OtpCodeInput,
   PasswordInput,
   ScreenContainer,
   TurnstileWidgetNative,
+  useAutoTranslate,
   useToast,
 } from "@/components";
 import { MobileApiError } from "@/services/apiClient";
@@ -46,6 +48,8 @@ export function CitizenAuthScreen({
 }: CitizenAuthScreenProps) {
   const { colors, locale, fontsLoaded } = useAppTheme();
   const { showToast } = useToast();
+  const idPlaceholder = useAutoTranslate("you@example.com or 9876543210");
+  const fullNamePh = useAutoTranslate("Full Name");
 
   const [tab, setTab] = useState<"login" | "register">(initialTab);
   const [step, setStep] = useState<"form" | "otp" | "onboarding">("form");
@@ -213,15 +217,15 @@ export function CitizenAuthScreen({
         <View style={styles.titleRow}>
           <JanMitraLogo variant="seal" size={46} />
           <View style={styles.titleCol}>
-            <Text
+            <AutoText
               style={[
                 styles.eyebrow,
                 { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") },
               ]}
             >
               CITIZEN PORTAL
-            </Text>
-            <Text
+            </AutoText>
+            <AutoText
               style={[
                 styles.title,
                 { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") },
@@ -234,7 +238,7 @@ export function CitizenAuthScreen({
                   : tab === "login"
                     ? "Sign In"
                     : "Create Account"}
-            </Text>
+            </AutoText>
           </View>
         </View>
 
@@ -262,7 +266,7 @@ export function CitizenAuthScreen({
                       { backgroundColor: active ? colors.primary : "transparent" },
                     ]}
                   >
-                    <Text
+                    <AutoText
                       style={[
                         styles.tabText,
                         {
@@ -272,7 +276,7 @@ export function CitizenAuthScreen({
                       ]}
                     >
                       {key === "login" ? "Login" : "Register"}
-                    </Text>
+                    </AutoText>
                   </Pressable>
                 );
               })}
@@ -302,9 +306,9 @@ export function CitizenAuthScreen({
             {tab === "login" ? (
               <View style={styles.form}>
                 <View style={styles.field}>
-                  <Text style={[styles.label, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                  <AutoText style={[styles.label, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
                     Email or 10-digit Mobile
-                  </Text>
+                  </AutoText>
                   <TextInput
                     value={identifier}
                     onChangeText={setIdentifier}
@@ -312,7 +316,7 @@ export function CitizenAuthScreen({
                     autoCorrect={false}
                     keyboardType="email-address"
                     textContentType="username"
-                    placeholder="you@example.com or 9876543210"
+                    placeholder={idPlaceholder}
                     placeholderTextColor={colors.textMuted}
                     style={[
                       styles.input,
@@ -338,14 +342,14 @@ export function CitizenAuthScreen({
                   hitSlop={8}
                   style={styles.forgotLink}
                 >
-                  <Text
+                  <AutoText
                     style={[
                       styles.forgotText,
                       { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") },
                     ]}
                   >
                     Forgot Password?
-                  </Text>
+                  </AutoText>
                 </Pressable>
 
                 {error && lockoutSeconds === 0 ? (
@@ -388,9 +392,9 @@ export function CitizenAuthScreen({
             ) : (
               <View style={styles.form}>
                 <View style={styles.field}>
-                  <Text style={[styles.label, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                  <AutoText style={[styles.label, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
                     Full Name
-                  </Text>
+                  </AutoText>
                   <TextInput
                     value={fullName}
                     onChangeText={setFullName}
@@ -400,9 +404,9 @@ export function CitizenAuthScreen({
                 </View>
 
                 <View style={styles.field}>
-                  <Text style={[styles.label, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                  <AutoText style={[styles.label, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
                     Mobile Number (10 digits)
-                  </Text>
+                  </AutoText>
                   <TextInput
                     value={mobile}
                     onChangeText={setMobile}
@@ -415,9 +419,9 @@ export function CitizenAuthScreen({
                 </View>
 
                 <View style={styles.field}>
-                  <Text style={[styles.label, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                  <AutoText style={[styles.label, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
                     Email Address (OTP verification)
-                  </Text>
+                  </AutoText>
                   <TextInput
                     value={email}
                     onChangeText={setEmail}
@@ -437,9 +441,9 @@ export function CitizenAuthScreen({
                   value={regPassword}
                   onChangeText={setRegPassword}
                 />
-                <Text style={[styles.hint, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                <AutoText style={[styles.hint, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
                   8+ characters with uppercase, lowercase, and a number.
-                </Text>
+                </AutoText>
                 <PasswordInput
                   label="Confirm Password"
                   textContentType="newPassword"
@@ -495,13 +499,13 @@ export function CitizenAuthScreen({
 
         {step === "onboarding" && (
           <View style={styles.form}>
-            <Text style={[styles.hint, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+            <AutoText style={[styles.hint, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
               Confirm your name and 10-digit Indian mobile number to finish setup.
-            </Text>
+            </AutoText>
             <TextInput
               value={onboardName}
               onChangeText={setOnboardName}
-              placeholder="Full Name"
+              placeholder={fullNamePh}
               placeholderTextColor={colors.textMuted}
               style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
             />
@@ -542,9 +546,9 @@ export function CitizenAuthScreen({
         )}
 
         <View style={[styles.footer, { borderTopColor: colors.borderSubtle }]}>
-          <Text style={[styles.footerCopy, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+          <AutoText style={[styles.footerCopy, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
             Citizen mobile app · Complaints sync securely with department officers on the web portal.
-          </Text>
+          </AutoText>
         </View>
       </View>
 

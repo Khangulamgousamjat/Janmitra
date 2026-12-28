@@ -4,6 +4,7 @@ import { Feather } from "@expo/vector-icons";
 import { ActionButton } from "@/components/inputs/ActionButton";
 import { OtpCodeInput } from "@/components/inputs/OtpCodeInput";
 import { useToast } from "@/components/notification/BrandToast";
+import { AutoText, useAutoTranslate } from "@/components/ui/AutoText";
 import { authService } from "@/services/authService";
 import { Elevations, Radii, resolveFont, useAppTheme } from "@/theme";
 
@@ -30,6 +31,7 @@ export function DeleteAccountOtpModal({
   const [cooldown, setCooldown] = useState(60);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const reasonPh = useAutoTranslate("Optional reason for leaving…");
 
   const handleClose = () => {
     setStep("confirm");
@@ -51,14 +53,14 @@ export function DeleteAccountOtpModal({
           <View style={styles.header}>
             <View style={styles.titleRow}>
               <Feather name="trash-2" size={18} color={colors.statusDanger} />
-              <Text
+              <AutoText
                 style={[
                   styles.title,
                   { color: colors.statusDanger, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
                 ]}
               >
                 Delete Citizen Account
-              </Text>
+              </AutoText>
             </View>
             <Pressable
               onPress={handleClose}
@@ -77,7 +79,7 @@ export function DeleteAccountOtpModal({
                 { backgroundColor: colors.statusDangerBg, borderColor: colors.statusDangerBorder },
               ]}
             >
-              <Text
+              <AutoText
                 style={[
                   styles.noticeText,
                   { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
@@ -86,7 +88,7 @@ export function DeleteAccountOtpModal({
                 Deleting your account anonymises your personal profile and signs you out of all
                 devices. Official grievance and audit history is retained per government record
                 policy.
-              </Text>
+              </AutoText>
             </View>
 
             {step === "confirm" ? (
@@ -94,7 +96,7 @@ export function DeleteAccountOtpModal({
                 <TextInput
                   value={reason}
                   onChangeText={setReason}
-                  placeholder="Optional reason for leaving…"
+                  placeholder={reasonPh}
                   placeholderTextColor={colors.textMuted}
                   style={[
                     styles.input,

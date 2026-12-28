@@ -1,5 +1,6 @@
 import React from "react";
 import { StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
+import { AutoText, useAutoTranslate } from "@/components/ui/AutoText";
 import { devanagariLineHeight, Radii, resolveFont, tabularNums, useAppTheme } from "@/theme";
 
 interface CharCounterInputProps extends TextInputProps {
@@ -16,23 +17,25 @@ export function CharCounterInput({
   maxLength,
   error,
   multiline = false,
+  placeholder,
   style,
   ...rest
 }: CharCounterInputProps) {
   const { colors, isDevanagari, fontsLoaded } = useAppTheme();
+  const translatedPlaceholder = useAutoTranslate(placeholder);
   const nearLimit = value.length >= Math.floor(maxLength * 0.9);
 
   return (
     <View style={styles.wrap}>
       <View style={styles.headerRow}>
-        <Text
+        <AutoText
           style={[
             styles.label,
             { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") },
           ]}
         >
           {label}
-        </Text>
+        </AutoText>
         <Text
           style={[
             styles.counter,
@@ -49,6 +52,7 @@ export function CharCounterInput({
 
       <TextInput
         {...rest}
+        placeholder={translatedPlaceholder}
         value={value}
         maxLength={maxLength}
         multiline={multiline}
@@ -69,7 +73,7 @@ export function CharCounterInput({
       />
 
       {error ? (
-        <Text
+        <AutoText
           accessibilityLiveRegion="polite"
           style={[
             styles.error,
@@ -77,7 +81,7 @@ export function CharCounterInput({
           ]}
         >
           {error}
-        </Text>
+        </AutoText>
       ) : null}
     </View>
   );

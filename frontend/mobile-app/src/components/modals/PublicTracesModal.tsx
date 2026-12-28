@@ -13,6 +13,7 @@ import { Feather } from "@expo/vector-icons";
 import { ActionButton } from "@/components/inputs/ActionButton";
 import { CopyableIdPill } from "@/components/inputs/CopyableIdPill";
 import { EmptyState, ErrorState, FeedbackNotice, SkeletonCard } from "@/components/state/DefensiveStates";
+import { AutoText } from "@/components/ui/AutoText";
 import {
   publicService,
   type PublicTraceDetail,
@@ -99,14 +100,14 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
                 <Feather name="arrow-left" size={20} color={colors.textPrimary} />
               </Pressable>
             )}
-            <Text
+            <AutoText
               style={[
                 styles.headerTitle,
                 { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") },
               ]}
             >
               {selected ? "Redacted Trace Detail" : "Live AI Traces"}
-            </Text>
+            </AutoText>
           </View>
           <Pressable
             onPress={onClose}
@@ -232,14 +233,14 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
                       },
                     ]}
                   >
-                    <Text
+                    <AutoText
                       style={[
                         styles.pillText,
                         { color: colors.statusDanger, fontFamily: resolveFont(fontsLoaded, "latoBold") },
                       ]}
                     >
                       Sensitive Content Redacted
-                    </Text>
+                    </AutoText>
                   </View>
                 )}
 
@@ -270,14 +271,14 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
                     { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
                   ]}
                 >
-                  <Text
+                  <AutoText
                     style={[
                       styles.secTitle,
                       { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
                     ]}
                   >
                     5-Stage Agentic Pipeline
-                  </Text>
+                  </AutoText>
                   {selected.pipeline_flow!.map((st) => (
                     <View
                       key={`${st.stage}-${st.key}`}
@@ -329,14 +330,14 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
                     { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
                   ]}
                 >
-                  <Text
+                  <AutoText
                     style={[
                       styles.secTitle,
                       { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
                     ]}
                   >
                     Inter-Agent Handoff Chain
-                  </Text>
+                  </AutoText>
                   {selected.handoff_chain!.map((h) => (
                     <View
                       key={h.seq}
@@ -384,14 +385,14 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
                     { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
                   ]}
                 >
-                  <Text
+                  <AutoText
                     style={[
                       styles.secTitle,
                       { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
                     ]}
                   >
                     Holistic Priority (0% raw submission volume)
-                  </Text>
+                  </AutoText>
                   <Text
                     style={[
                       styles.metaBold,
@@ -430,14 +431,14 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
                     { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
                   ]}
                 >
-                  <Text
+                  <AutoText
                     style={[
                       styles.secTitle,
                       { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
                     ]}
                   >
                     Responsible AI Guardrails
-                  </Text>
+                  </AutoText>
                   <View style={styles.chipWrap}>
                     {selected.ethics_guardrails.auto_reject_forbidden && (
                       <View
@@ -449,9 +450,9 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
                           },
                         ]}
                       >
-                        <Text style={[styles.pillText, { color: colors.statusDanger }]}>
+                        <AutoText style={[styles.pillText, { color: colors.statusDanger }]}>
                           No Auto-Reject
-                        </Text>
+                        </AutoText>
                       </View>
                     )}
                     {selected.ethics_guardrails.legal_liability_forbidden && (
@@ -464,9 +465,9 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
                           },
                         ]}
                       >
-                        <Text style={[styles.pillText, { color: colors.statusDanger }]}>
+                        <AutoText style={[styles.pillText, { color: colors.statusDanger }]}>
                           No Legal Liability
-                        </Text>
+                        </AutoText>
                       </View>
                     )}
                     {selected.ethics_guardrails.sensitive_auto_close_forbidden && (
@@ -479,9 +480,9 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
                           },
                         ]}
                       >
-                        <Text style={[styles.pillText, { color: colors.statusWarning }]}>
+                        <AutoText style={[styles.pillText, { color: colors.statusWarning }]}>
                           Sensitive Never Auto-Closed
-                        </Text>
+                        </AutoText>
                       </View>
                     )}
                   </View>
@@ -532,14 +533,14 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
                     { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
                   ]}
                 >
-                  <Text
+                  <AutoText
                     style={[
                       styles.secTitle,
                       { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
                     ]}
                   >
                     Supporting Case Memory (RAG Precedents)
-                  </Text>
+                  </AutoText>
                   {selected.rag_retrievals!.map((rag) => (
                     <View
                       key={`${rag.rank}-${rag.source_record_id}`}
@@ -580,14 +581,14 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
                     { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
                   ]}
                 >
-                  <Text
+                  <AutoText
                     style={[
                       styles.secTitle,
                       { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
                     ]}
                   >
                     Dispatched Actions &amp; Notifications
-                  </Text>
+                  </AutoText>
                   {selected.executed_tools?.map((t, idx) => (
                     <Text key={`tool-${idx}`} style={[styles.meta, { color: colors.textPrimary }]}>
                       • Tool: {t.action_type} ({t.outcome})

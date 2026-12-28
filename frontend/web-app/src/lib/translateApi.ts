@@ -94,8 +94,8 @@ export async function translateTexts(
     }
   }
 
-  for (let start = 0; start < missingTexts.length; start += 30) {
-    const chunk = missingTexts.slice(start, start + 30);
+  for (let start = 0; start < missingTexts.length; start += 20) {
+    const chunk = missingTexts.slice(start, start + 20);
     const res = await apiRequest<{ translations: string[] }>(
       JANMITRA_API_PATHS.publicTranslate,
       {

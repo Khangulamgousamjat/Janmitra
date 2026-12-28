@@ -6,6 +6,7 @@ import { ActionButton } from "@/components/inputs/ActionButton";
 import { OtpCodeInput } from "@/components/inputs/OtpCodeInput";
 import { PasswordInput } from "@/components/inputs/PasswordInput";
 import { useToast } from "@/components/notification/BrandToast";
+import { AutoText } from "@/components/ui/AutoText";
 import { authService } from "@/services/authService";
 import { Elevations, Radii, resolveFont, useAppTheme } from "@/theme";
 
@@ -61,14 +62,14 @@ export function ForgotPasswordModal({
           ]}
         >
           <View style={styles.header}>
-            <Text
+            <AutoText
               style={[
                 styles.title,
                 { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
               ]}
             >
               {title}
-            </Text>
+            </AutoText>
             <Pressable
               onPress={handleClose}
               hitSlop={10}
@@ -82,14 +83,14 @@ export function ForgotPasswordModal({
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
             {step === "email" ? (
               <>
-                <Text
+                <AutoText
                   style={[
                     styles.hint,
                     { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
                   ]}
                 >
                   Enter your registered email address to receive a one-time reset code.
-                </Text>
+                </AutoText>
                 <TextInput
                   value={email}
                   onChangeText={setEmail}
@@ -155,14 +156,14 @@ export function ForgotPasswordModal({
                   value={confirmPassword}
                   onChangeText={setConfirmPassword}
                 />
-                <Text
+                <AutoText
                   style={[
                     styles.hint,
                     { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
                   ]}
                 >
                   Use 8+ characters with uppercase, lowercase, and a number.
-                </Text>
+                </AutoText>
                 <OtpCodeInput
                   maskedEmail={email.trim().toLowerCase()}
                   initialCooldown={cooldown}

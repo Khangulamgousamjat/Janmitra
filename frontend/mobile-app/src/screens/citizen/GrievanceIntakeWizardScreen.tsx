@@ -332,11 +332,11 @@ export function GrievanceIntakeWizardScreen({
         <Feather name="arrow-left" size={20} color={colors.primary} />
       </Pressable>
       <View style={styles.headerCol}>
-        <Text style={[styles.headerTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+        <AutoText style={[styles.headerTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
           {mode === "GUEST" ? "Submit Without Login" : "File New Grievance"}
-        </Text>
+        </AutoText>
         <Text style={[styles.headerSub, tabularNums, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
-          Step {step} of 5 · No Grievance ID until submitted
+          <AutoText>{`Step ${step} of 5`}</AutoText> · <AutoText>No Grievance ID until submitted</AutoText>
         </Text>
       </View>
     </View>
@@ -354,9 +354,9 @@ export function GrievanceIntakeWizardScreen({
           }}
         >
           <Feather name="printer" size={14} color={colors.primary} />
-          <Text style={{ color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold"), fontSize: 13 }}>
+          <AutoText style={{ color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold"), fontSize: 13 }}>
             PDF Receipt
-          </Text>
+          </AutoText>
         </ActionButton>
         <ActionButton size="sm" onPress={onExit}>
           Done
@@ -621,9 +621,9 @@ export function GrievanceIntakeWizardScreen({
 
             {categories.length > 0 && (
               <View style={styles.selectorWrap}>
-                <Text style={[styles.smallLbl, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                <AutoText style={[styles.smallLbl, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
                   Category
-                </Text>
+                </AutoText>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
                   {categories.slice(0, 12).map((cat) => {
                     const active = categoryId === cat.category_id;
@@ -650,9 +650,9 @@ export function GrievanceIntakeWizardScreen({
             )}
 
             <View style={styles.selectorWrap}>
-              <Text style={[styles.smallLbl, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+              <AutoText style={[styles.smallLbl, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
                 Taluka (Maharashtra · Nanded)
-              </Text>
+              </AutoText>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
                 {talukas.map((t) => {
                   const active = talukaCode === t.code;
@@ -828,12 +828,12 @@ export function GrievanceIntakeWizardScreen({
 
         {step === 4 && (
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-            <Text style={[styles.stepHeading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+            <AutoText style={[styles.stepHeading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
               Mandatory Declarations
-            </Text>
-            <Text style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+            </AutoText>
+            <AutoText style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
               Tick all three declarations to submit your grievance and start the official SLA clock.
-            </Text>
+            </AutoText>
 
             {mode === "GUEST" && (
               <TurnstileWidgetNative
@@ -881,9 +881,9 @@ export function GrievanceIntakeWizardScreen({
                   size={20}
                   color={item.checked ? colors.primary : colors.textMuted}
                 />
-                <Text style={[styles.declText, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                <AutoText style={[styles.declText, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
                   {item.text}
-                </Text>
+                </AutoText>
               </Pressable>
             ))}
           </View>
@@ -893,16 +893,17 @@ export function GrievanceIntakeWizardScreen({
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.statusSuccessBorder }]}>
             <View style={styles.receiptHead}>
               <Feather name="check-circle" size={28} color={colors.statusSuccess} />
-              <Text style={[styles.stepHeading, { color: colors.statusSuccess, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") }]}>
+              <AutoText style={[styles.stepHeading, { color: colors.statusSuccess, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") }]}>
                 Grievance Submitted
-              </Text>
+              </AutoText>
             </View>
             <CopyableIdPill value={receipt.public_reference} />
-            <Text style={[styles.copy, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+            <AutoText style={[styles.copy, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
               {receipt.title}
-            </Text>
+            </AutoText>
             <Text style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
-              Department: {receipt.department_name} · SLA: {receipt.sla_days} day(s)
+              <AutoText>Department:</AutoText> <AutoText>{receipt.department_name}</AutoText> ·{" "}
+              <AutoText>{`SLA: ${receipt.sla_days} day(s)`}</AutoText>
             </Text>
             {receipt.guest_receipt_warning ? (
               <FeedbackNotice label="Save Receipt Now" message={receipt.guest_receipt_warning} />

@@ -5,6 +5,7 @@ import { normalizeTimestamp, type ActiveSession } from "@janmitra/shared";
 import { ActionButton } from "@/components/inputs/ActionButton";
 import { useToast } from "@/components/notification/BrandToast";
 import { ErrorState, SkeletonCard } from "@/components/state/DefensiveStates";
+import { AutoText } from "@/components/ui/AutoText";
 import { authService } from "@/services/authService";
 import { Elevations, Radii, resolveFont, tabularNums, useAppTheme } from "@/theme";
 
@@ -53,14 +54,14 @@ export function ActiveSessionsModal({ visible, onClose }: ActiveSessionsModalPro
           ]}
         >
           <View style={styles.header}>
-            <Text
+            <AutoText
               style={[
                 styles.title,
                 { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
               ]}
             >
               Active Sessions &amp; Devices
-            </Text>
+            </AutoText>
             <Pressable
               onPress={onClose}
               hitSlop={10}
@@ -97,14 +98,14 @@ export function ActiveSessionsModal({ visible, onClose }: ActiveSessionsModalPro
             ) : error ? (
               <ErrorState message={error} onRetry={() => void loadSessions()} />
             ) : sessions.length === 0 ? (
-              <Text
+              <AutoText
                 style={[
                   styles.empty,
                   { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
                 ]}
               >
                 No active sessions found.
-              </Text>
+              </AutoText>
             ) : (
               sessions.map((sess) => (
                 <View
@@ -133,14 +134,14 @@ export function ActiveSessionsModal({ visible, onClose }: ActiveSessionsModalPro
                             { backgroundColor: colors.statusSuccessBg },
                           ]}
                         >
-                          <Text
+                          <AutoText
                             style={[
                               styles.badgeText,
                               { color: colors.statusSuccess, fontFamily: resolveFont(fontsLoaded, "latoBold") },
                             ]}
                           >
                             Current
-                          </Text>
+                          </AutoText>
                         </View>
                       )}
                     </View>
@@ -151,7 +152,7 @@ export function ActiveSessionsModal({ visible, onClose }: ActiveSessionsModalPro
                         { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
                       ]}
                     >
-                      Last active: {normalizeTimestamp(sess.last_active_at, locale).display}
+                      <AutoText>Last active:</AutoText> {normalizeTimestamp(sess.last_active_at, locale).display}
                     </Text>
                   </View>
 

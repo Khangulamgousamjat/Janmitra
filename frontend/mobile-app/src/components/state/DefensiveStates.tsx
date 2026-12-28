@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { Animated, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { ActionButton } from "@/components/inputs/ActionButton";
+import { AutoText } from "@/components/ui/AutoText";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { Elevations, Radii, resolveFont, tabularNums, Timings, useAppTheme } from "@/theme";
 
@@ -21,12 +22,12 @@ export function EmptyState({
   return (
     <View style={[styles.panel, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
       <Feather name="inbox" size={28} color={colors.primary} />
-      <Text style={[styles.heading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+      <AutoText style={[styles.heading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
         {title}
-      </Text>
-      <Text style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+      </AutoText>
+      <AutoText style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
         {description}
-      </Text>
+      </AutoText>
       {ctaLabel && onCta && (
         <ActionButton size="sm" showArrow onPress={onCta}>
           {ctaLabel}
@@ -42,9 +43,9 @@ export function NoResultsState({ onClear }: { onClear: () => void }) {
   return (
     <View style={[styles.panel, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
       <Feather name="search" size={26} color={colors.textMuted} />
-      <Text style={[styles.heading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+      <AutoText style={[styles.heading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
         No matching records found for your filters.
-      </Text>
+      </AutoText>
       <ActionButton variant="outline" size="sm" onPress={onClear}>
         Clear All Filters
       </ActionButton>
@@ -157,9 +158,9 @@ export function OfflineBanner({ onRetry }: { onRetry?: () => void }) {
       ]}
     >
       <Feather name="wifi-off" size={16} color={colors.statusDanger} />
-      <Text style={[styles.bannerText, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+      <AutoText style={[styles.bannerText, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
         No internet connection. Check Wi-Fi or mobile data and tap Retry.
-      </Text>
+      </AutoText>
       {onRetry && (
         <ActionButton variant="outline" size="sm" onPress={onRetry}>
           Retry
@@ -180,9 +181,9 @@ export function SlowNetworkNotice({ message = "Still processing — do not re-su
       ]}
     >
       <Feather name="clock" size={16} color={colors.statusWarning} />
-      <Text style={[styles.bannerText, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+      <AutoText style={[styles.bannerText, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
         {message}
-      </Text>
+      </AutoText>
     </View>
   );
 }
@@ -199,12 +200,12 @@ export function PermissionDeniedState({
   return (
     <View style={[styles.panel, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}>
       <Feather name="shield-off" size={28} color={colors.statusWarning} />
-      <Text style={[styles.heading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+      <AutoText style={[styles.heading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
         Access Restricted
-      </Text>
-      <Text style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+      </AutoText>
+      <AutoText style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
         {message}
-      </Text>
+      </AutoText>
       {onBack && (
         <ActionButton variant="outline" size="sm" onPress={onBack}>
           Go Back
@@ -236,12 +237,12 @@ export function SessionExpiredDialog({
           ]}
         >
           <Feather name="lock" size={26} color={colors.primary} />
-          <Text style={[styles.heading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+          <AutoText style={[styles.heading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
             Session Expired
-          </Text>
-          <Text style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+          </AutoText>
+          <AutoText style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
             {message}
-          </Text>
+          </AutoText>
           <ActionButton showArrow onPress={onSignIn}>
             Sign In Again
           </ActionButton>
@@ -269,13 +270,13 @@ export function FeedbackNotice({
     >
       <View style={styles.inlineRow}>
         <Feather name="cpu" size={14} color={colors.primary} />
-        <Text style={[styles.summaryTitle, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+        <AutoText style={[styles.summaryTitle, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
           {label}
-        </Text>
+        </AutoText>
       </View>
-      <Text style={[styles.summaryItem, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+      <AutoText style={[styles.summaryItem, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
         {message}
-      </Text>
+      </AutoText>
     </View>
   );
 }

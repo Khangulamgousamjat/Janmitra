@@ -25,7 +25,7 @@ const flushTimers = new Map<LocaleCode, ReturnType<typeof setTimeout>>();
 
 export function shouldAutoTranslateMobileText(raw: string): boolean {
   const trimmed = raw.trim();
-  if (trimmed.length < 2 || trimmed.length > 600) return false;
+  if (trimmed.length < 2 || trimmed.length > 1500) return false;
   if (DEVANAGARI_RE.test(trimmed)) return false;
   if (!LATIN_WORD_RE.test(trimmed)) return false;
   if (PURE_CODE_OR_ID_RE.test(trimmed)) return false;
@@ -101,8 +101,8 @@ async function flushBatch(targetLang: LocaleCode): Promise<void> {
     }
   }
 
-  for (let start = 0; start < toFetch.length; start += 30) {
-    const slice = toFetch.slice(start, start + 30);
+  for (let start = 0; start < toFetch.length; start += 20) {
+    const slice = toFetch.slice(start, start + 20);
     const texts = slice.map((s) => s.text);
     try {
       const resp = await fetch(`${mobileEnv.apiBaseUrl}${JANMITRA_API_PATHS.publicTranslate}`, {

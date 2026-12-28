@@ -137,7 +137,7 @@ def resolve_rate_limit_bucket(method: str, path: str, settings: Settings) -> tup
     if method == "GET" and path.endswith("/public-status"):
         return ("tracker", settings.rate_limit_tracker_per_minute)
     if method == "POST" and path == "/api/v1/public/translate":
-        return ("translate", 30)
+        return ("translate", 120)
     return ("global", settings.rate_limit_global_per_minute)
 
 

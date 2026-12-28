@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
+import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import { AutoText, useAutoTranslate } from "@/components/ui/AutoText";
 import { Radii, resolveFont, useAppTheme } from "@/theme";
 
 interface PasswordInputProps extends Omit<TextInputProps, "secureTextEntry"> {
@@ -14,20 +15,21 @@ interface PasswordInputProps extends Omit<TextInputProps, "secureTextEntry"> {
  * - Disables autoCapitalize & autoCorrect.
  * - Inline Feather eye/eye-off toggle (>= 44x44dp hitSlop) preserving text & cursor.
  */
-export function PasswordInput({ label, error, style, ...rest }: PasswordInputProps) {
+export function PasswordInput({ label, error, placeholder, style, ...rest }: PasswordInputProps) {
   const { colors, fontsLoaded } = useAppTheme();
+  const translatedPlaceholder = useAutoTranslate(placeholder);
   const [visible, setVisible] = useState(false);
 
   return (
     <View style={styles.wrap}>
-      <Text
+      <AutoText
         style={[
           styles.label,
           { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") },
         ]}
       >
         {label}
-      </Text>
+      </AutoText>
       <View
         style={[
           styles.field,
@@ -40,6 +42,7 @@ export function PasswordInput({ label, error, style, ...rest }: PasswordInputPro
         <Feather name="lock" size={18} color={colors.textMuted} style={styles.leftIcon} />
         <TextInput
           {...rest}
+          placeholder={translatedPlaceholder}
           secureTextEntry={!visible}
           autoCapitalize="none"
           autoCorrect={false}
@@ -65,7 +68,7 @@ export function PasswordInput({ label, error, style, ...rest }: PasswordInputPro
         </Pressable>
       </View>
       {error ? (
-        <Text
+        <AutoText
           accessibilityLiveRegion="polite"
           style={[
             styles.error,
@@ -73,7 +76,7 @@ export function PasswordInput({ label, error, style, ...rest }: PasswordInputPro
           ]}
         >
           {error}
-        </Text>
+        </AutoText>
       ) : null}
     </View>
   );

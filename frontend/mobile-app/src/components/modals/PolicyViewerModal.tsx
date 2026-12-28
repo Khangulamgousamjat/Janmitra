@@ -11,6 +11,7 @@ import {
 import { Feather } from "@expo/vector-icons";
 import { JANMITRA_POLICIES, POLICY_ORDER, type PolicyKey } from "@janmitra/shared";
 import { ActionButton } from "@/components/inputs/ActionButton";
+import { AutoText } from "@/components/ui/AutoText";
 import { Radii, resolveFont, useAppTheme } from "@/theme";
 
 interface PolicyViewerModalProps {
@@ -51,7 +52,7 @@ export function PolicyViewerModal({
         >
           <View style={styles.headerLeft}>
             <Feather name="shield" size={18} color={colors.primary} />
-            <Text
+            <AutoText
               numberOfLines={1}
               style={[
                 styles.headerTitle,
@@ -59,7 +60,7 @@ export function PolicyViewerModal({
               ]}
             >
               {doc.eyebrow}
-            </Text>
+            </AutoText>
           </View>
           <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close policy viewer">
             <Feather name="x" size={22} color={colors.textPrimary} />
@@ -94,7 +95,7 @@ export function PolicyViewerModal({
                     },
                   ]}
                 >
-                  <Text
+                  <AutoText
                     style={{
                       color: active ? "#FFFFFF" : colors.textPrimary,
                       fontSize: 12,
@@ -102,7 +103,7 @@ export function PolicyViewerModal({
                     }}
                   >
                     {item.shortLabel}
-                  </Text>
+                  </AutoText>
                 </Pressable>
               );
             })}
@@ -116,30 +117,30 @@ export function PolicyViewerModal({
               { backgroundColor: colors.bgGingerCream, borderColor: colors.borderSubtle },
             ]}
           >
-            <Text
+            <AutoText
               style={[
                 styles.docTitle,
                 { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") },
               ]}
             >
               {doc.title}
-            </Text>
-            <Text
+            </AutoText>
+            <AutoText
               style={[
                 styles.docSub,
                 { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
               ]}
             >
               {doc.subtitle}
-            </Text>
-            <Text
+            </AutoText>
+            <AutoText
               style={[
                 styles.updated,
                 { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoBold") },
               ]}
             >
-              Last Updated: {doc.lastUpdated} · Applies to Web &amp; Mobile
-            </Text>
+              {`Last Updated: ${doc.lastUpdated} · Applies to Web & Mobile`}
+            </AutoText>
           </View>
 
           {doc.sections.map((section) => (
@@ -150,16 +151,16 @@ export function PolicyViewerModal({
                 { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
               ]}
             >
-              <Text
+              <AutoText
                 style={[
                   styles.secHeading,
                   { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
                 ]}
               >
                 {section.heading}
-              </Text>
+              </AutoText>
               {section.paragraphs?.map((p) => (
-                <Text
+                <AutoText
                   key={p}
                   style={[
                     styles.body,
@@ -167,29 +168,29 @@ export function PolicyViewerModal({
                   ]}
                 >
                   {p}
-                </Text>
+                </AutoText>
               ))}
               {section.bullets?.map((b) => (
-                <Text
+                <AutoText
                   key={b}
                   style={[
                     styles.body,
                     { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
                   ]}
                 >
-                  • {b}
-                </Text>
+                  {`• ${b}`}
+                </AutoText>
               ))}
               {section.ordered?.map((item, idx) => (
-                <Text
+                <AutoText
                   key={item}
                   style={[
                     styles.body,
                     { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
                   ]}
                 >
-                  {idx + 1}. {item}
-                </Text>
+                  {`${idx + 1}. ${item}`}
+                </AutoText>
               ))}
             </View>
           ))}

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Modal,
   Pressable,
@@ -39,54 +39,114 @@ const CHAT_LANGS: { code: ChatLanguage; label: string }[] = [
 const COPY: Record<
   ChatLanguage,
   {
+    headerTitle: string;
+    guestSubtitle: string;
+    signedInPrefix: string;
     greeting: string;
     placeholder: string;
+    sendBtn: string;
     confirmBtn: string;
     submittedPrefix: string;
     trackNotFound: string;
     draftNote: string;
     guestNote: string;
+    guestEmailPlaceholder: string;
+    guestMobilePlaceholder: string;
+    locationLabel: string;
+    suggestedLabel: string;
+    advisoryNote: string;
+    decl1: string;
+    decl2: string;
+    decl3: string;
   }
 > = {
   en: {
+    headerTitle: "Citizen Chat Assistant",
+    guestSubtitle: "Guest Mode · No login required",
+    signedInPrefix: "Signed in as",
     greeting:
       "Namaste! Type or record your complaint in your own words — or paste a Grievance ID (GRV-2026-...) to track live status.",
     placeholder: "Type complaint or Grievance ID…",
+    sendBtn: "Send",
     confirmBtn: "Confirm & Submit",
     submittedPrefix: "Submitted! Your Grievance ID:",
     trackNotFound: "Could not find that Grievance ID. Please double-check.",
     draftNote: "I structured your complaint below. Review and tap Confirm & Submit:",
     guestNote: "Guest mode — enter email & mobile to receive your receipt (no login required).",
+    guestEmailPlaceholder: "Email for receipt (e.g. you@example.com)",
+    guestMobilePlaceholder: "10-digit Indian mobile number",
+    locationLabel: "Location:",
+    suggestedLabel: "Suggested detail:",
+    advisoryNote: "Advisory draft only — routed directly to the assigned department on the shared portal.",
+    decl1: "1. Information is true and accurate to my knowledge",
+    decl2: "2. Complaint details directly relate to this civic issue.",
+    decl3: "3. I understand false reporting may carry legal consequences.",
   },
   hi: {
+    headerTitle: "नागरिक चैट सहायक",
+    guestSubtitle: "गेस्ट मोड · लॉगिन आवश्यक नहीं",
+    signedInPrefix: "लॉगिन:",
     greeting:
       "नमस्ते! अपनी शिकायत लिखें या बोलें — या स्थिति देखने के लिए शिकायत आईडी (GRV-2026-...) भेजें।",
     placeholder: "शिकायत या आईडी लिखें…",
+    sendBtn: "भेजें",
     confirmBtn: "पुष्टि करें और दर्ज करें",
     submittedPrefix: "शिकायत दर्ज! आपकी आईडी:",
     trackNotFound: "यह शिकायत आईडी नहीं मिली। कृपया दोबारा जाँचें।",
     draftNote: "आपकी शिकायत का सारांश तैयार है। जाँचकर पुष्टि करें:",
     guestNote: "गेस्ट मोड — बिना लॉगिन के रसीद पाने हेतु ईमेल व मोबाइल नंबर दर्ज करें।",
+    guestEmailPlaceholder: "रसीद के लिए ईमेल (जैसे you@example.com)",
+    guestMobilePlaceholder: "10 अंकों का मोबाइल नंबर",
+    locationLabel: "स्थान:",
+    suggestedLabel: "अतिरिक्त जानकारी सुझाव:",
+    advisoryNote: "केवल परामर्श मसुदा — पुष्टि के बाद सीधे संबंधित विभाग को भेजा जाएगा।",
+    decl1: "1. दी गई जानकारी मेरी जानकारी के अनुसार सही व सटीक है",
+    decl2: "2. शिकायत का विवरण सीधे इसी जन-समस्या से जुड़ा है।",
+    decl3: "3. गलत शिकायत दर्ज करने के कानूनी परिणाम मैं समझता/समझती हूँ।",
   },
   mr: {
+    headerTitle: "नागरिक चॅट सहाय्यक",
+    guestSubtitle: "गेस्ट मोड · लॉगिन आवश्यक नाही",
+    signedInPrefix: "साइन इन:",
     greeting:
       "नमस्कार! तुमची तक्रार लिहा किंवा बोला — किंवा स्थिती पाहण्यासाठी तक्रार आयडी (GRV-2026-...) टाका.",
     placeholder: "तक्रार किंवा आयडी लिहा…",
+    sendBtn: "पाठवा",
     confirmBtn: "खात्री करा व नोंदवा",
     submittedPrefix: "तक्रार नोंदवली! तुमचा आयडी:",
     trackNotFound: "हा तक्रार आयडी सापडला नाही. कृपया पुन्हा तपासा.",
     draftNote: "तक्रार खाली तयार केली आहे. कृपया खात्री करा:",
     guestNote: "गेस्ट मोड — लॉगिनशिवाय पावतीसाठी ईमेल व मोबाईल नंबर टाका.",
+    guestEmailPlaceholder: "पावतीसाठी ईमेल (उदा. you@example.com)",
+    guestMobilePlaceholder: "10 अंकी मोबाईल नंबर",
+    locationLabel: "ठिकाण:",
+    suggestedLabel: "सुचवलेला तपशील:",
+    advisoryNote: "हा केवळ प्राथमिक मसुदा आहे — खात्री केल्यावर थेट संबंधित विभागाकडे पाठवला जाईल.",
+    decl1: "1. माझ्या माहितीनुसार ही माहिती खरी व अचूक आहे",
+    decl2: "2. तक्रारीचा तपशील थेट या नागरी समस्येशी संबंधित आहे.",
+    decl3: "3. खोटी तक्रार नोंदवण्याचे कायदेशीर परिणाम मला माहीत आहेत.",
   },
   hinglish: {
+    headerTitle: "Citizen Chat Assistant",
+    guestSubtitle: "Guest Mode · Bina login ke",
+    signedInPrefix: "Signed in:",
     greeting:
       "Namaste! Apni complaint simple Hinglish mein likho ya bolo — ya status check karne ke liye Grievance ID (GRV-2026-...) bhejo.",
     placeholder: "Complaint ya Grievance ID likho…",
+    sendBtn: "Bhejo",
     confirmBtn: "Confirm & Submit Karo",
     submittedPrefix: "Complaint submit ho gayi! Grievance ID:",
     trackNotFound: "Yeh Grievance ID nahi mili. Code check karke phir bhejo.",
     draftNote: "Maine aapki complaint structure kar di hai. Check karke confirm karo:",
     guestNote: "Guest mode — bina login ke receipt ke liye email aur 10-digit mobile daalo.",
+    guestEmailPlaceholder: "Receipt ke liye email (e.g. you@example.com)",
+    guestMobilePlaceholder: "10-digit Indian mobile number",
+    locationLabel: "Location:",
+    suggestedLabel: "Suggested detail:",
+    advisoryNote: "Advisory draft hai — confirm karne par seedha department portal par route hoga.",
+    decl1: "1. Meri samajh se yeh sabhi jaankari sahi aur accurate hai",
+    decl2: "2. Complaint details seedha isi civic issue se judi hain.",
+    decl3: "3. Galat reporting par legal action ho sakta hai, yeh mujhe pata hai.",
   },
 };
 
@@ -139,6 +199,16 @@ export function CitizenChatScreen({
   const [declEvidence, setDeclEvidence] = useState(false);
   const [declConsequences, setDeclConsequences] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
+
+  useEffect(() => {
+    setChatLang(locale);
+  }, [locale]);
+
+  useEffect(() => {
+    setEntries((prev) =>
+      prev.map((e) => (e.id === "init" ? { ...e, text: COPY[chatLang].greeting } : e)),
+    );
+  }, [chatLang]);
 
   const handleSend = async (rawOverride?: string) => {
     const text = (rawOverride ?? input).trim();
@@ -288,10 +358,10 @@ export function CitizenChatScreen({
         <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.borderSubtle }]}>
           <View>
             <Text style={[styles.title, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") }]}>
-              Citizen Chat Assistant
+              {c.headerTitle}
             </Text>
             <Text style={{ fontSize: 11, color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }}>
-              {isGuest ? "Guest Mode · No login required" : `Signed in as ${user.display_name}`}
+              {isGuest ? c.guestSubtitle : `${c.signedInPrefix} ${user.display_name}`}
             </Text>
           </View>
           <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close chat assistant">
@@ -364,16 +434,16 @@ export function CitizenChatScreen({
                         </Text>
                         {entry.analysis.extracted_location?.taluka_name ? (
                           <Text style={{ fontSize: 11, color: colors.textMuted }}>
-                            Location: {entry.analysis.extracted_location.taluka_name}
+                            {c.locationLabel} {entry.analysis.extracted_location.taluka_name}
                           </Text>
                         ) : null}
                         {(entry.analysis.missing_details?.length ?? 0) > 0 ? (
                           <Text style={{ fontSize: 11, color: colors.statusWarning }}>
-                            Suggested detail: {entry.analysis.missing_details![0]!.prompt}
+                            {c.suggestedLabel} {entry.analysis.missing_details![0]!.prompt}
                           </Text>
                         ) : null}
                         <Text style={{ fontSize: 10, color: colors.textMuted, fontStyle: "italic" }}>
-                          Advisory draft only — routed directly to the assigned department on the shared portal.
+                          {c.advisoryNote}
                         </Text>
 
                         {isGuest && (
@@ -387,7 +457,7 @@ export function CitizenChatScreen({
                               autoCapitalize="none"
                               autoCorrect={false}
                               keyboardType="email-address"
-                              placeholder="Email for receipt (e.g. you@example.com)"
+                              placeholder={c.guestEmailPlaceholder}
                               placeholderTextColor={colors.textMuted}
                               style={[styles.guestInput, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
                             />
@@ -395,7 +465,7 @@ export function CitizenChatScreen({
                               value={guestMobile}
                               onChangeText={setGuestMobile}
                               keyboardType="phone-pad"
-                              placeholder="10-digit Indian mobile number"
+                              placeholder={c.guestMobilePlaceholder}
                               placeholderTextColor={colors.textMuted}
                               style={[styles.guestInput, tabularNums, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
                             />
@@ -412,7 +482,7 @@ export function CitizenChatScreen({
                             color={colors.primary}
                           />
                           <Text style={{ flex: 1, fontSize: 11, color: colors.textMuted }}>
-                            1. Information is true and accurate to my knowledge
+                            {c.decl1}
                             {user ? ` (${user.display_name})` : ""}.
                           </Text>
                         </Pressable>
@@ -426,7 +496,7 @@ export function CitizenChatScreen({
                             color={colors.primary}
                           />
                           <Text style={{ flex: 1, fontSize: 11, color: colors.textMuted }}>
-                            2. Complaint details directly relate to this civic issue.
+                            {c.decl2}
                           </Text>
                         </Pressable>
                         <Pressable
@@ -439,7 +509,7 @@ export function CitizenChatScreen({
                             color={colors.primary}
                           />
                           <Text style={{ flex: 1, fontSize: 11, color: colors.textMuted }}>
-                            3. I understand false reporting may carry legal consequences.
+                            {c.decl3}
                           </Text>
                         </Pressable>
 
@@ -480,7 +550,7 @@ export function CitizenChatScreen({
               style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
             />
             <ActionButton size="sm" isLoading={busy} onAction={() => handleSend()}>
-              Send
+              {c.sendBtn}
             </ActionButton>
           </View>
         </View>

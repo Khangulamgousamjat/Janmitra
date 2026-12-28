@@ -4,6 +4,7 @@ import { Feather } from "@expo/vector-icons";
 import { AshokaChakraBackdrop } from "@/components/brand/AshokaChakraBackdrop";
 import { JanMitraLogo } from "@/components/brand/JanMitraLogo";
 import { ActionButton } from "@/components/inputs/ActionButton";
+import { AutoText } from "@/components/ui/AutoText";
 import { Elevations, Radii, resolveFont, tabularNums, useAppTheme } from "@/theme";
 
 interface NotFoundStateProps {
@@ -45,14 +46,14 @@ export function NotFoundState({
             ]}
           >
             <Feather name="compass" size={14} color={colors.primary} />
-            <Text
+            <AutoText
               style={[
                 styles.badgeText,
                 { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") },
               ]}
             >
               ERROR 404 · PAGE NOT FOUND
-            </Text>
+            </AutoText>
           </View>
 
           <Text
@@ -65,16 +66,16 @@ export function NotFoundState({
             404
           </Text>
 
-          <Text
+          <AutoText
             style={[
               styles.title,
               { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") },
             ]}
           >
             We could not locate this screen
-          </Text>
+          </AutoText>
 
-          <Text
+          <AutoText
             style={[
               styles.desc,
               { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
@@ -82,7 +83,7 @@ export function NotFoundState({
           >
             The link may be outdated or invalid. Your grievances and drafts are completely safe —
             choose a destination below.
-          </Text>
+          </AutoText>
 
           <View style={styles.actions}>
             <ActionButton showArrow onPress={onGoHome}>

@@ -21,11 +21,13 @@ import {
 } from "@janmitra/shared";
 import {
   ActionButton,
+  AutoText,
   CopyableIdPill,
   EmptyState,
   ErrorState,
   FeedbackNotice,
   SkeletonCard,
+  useAutoTranslate,
   useToast,
 } from "@/components";
 import { mobileEnv } from "@/config/env";
@@ -88,6 +90,10 @@ export function CitizenWorkspaceScreen({
 }: CitizenWorkspaceScreenProps) {
   const { colors, locale, setLocale, fontsLoaded } = useAppTheme();
   const { showToast } = useToast();
+  const withdrawPh = useAutoTranslate("Optional reason for withdrawal…");
+  const clarPh = useAutoTranslate("Type your clarification reply…");
+  const feedbackPh = useAutoTranslate("Optional feedback comment…");
+  const disputePh = useAutoTranslate("Explain why issue is not resolved…");
 
   // Dashboard + Cases
   const [summary, setSummary] = useState<CitizenGrievanceSummary>({
@@ -205,7 +211,7 @@ export function CitizenWorkspaceScreen({
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void loadCases(); }} colors={[colors.primary]} />}
           >
             <Text style={[styles.heading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") }]}>
-              Welcome, {user.display_name}
+              <AutoText>Welcome,</AutoText> {user.display_name}
             </Text>
 
             <View style={styles.kpiGrid}>
@@ -220,9 +226,9 @@ export function CitizenWorkspaceScreen({
                   <Text style={[styles.kpiVal, tabularNums, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") }]}>
                     {kpi.value}
                   </Text>
-                  <Text style={[styles.kpiLbl, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                  <AutoText style={[styles.kpiLbl, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
                     {kpi.label}
-                  </Text>
+                  </AutoText>
                 </View>
               ))}
             </View>
@@ -238,9 +244,9 @@ export function CitizenWorkspaceScreen({
             </ActionButton>
 
             <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-              <Text style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+              <AutoText style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
                 Recent Grievances
-              </Text>
+              </AutoText>
               {casesLoading ? (
                 <SkeletonCard height={64} />
               ) : casesError ? (
@@ -282,9 +288,9 @@ export function CitizenWorkspaceScreen({
           <View style={styles.flex}>
             {chosenRefs.length > 0 && (
               <View style={[styles.exportBar, { backgroundColor: colors.bgGingerCream, borderBottomColor: colors.borderSubtle }]}>
-                <Text style={[styles.rowMeta, tabularNums, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
-                  {chosenRefs.length} selected
-                </Text>
+                <AutoText style={[styles.rowMeta, tabularNums, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                  {`${chosenRefs.length} selected`}
+                </AutoText>
                 <ActionButton size="sm" onAction={handleExportSelected}>
                   Export PDF
                 </ActionButton>
@@ -343,9 +349,9 @@ export function CitizenWorkspaceScreen({
         {activeTab === 3 && (
           <ScrollView contentContainerStyle={styles.scrollPad} keyboardShouldPersistTaps="handled">
             <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-              <Text style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+              <AutoText style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
                 Track or Manage Grievance
-              </Text>
+              </AutoText>
               <View style={styles.inlineRow}>
                 <TextInput
                   value={trackRefInput}
@@ -409,7 +415,7 @@ export function CitizenWorkspaceScreen({
                     <TextInput
                       value={withdrawReason}
                       onChangeText={setWithdrawReason}
-                      placeholder="Optional reason for withdrawal…"
+                      placeholder={withdrawPh}
                       placeholderTextColor={colors.textMuted}
                       style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
                     />
@@ -436,9 +442,9 @@ export function CitizenWorkspaceScreen({
                 {/* Scoped Officer Clarification Replies (NO free chat!) */}
                 {detail.clarifications.length > 0 && (
                   <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-                    <Text style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                    <AutoText style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
                       Officer Clarification Request
-                    </Text>
+                    </AutoText>
                     {detail.clarifications.map((c) => (
                       <View key={c.id} style={styles.clarBox}>
                         <Text style={[styles.rowTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
@@ -446,7 +452,7 @@ export function CitizenWorkspaceScreen({
                         </Text>
                         {c.responses.map((r) => (
                           <Text key={r.id} style={[styles.rowMeta, { color: colors.statusSuccess, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
-                            Reply: {r.response_text}
+                            <AutoText>Reply:</AutoText> {r.response_text}
                           </Text>
                         ))}
                         {c.status !== "ANSWERED" && (
@@ -454,7 +460,7 @@ export function CitizenWorkspaceScreen({
                             <TextInput
                               value={clarReply}
                               onChangeText={setClarReply}
-                              placeholder="Type your clarification reply…"
+                              placeholder={clarPh}
                               placeholderTextColor={colors.textMuted}
                               style={[styles.input, styles.flex, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
                             />
@@ -483,9 +489,9 @@ export function CitizenWorkspaceScreen({
                 {/* 5-Star Feedback Rating */}
                 {(detail.status === "RESOLVED" || detail.status === "CLOSED") && (
                   <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-                    <Text style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                    <AutoText style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
                       Rate Resolution
-                    </Text>
+                    </AutoText>
                     <View style={styles.inlineRow}>
                       {[1, 2, 3, 4, 5].map((star) => (
                         <Pressable key={star} onPress={() => setRating(star)} hitSlop={8}>
@@ -500,7 +506,7 @@ export function CitizenWorkspaceScreen({
                     <TextInput
                       value={feedbackComment}
                       onChangeText={setFeedbackComment}
-                      placeholder="Optional feedback comment…"
+                      placeholder={feedbackPh}
                       placeholderTextColor={colors.textMuted}
                       style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
                     />
@@ -525,9 +531,9 @@ export function CitizenWorkspaceScreen({
                   (detail.before_after_evidence.before.length > 0 ||
                     detail.before_after_evidence.after.length > 0) && (
                     <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.primary }]}>
-                      <Text style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                      <AutoText style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
                         Before / After Verification
-                      </Text>
+                      </AutoText>
                       {detail.before_after_evidence.before.map((img) => (
                         <View key={img.id} style={{ gap: 4 }}>
                           <Text style={[styles.rowMeta, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
@@ -572,9 +578,9 @@ export function CitizenWorkspaceScreen({
                 {/* Confirm Resolution OR Dispute & Auto-Reopen */}
                 {detail.can_confirm_or_dispute && (
                   <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.primary }]}>
-                    <Text style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                    <AutoText style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
                       Verify Resolution
-                    </Text>
+                    </AutoText>
                     <ActionButton
                       size="sm"
                       onAction={async () => {
@@ -591,9 +597,9 @@ export function CitizenWorkspaceScreen({
                 {/* Notifications & Action Updates */}
                 {((detail.notifications?.length ?? 0) > 0 || (detail.work_orders?.length ?? 0) > 0) && (
                   <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-                    <Text style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                    <AutoText style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
                       Notifications &amp; Webhooks
-                    </Text>
+                    </AutoText>
                     {(detail.notifications ?? []).slice(0, 6).map((n, idx) => (
                       <Text key={`${n.event_type}-${idx}`} style={[styles.rowMeta, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
                         {`${n.channel}: ${n.event_type.replace(/_/g, " ")} (${n.status})`}
@@ -610,13 +616,13 @@ export function CitizenWorkspaceScreen({
                 {/* Demo-Profile Dispute -> Auto-Reopen Loop */}
                 {mobileEnv.appProfile === "hackfusion_demo" && (detail.status === "RESOLVED" || detail.status === "RESOLVED_PENDING_CITIZEN_CONFIRMATION" || detail.status === "CLOSED") && (
                   <View style={[styles.card, { backgroundColor: colors.bgGingerCream, borderColor: colors.borderSubtle }]}>
-                    <Text style={[styles.secTitle, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                    <AutoText style={[styles.secTitle, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
                       Dispute &amp; Auto-Reopen
-                    </Text>
+                    </AutoText>
                     <TextInput
                       value={disputeReason}
                       onChangeText={setDisputeReason}
-                      placeholder="Explain why issue is not resolved…"
+                      placeholder={disputePh}
                       placeholderTextColor={colors.textMuted}
                       style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
                     />
@@ -644,9 +650,9 @@ export function CitizenWorkspaceScreen({
         {activeTab === 4 && (
           <ScrollView contentContainerStyle={styles.scrollPad} keyboardShouldPersistTaps="handled">
             <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-              <Text style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+              <AutoText style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
                 Profile &amp; Preferences
-              </Text>
+              </AutoText>
               <TextInput
                 value={profName}
                 onChangeText={setProfName}
@@ -694,9 +700,9 @@ export function CitizenWorkspaceScreen({
             </View>
 
             <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-              <Text style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+              <AutoText style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
                 Link Prior Guest Grievance
-              </Text>
+              </AutoText>
               <View style={styles.inlineRow}>
                 <TextInput
                   value={guestLinkRef}
@@ -722,12 +728,12 @@ export function CitizenWorkspaceScreen({
 
             <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
               <Text style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
-                Saved Offline Drafts ({drafts.length})
+                <AutoText>Saved Offline Drafts</AutoText> ({drafts.length})
               </Text>
               {drafts.length === 0 ? (
-                <Text style={[styles.rowMeta, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                <AutoText style={[styles.rowMeta, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
                   No local text drafts saved on this device.
-                </Text>
+                </AutoText>
               ) : (
                 drafts.map((d) => (
                   <View key={d.localId} style={[styles.rowCard, { borderColor: colors.borderSubtle }]}>
@@ -751,9 +757,9 @@ export function CitizenWorkspaceScreen({
             </View>
 
             <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
-              <Text style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+              <AutoText style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
                 Security &amp; Account
-              </Text>
+              </AutoText>
               {bioSupported && (
                 <Pressable
                   onPress={() => {
@@ -765,9 +771,9 @@ export function CitizenWorkspaceScreen({
                   style={styles.inlineRow}
                 >
                   <Feather name={bioEnabled ? "check-square" : "square"} size={18} color={colors.primary} />
-                  <Text style={[styles.rowTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                  <AutoText style={[styles.rowTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
                     Biometric App Lock (returning sessions only)
-                  </Text>
+                  </AutoText>
                 </Pressable>
               )}
               <ActionButton onPress={onOpenChangePassword}>Change My Password</ActionButton>
@@ -806,7 +812,7 @@ export function CitizenWorkspaceScreen({
               style={styles.tabItem}
             >
               <Feather name={t.icon} size={20} color={active ? colors.primary : colors.textMuted} />
-              <Text
+              <AutoText
                 style={[
                   styles.tabLbl,
                   {
@@ -816,7 +822,7 @@ export function CitizenWorkspaceScreen({
                 ]}
               >
                 {t.label}
-              </Text>
+              </AutoText>
             </Pressable>
           );
         })}

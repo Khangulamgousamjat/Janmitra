@@ -26,7 +26,7 @@ const PURE_CODE_OR_ID_RE =
 /** Exported for unit testing — decides whether a UI text node should be auto-translated. */
 export function shouldAutoTranslateText(raw: string): boolean {
   const trimmed = raw.trim();
-  if (trimmed.length < 2 || trimmed.length > 600) return false;
+  if (trimmed.length < 2 || trimmed.length > 1500) return false;
   if (DEVANAGARI_RE.test(trimmed)) return false;
   if (!LATIN_WORD_RE.test(trimmed)) return false;
   if (PURE_CODE_OR_ID_RE.test(trimmed)) return false;
@@ -64,6 +64,8 @@ export function AutoPageTranslator({ locale }: { locale: LocaleCode }) {
   const lastWrittenRef = useRef(new WeakMap<Text, string>());
   const placeholderOrigRef = useRef(new WeakMap<Element, string>());
   const placeholderWrittenRef = useRef(new WeakMap<Element, string>());
+  const optionOrigRef = useRef(new WeakMap<HTMLOptionElement, string>());
+  const optionWrittenRef = useRef(new WeakMap<HTMLOptionElement, string>());
   const activeRunIdRef = useRef(0);
   const debounceTimerRef = useRef<number | null>(null);
   const translatingRef = useRef(false);
@@ -93,6 +95,14 @@ export function AutoPageTranslator({ locale }: { locale: LocaleCode }) {
         if (orig !== undefined && current === placeholderWrittenRef.current.get(el)) {
           el.setAttribute("placeholder", orig);
           placeholderWrittenRef.current.delete(el);
+        }
+      });
+      document.querySelectorAll("select option").forEach((el) => {
+        const opt = el as HTMLOptionElement;
+        const orig = optionOrigRef.current.get(opt);
+        if (orig !== undefined && opt.text === optionWrittenRef.current.get(opt)) {
+          opt.text = orig;
+          optionWrittenRef.current.delete(opt);
         }
       });
     };
@@ -181,9 +191,43 @@ export function AutoPageTranslator({ locale }: { locale: LocaleCode }) {
           }
         });
 
+        const optEntries: { opt: HTMLOptionElement; origRaw: string; core: string }[] = [];
+        document.querySelectorAll("select option").forEach((el) => {
+          const opt = el as HTMLOptionElement;
+          if (opt.closest("[data-no-translate='true']") || opt.getAttribute("data-no-translate") === "true") return;
+          const current = opt.text ?? "";
+          const prevWritten = optionWrittenRef.current.get(opt);
+          let origRaw: string;
+          if (prevWritten !== undefined && current === prevWritten) {
+            origRaw = optionOrigRef.current.get(opt) ?? current;
+          } else {
+            origRaw = current;
+            optionOrigRef.current.set(opt, origRaw);
+            optionWrittenRef.current.delete(opt);
+          }
+          const core = origRaw.trim();
+          if (shouldAutoTranslateText(core)) {
+            const cached = getCachedTranslation(core, locale);
+            if (cached !== undefined) {
+              const formatted = applyWithWhitespace(origRaw, cached);
+              if (opt.text !== formatted) {
+                opt.text = formatted;
+                optionWrittenRef.current.set(opt, formatted);
+              }
+            } else {
+              optEntries.push({ opt, origRaw, core });
+              if (!uniqueSet.has(core)) {
+                uniqueSet.add(core);
+                uniqueStrings.push(core);
+              }
+            }
+          }
+        });
+
         if (uniqueStrings.length === 0) return;
 
-        // Cap batch size per sweep so large admin tables stay super fast.
+        // Cap batch size per sweep so large admin tables stay responsive, and schedule next sweep if more remain.
+        const hasMore = uniqueStrings.length > 90;
         const toFetch = uniqueStrings.slice(0, 90);
         const translatedList = await translateTexts(toFetch, locale);
         if (activeRunIdRef.current !== runId) return;
@@ -197,7 +241,6 @@ export function AutoPageTranslator({ locale }: { locale: LocaleCode }) {
           const translatedCore = map.get(entry.core);
           if (!translatedCore) continue;
           const currentVal = entry.node.nodeValue ?? "";
-          // Only write if node still matches expected original or prior translation.
           if (currentVal === entry.origRaw || currentVal === lastWrittenRef.current.get(entry.node)) {
             const formatted = applyWithWhitespace(entry.origRaw, translatedCore);
             entry.node.nodeValue = formatted;
@@ -209,6 +252,18 @@ export function AutoPageTranslator({ locale }: { locale: LocaleCode }) {
           if (!translatedCore) continue;
           entry.el.setAttribute("placeholder", translatedCore);
           placeholderWrittenRef.current.set(entry.el, translatedCore);
+        }
+        for (const entry of optEntries) {
+          const translatedCore = map.get(entry.core);
+          if (!translatedCore) continue;
+          const formatted = applyWithWhitespace(entry.origRaw, translatedCore);
+          entry.opt.text = formatted;
+          optionWrittenRef.current.set(entry.opt, formatted);
+        }
+
+        if (hasMore && activeRunIdRef.current === runId) {
+          translatingRef.current = false;
+          scheduleScan(60);
         }
       } catch {
         // Silent graceful degradation: keep English readable if network/API is busy.
@@ -230,14 +285,22 @@ export function AutoPageTranslator({ locale }: { locale: LocaleCode }) {
     // Initial immediate pass on locale switch / mount
     scheduleScan(80);
 
-    const observer = new MutationObserver(() => {
+    const observer = new MutationObserver((mutations) => {
       if (translatingRef.current) return;
-      scheduleScan(320);
+      const hasExternalChange = mutations.some((m) => {
+        if (m.type === "characterData" && m.target instanceof Text) {
+          return m.target.nodeValue !== lastWrittenRef.current.get(m.target);
+        }
+        return true;
+      });
+      if (hasExternalChange) {
+        scheduleScan(240);
+      }
     });
     observer.observe(document.body, {
       childList: true,
       subtree: true,
-      characterData: false,
+      characterData: true,
     });
 
     return () => {

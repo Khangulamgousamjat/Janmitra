@@ -28,6 +28,7 @@ const CHAT_LANG_OPTIONS: { code: ChatLanguage; label: string; speechLang: string
 const CHAT_COPY: Record<
   ChatLanguage,
   {
+    chatLanguageLabel: string;
     greeting: string;
     placeholder: string;
     send: string;
@@ -36,6 +37,13 @@ const CHAT_COPY: Record<
     examples: string[];
     confirmHeading: string;
     confirmBtn: string;
+    submittedBadge: string;
+    deptLabel: string;
+    slaLabel: string;
+    openTimeline: string;
+    categoryLabel: string;
+    talukaLabel: string;
+    urgencyLabel: string;
     guestEmailLabel: string;
     guestMobileLabel: string;
     decl1: string;
@@ -48,6 +56,7 @@ const CHAT_COPY: Record<
   }
 > = {
   en: {
+    chatLanguageLabel: "Chat Language",
     greeting:
       "Namaste! Describe your complaint in your own words (type or speak) — or paste a Grievance ID (e.g. GRV-2026-...) to track status right here.",
     placeholder: "Type complaint or Grievance ID…",
@@ -60,6 +69,13 @@ const CHAT_COPY: Record<
     ],
     confirmHeading: "Review structured complaint before submitting",
     confirmBtn: "Confirm & Submit Grievance",
+    submittedBadge: "Submitted!",
+    deptLabel: "Department:",
+    slaLabel: "Target SLA:",
+    openTimeline: "Open full timeline →",
+    categoryLabel: "Category:",
+    talukaLabel: "Taluka:",
+    urgencyLabel: "Urgency:",
     guestEmailLabel: "Your Email (for receipt)",
     guestMobileLabel: "10-digit Mobile",
     decl1: "Information is accurate to the best of my knowledge.",
@@ -71,6 +87,7 @@ const CHAT_COPY: Record<
     structuringNote: "I structured your complaint below. Please review and confirm to submit:",
   },
   hi: {
+    chatLanguageLabel: "चैट भाषा",
     greeting:
       "नमस्ते! अपनी शिकायत अपने शब्दों में लिखें या बोलें — या स्थिति देखने के लिए अपनी शिकायत आईडी (जैसे GRV-2026-...) भेजें।",
     placeholder: "शिकायत या शिकायत आईडी लिखें…",
@@ -83,6 +100,13 @@ const CHAT_COPY: Record<
     ],
     confirmHeading: "दर्ज करने से पहले विवरण जाँचें",
     confirmBtn: "पुष्टि करें और शिकायत दर्ज करें",
+    submittedBadge: "शिकायत दर्ज!",
+    deptLabel: "विभाग:",
+    slaLabel: "लक्षित समयसीमा:",
+    openTimeline: "पूरी टाइमलाइन खोलें →",
+    categoryLabel: "श्रेणी:",
+    talukaLabel: "तालुका:",
+    urgencyLabel: "तात्कालिकता:",
     guestEmailLabel: "आपका ईमेल (रसीद के लिए)",
     guestMobileLabel: "10 अंकों का मोबाइल",
     decl1: "दी गई जानकारी मेरी जानकारी के अनुसार सही है।",
@@ -94,6 +118,7 @@ const CHAT_COPY: Record<
     structuringNote: "मैंने आपकी शिकायत का सारांश तैयार किया है। कृपया जाँचकर पुष्टि करें:",
   },
   mr: {
+    chatLanguageLabel: "चॅट भाषा",
     greeting:
       "नमस्कार! तुमची तक्रार तुमच्या शब्दांत लिहा किंवा बोला — किंवा स्थिती पाहण्यासाठी तुमचा तक्रार आयडी (उदा. GRV-2026-...) येथे टाका.",
     placeholder: "तक्रार किंवा तक्रार आयडी लिहा…",
@@ -106,6 +131,13 @@ const CHAT_COPY: Record<
     ],
     confirmHeading: "नोंदण्यापूर्वी तयार केलेला तपशील तपासा",
     confirmBtn: "खात्री करा आणि तक्रार नोंदवा",
+    submittedBadge: "तक्रार नोंदवली!",
+    deptLabel: "विभाग:",
+    slaLabel: "अपेक्षित SLA:",
+    openTimeline: "संपूर्ण टाइमलाइन पहा →",
+    categoryLabel: "प्रकार:",
+    talukaLabel: "तालुका:",
+    urgencyLabel: "तातडी:",
     guestEmailLabel: "तुमचा ईमेल (पावतीसाठी)",
     guestMobileLabel: "10 अंकी मोबाइल",
     decl1: "माझ्या माहितीनुसार दिलेली माहिती अचूक आहे.",
@@ -117,6 +149,7 @@ const CHAT_COPY: Record<
     structuringNote: "मी तुमची तक्रार खालीलप्रमाणे व्यवस्थित केली आहे. कृपया खात्री करा:",
   },
   hinglish: {
+    chatLanguageLabel: "Chat Language",
     greeting:
       "Namaste! Apni complaint simple Hinglish mein likhiye ya boliye — ya status track karne ke liye Grievance ID (jaise GRV-2026-...) yahan paste karo.",
     placeholder: "Complaint ya Grievance ID likho…",
@@ -129,6 +162,13 @@ const CHAT_COPY: Record<
     ],
     confirmHeading: "Submit karne se pehle detail check kar lo",
     confirmBtn: "Confirm & Submit Karo",
+    submittedBadge: "Submitted!",
+    deptLabel: "Department:",
+    slaLabel: "Target SLA:",
+    openTimeline: "Puri timeline dekho →",
+    categoryLabel: "Category:",
+    talukaLabel: "Taluka:",
+    urgencyLabel: "Urgency:",
     guestEmailLabel: "Aapka Email (receipt ke liye)",
     guestMobileLabel: "10-digit Mobile",
     decl1: "Yeh jaankari meri samajh se bilkul sahi hai.",
@@ -186,6 +226,16 @@ export function CitizenChatPortal() {
   const [draftTitle, setDraftTitle] = useState("");
   const [draftCatId, setDraftCatId] = useState("C001");
   const isLoggedIn = Boolean(getSessionPreview());
+
+  useEffect(() => {
+    setChatLang(locale);
+  }, [locale]);
+
+  useEffect(() => {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === "welcome" ? { ...m, text: CHAT_COPY[chatLang].greeting } : m)),
+    );
+  }, [chatLang]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ behavior: "smooth" });
@@ -423,7 +473,7 @@ export function CitizenChatPortal() {
       >
         <div className="flex items-center gap-2 text-xs font-bold">
           <Sparkles className="h-4 w-4" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
-          <span>Chat Language</span>
+          <span data-no-translate="true">{c.chatLanguageLabel}</span>
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Chat language">
           {CHAT_LANG_OPTIONS.map((opt) => {
@@ -490,11 +540,11 @@ export function CitizenChatPortal() {
                     </span>
                   </div>
                   <p>
-                    <strong>Department:</strong> {m.tracking.department_name}
+                    <strong data-no-translate="true">{c.deptLabel}</strong> {m.tracking.department_name}
                   </p>
                   {m.tracking.resolution_due_at && (
                     <p className="tabular-nums">
-                      <strong>Target SLA:</strong>{" "}
+                      <strong data-no-translate="true">{c.slaLabel}</strong>{" "}
                       {new Date(m.tracking.resolution_due_at).toLocaleDateString()}
                     </p>
                   )}
@@ -502,8 +552,9 @@ export function CitizenChatPortal() {
                     href={`/track?id=${encodeURIComponent(m.tracking.public_reference)}`}
                     className="inline-block font-bold underline"
                     style={{ color: "var(--jm-primary)" }}
+                    data-no-translate="true"
                   >
-                    Open full timeline →
+                    {c.openTimeline}
                   </Link>
                 </div>
               )}
@@ -518,9 +569,9 @@ export function CitizenChatPortal() {
                 >
                   {m.submittedRef ? (
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-bold" style={{ color: "var(--jm-status-ok)" }}>
+                      <span className="inline-flex items-center gap-1.5 font-bold" style={{ color: "var(--jm-status-ok)" }} data-no-translate="true">
                         <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                        <span>Submitted!</span>
+                        <span>{c.submittedBadge}</span>
                       </span>
                       <CopyableIdPill value={m.submittedRef} />
                     </div>
@@ -539,17 +590,17 @@ export function CitizenChatPortal() {
                       />
                       <p style={{ color: "var(--jm-text-secondary)" }}>{m.analysis.ai_summary}</p>
                       <div className="flex flex-wrap gap-1.5">
-                        <span className="rounded-full px-2.5 py-0.5 font-bold" style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}>
-                          Category: {m.analysis.suggested_category_name ?? draftCatId}
+                        <span className="rounded-full px-2.5 py-0.5 font-bold" style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }} data-no-translate="true">
+                          {c.categoryLabel} {m.analysis.suggested_category_name ?? draftCatId}
                         </span>
                         {m.analysis.extracted_location?.taluka_name && (
-                          <span className="rounded-full px-2.5 py-0.5 font-bold" style={{ backgroundColor: "var(--jm-bg-ginger-cream)" }}>
-                            Taluka: {m.analysis.extracted_location.taluka_name}
+                          <span className="rounded-full px-2.5 py-0.5 font-bold" style={{ backgroundColor: "var(--jm-bg-ginger-cream)" }} data-no-translate="true">
+                            {c.talukaLabel} {m.analysis.extracted_location.taluka_name}
                           </span>
                         )}
                         {m.analysis.advisory_urgency && (
-                          <span className="rounded-full px-2.5 py-0.5 font-bold" style={{ backgroundColor: "var(--jm-status-warn-bg)", color: "var(--jm-status-warn)" }}>
-                            Urgency: {m.analysis.advisory_urgency.level}
+                          <span className="rounded-full px-2.5 py-0.5 font-bold" style={{ backgroundColor: "var(--jm-status-warn-bg)", color: "var(--jm-status-warn)" }} data-no-translate="true">
+                            {c.urgencyLabel} {m.analysis.advisory_urgency.level}
                           </span>
                         )}
                       </div>

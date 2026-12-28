@@ -4,6 +4,7 @@ import { Feather } from "@expo/vector-icons";
 import { normalizeTimestamp, sanitizeGrievanceId } from "@janmitra/shared";
 import {
   ActionButton,
+  AutoText,
   CopyableIdPill,
   ErrorState,
   ScreenContainer,
@@ -64,9 +65,9 @@ export function GuestTrackScreen({ initialId = "", onBack }: GuestTrackScreenPro
     <ScreenContainer>
       <Pressable onPress={onBack} hitSlop={8} style={styles.backRow}>
         <Feather name="arrow-left" size={16} color={colors.primary} />
-        <Text style={[styles.backText, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+        <AutoText style={[styles.backText, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
           Back
-        </Text>
+        </AutoText>
       </Pressable>
 
       <View
@@ -76,13 +77,13 @@ export function GuestTrackScreen({ initialId = "", onBack }: GuestTrackScreenPro
           { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
         ]}
       >
-        <Text style={[styles.heading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") }]}>
+        <AutoText style={[styles.heading, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") }]}>
           Track by Grievance ID
-        </Text>
-        <Text style={[styles.sub, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+        </AutoText>
+        <AutoText style={[styles.sub, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
           Enter your Grievance ID only. Officer identity, internal notes, and mobile-number lookup
           are never exposed publicly.
-        </Text>
+        </AutoText>
 
         <View style={styles.searchRow}>
           <TextInput
@@ -127,20 +128,23 @@ export function GuestTrackScreen({ initialId = "", onBack }: GuestTrackScreenPro
             </View>
 
             <Text style={[styles.meta, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
-              Department: <Text style={{ color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }}>{result.department_name}</Text>
+              <AutoText>Department:</AutoText>{" "}
+              <AutoText style={{ color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }}>
+                {result.department_name}
+              </AutoText>
             </Text>
             <Text style={[styles.meta, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
-              Category: {result.category_name}
+              <AutoText>Category:</AutoText> <AutoText>{result.category_name}</AutoText>
             </Text>
             <Text style={[styles.meta, tabularNums, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
-              Submitted: {normalizeTimestamp(result.submitted_at, locale).display} · Target SLA:{" "}
-              {normalizeTimestamp(result.resolution_due_at, locale).display}
+              <AutoText>Submitted:</AutoText> {normalizeTimestamp(result.submitted_at, locale).display} ·{" "}
+              <AutoText>Target SLA:</AutoText> {normalizeTimestamp(result.resolution_due_at, locale).display}
             </Text>
 
             <View style={[styles.timeline, { borderTopColor: colors.borderSubtle }]}>
-              <Text style={[styles.timelineTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+              <AutoText style={[styles.timelineTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
                 Public Status Timeline
-              </Text>
+              </AutoText>
               {result.timeline.map((step, idx) => (
                 <View key={`${step.created_at}-${idx}`} style={styles.timelineRow}>
                   <View style={[styles.dot, { backgroundColor: colors.primary }]} />
