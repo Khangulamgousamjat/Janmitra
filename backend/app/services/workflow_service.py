@@ -877,6 +877,21 @@ def run_idempotent_sla_escalations(db: Session, *, correlation_id: str) -> dict[
                     pre_breach_count += 1
                     grv_obj = db.get(Grievance, sla.grievance_id)
                     if grv_obj is not None:
+                        from app.services.tool_dispatch_service import dispatch_workflow_webhook
+
+                        dept_w = (
+                            db.get(Department, grv_obj.department_id)
+                            if grv_obj.department_id
+                            else None
+                        )
+                        dispatch_workflow_webhook(
+                            db,
+                            grv=grv_obj,
+                            department=dept_w,
+                            action_type="SLA_PRE_BREACH_75",
+                            correlation_id=correlation_id,
+                            actor_type=ActorType.SYSTEM,
+                        )
                         _notify_supervisors_email(
                             db,
                             subject=f"JanMitra 75% SLA Warning — {grv_obj.public_reference}",

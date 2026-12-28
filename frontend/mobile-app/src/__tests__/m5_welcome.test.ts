@@ -27,13 +27,61 @@ describe("Phase M5 Mobile Welcome & Live Sync", () => {
     vi.restoreAllMocks();
   });
 
-  it("provides complete en/hi/mr copy with zero login blockage messaging for Guests", () => {
+  it("provides complete en/hi/mr citizen-only copy with guest chat & live traces links", () => {
     for (const locale of ["en", "hi", "mr"] as const) {
       expect(WELCOME_COPY[locale].guestTitle.length).toBeGreaterThan(5);
       expect(WELCOME_COPY[locale].guestBadge.length).toBeGreaterThan(5);
-      expect(WELCOME_COPY[locale].staffLink.length).toBeGreaterThan(3);
+      expect(WELCOME_COPY[locale].chatCta.length).toBeGreaterThan(5);
+      expect(WELCOME_COPY[locale].liveTracesLink.length).toBeGreaterThan(3);
       expect(WELCOME_COPY[locale].footerLinks).toHaveLength(5);
+      expect("staffLink" in WELCOME_COPY[locale]).toBe(false);
     }
+  });
+
+  it("loads public redacted AI traces without authentication", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            status: "success",
+            message: "ok",
+            data: {
+              items: [
+                {
+                  id: "run-1",
+                  grievance_public_reference: "GRV-2026-PUB1",
+                  workflow_version: "v2",
+                  provider: "deterministic_fallback",
+                  model: "rule-engine-v1",
+                  status: "COMPLETED",
+                  started_at: "2026-12-28T00:00:00Z",
+                  redacted_for_privacy: true,
+                  policy_decision: "HUMAN_REVIEW",
+                  rag_hits_count: 5,
+                  retrieval_method: "vector",
+                  autonomous_action_outcome: "PROPOSED_SAFE",
+                  trace_id: null,
+                  trace_url: null,
+                },
+              ],
+              total: 1,
+              observability_configured: false,
+              observability_message: "Observability not configured",
+              privacy_policy: "Zero citizen PII exposed.",
+            },
+            error_code: null,
+            metadata: { timestamp: "", correlation_id: "c-tr" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const feed = await publicService.fetchPublicTraces(20);
+    expect(feed.items[0]?.grievance_public_reference).toBe("GRV-2026-PUB1");
+    expect(feed.items[0]?.redacted_for_privacy).toBe(true);
+    const calledHeaders = (fetchMock.mock.calls[0] as [string, RequestInit])[1]
+      .headers as Record<string, string>;
+    expect(calledHeaders.Authorization).toBeUndefined();
   });
 
   it("ships Tiranga PM & CM leadership defaults and localizes announcements cleanly", () => {

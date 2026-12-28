@@ -3,10 +3,10 @@ import { BackHandler, Platform, ToastAndroid } from "react-native";
 import { Timings } from "@/theme/colors";
 
 interface FiveTierBackOptions {
-  /** Tier 1: NotificationCenterModal / bottom sheet */
+  /** Tier 1: Sheet / bottom drawer */
   hasSheetOpen: boolean;
   onCloseSheet: () => void;
-  /** Tier 2: Manual / Tutorial / ChangePassword / Confirmation / Detail modal */
+  /** Tier 2: ChangePassword / Sessions / Delete / Traces / Confirmation modal */
   hasModalOpen: boolean;
   onCloseModal: () => void;
   /** Tier 3: Active Intake Wizard (dirty guard prompts discard confirmation!) */

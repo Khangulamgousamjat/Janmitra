@@ -44,24 +44,26 @@ const CM_PORTRAIT = require("../../../assets/brand/leader-cm-maharashtra.jpg");
 
 interface WelcomeScreenProps {
   onOpenCitizenLogin: () => void;
+  onOpenGuestChat: () => void;
+  onOpenLiveTraces: () => void;
   onOpenGuestSubmit: (initialQuery?: string) => void;
   onOpenTrack: (initialQuery?: string) => void;
-  onOpenStaffLogin: () => void;
 }
 
 /**
- * Mobile Welcome & Entry Screen (APR-047..052 / MOB-APR-011..016):
- * - Clean sticky header (NO visible Skip / A-/A/A+ bar!) w/ GoI + MH emblems, JanMitraLogo, 4-color circles & Language shutter
+ * Citizen-Only Mobile Welcome & Entry Screen:
+ * - Clean sticky header w/ GoI + MH emblems, JanMitraLogo, 4-color circles & Language shutter
  * - Scrolling Updates Ticker Bar synced live from FastAPI (pull-to-refresh!)
  * - Compact Red Fort hero w/ solid #FFFFFF pill Track/Describe bar (zero blur!)
  * - 2-column Leadership Strip (PM of India & CM of Maharashtra w/ Tiranga portraits + error fallback)
- * - Entry Hub: Citizen Login, Guest Submit (10/3/3 media, NO login blockage!), Track by ID, subtle Staff Login
+ * - Entry Hub: Guest Submit (10/3/3 media), Chat Assistant (EN/HI/MR/Hinglish), Citizen Login, Track ID
  */
 export function WelcomeScreen({
   onOpenCitizenLogin,
+  onOpenGuestChat,
+  onOpenLiveTraces,
   onOpenGuestSubmit,
   onOpenTrack,
-  onOpenStaffLogin,
 }: WelcomeScreenProps) {
   const { colors, locale, isDevanagari, fontsLoaded } = useAppTheme();
   const { showToast } = useToast();
@@ -446,7 +448,44 @@ export function WelcomeScreen({
             </ActionButton>
           </View>
 
-          {/* 2. Citizen Login / Register Card */}
+          {/* 2. Multilingual Chat Assistant Card (Guest EN / HI / MR / Hinglish!) */}
+          <View
+            style={[
+              styles.entryCard,
+              Elevations.xs,
+              { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
+            ]}
+          >
+            <Text
+              style={[
+                styles.cardTitle,
+                {
+                  color: colors.textPrimary,
+                  fontFamily: resolveFont(fontsLoaded, "manropeBold"),
+                  lineHeight: devanagariLineHeight(17, isDevanagari),
+                },
+              ]}
+            >
+              {copy.chatTitle}
+            </Text>
+            <Text
+              style={[
+                styles.cardDesc,
+                {
+                  color: colors.textSecondary,
+                  fontFamily: resolveFont(fontsLoaded, "latoRegular"),
+                  lineHeight: devanagariLineHeight(13, isDevanagari),
+                },
+              ]}
+            >
+              {copy.chatDesc}
+            </Text>
+            <ActionButton variant="secondary" showArrow onPress={onOpenGuestChat}>
+              {copy.chatCta}
+            </ActionButton>
+          </View>
+
+          {/* 3. Citizen Login / Register Card */}
           <View
             style={[
               styles.entryCard,
@@ -520,24 +559,24 @@ export function WelcomeScreen({
             </ActionButton>
           </View>
 
-          {/* Subtle Staff / Admin Login Door 2 Link */}
-          <View style={[styles.staffBar, { borderColor: colors.borderSubtle }]}>
+          {/* Public Redacted AI Transparency Traces Link (Zero Login / Zero PII) */}
+          <View style={[styles.tracesBar, { borderColor: colors.borderSubtle }]}>
             <Text
               style={[
-                styles.staffText,
+                styles.tracesText,
                 { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
               ]}
             >
-              {copy.staffLabel}
+              {copy.liveTracesLabel}
             </Text>
-            <Pressable onPress={onOpenStaffLogin} hitSlop={8}>
+            <Pressable onPress={onOpenLiveTraces} hitSlop={8}>
               <Text
                 style={[
-                  styles.staffLink,
+                  styles.tracesLink,
                   { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") },
                 ]}
               >
-                {copy.staffLink}
+                {copy.liveTracesLink}
               </Text>
             </Pressable>
           </View>
@@ -778,7 +817,7 @@ const styles = StyleSheet.create({
   cardDesc: {
     fontSize: 13,
   },
-  staffBar: {
+  tracesBar: {
     borderTopWidth: 1,
     paddingTop: 12,
     flexDirection: "row",
@@ -786,10 +825,10 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
   },
-  staffText: {
+  tracesText: {
     fontSize: 13,
   },
-  staffLink: {
+  tracesLink: {
     fontSize: 13,
     textDecorationLine: "underline",
   },

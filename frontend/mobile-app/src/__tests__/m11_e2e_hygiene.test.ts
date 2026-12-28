@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-native", () => ({
@@ -10,15 +12,6 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
     setItem: vi.fn(async () => {}),
     removeItem: vi.fn(async () => {}),
   },
-}));
-
-vi.mock("expo-notifications", () => ({
-  AndroidImportance: { HIGH: 4 },
-  setNotificationHandler: vi.fn(),
-  setNotificationChannelAsync: vi.fn(async () => {}),
-  getPermissionsAsync: vi.fn(async () => ({ status: "granted" })),
-  requestPermissionsAsync: vi.fn(async () => ({ status: "granted" })),
-  getExpoPushTokenAsync: vi.fn(async () => ({ data: "ExponentPushToken[test]" })),
 }));
 
 vi.mock("expo-secure-store", () => ({
@@ -44,11 +37,25 @@ import {
   normalizeRole,
   sanitizeGrievanceId,
 } from "@janmitra/shared";
-import { resolveStaffDeepLink } from "../services/pushNotificationService";
 import { isAllowedAsyncStorageKey } from "../services/secureTokenService";
-import { validateTickerLinkUrl } from "../services/staffOpsService";
 
-describe("Phase M11 End-to-End Scenarios A/B/C & Security Hygiene", () => {
+const MOBILE_ROOT = path.resolve(__dirname, "..", "..");
+
+function listSourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === "__tests__" || entry.name === "node_modules") continue;
+      out.push(...listSourceFiles(full));
+    } else if (/\.(ts|tsx)$/.test(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+describe("Phase M11 Citizen-Only Mobile Hygiene & Security Contracts", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
@@ -77,31 +84,46 @@ describe("Phase M11 End-to-End Scenarios A/B/C & Security Hygiene", () => {
     expect(normalizeRole("super_hacker_admin")).toBe("citizen");
     expect(normalizeRole(undefined)).toBe("citizen");
     expect(normalizeRole("")).toBe("citizen");
-    expect(normalizeRole("district_municipal_admin")).toBe("district_municipal_admin");
-    expect(normalizeRole("state_admin")).toBe("state_admin");
-    expect(normalizeRole("developer_main_admin")).toBe("developer_main_admin");
   });
 
-  it("Scenario C contract: SLA escalation deep-link routes to Review tab (2) with zero PII", () => {
-    const target = resolveStaffDeepLink({
-      event_type: "SLA_ESCALATION",
-      public_reference: "GRV-2026-ESC9",
-    });
-    expect(target).toEqual({
-      category: "SLA_ESCALATION",
-      targetTab: 2,
-      publicRef: "GRV-2026-ESC9",
-    });
-    expect(
-      resolveStaffDeepLink({
-        event_type: "SLA_ESCALATION",
-        public_reference: "GRV-2026-ESC9",
-        token: "secret-jwt",
-      }),
-    ).toBeNull();
+  it("Citizen-only APK guard: zero admin/staff screens, services, or push listeners remain", () => {
+    expect(fs.existsSync(path.join(MOBILE_ROOT, "src", "screens", "staff"))).toBe(false);
+    expect(fs.existsSync(path.join(MOBILE_ROOT, "src", "screens", "auth", "StaffLoginScreen.tsx"))).toBe(false);
+    expect(fs.existsSync(path.join(MOBILE_ROOT, "src", "services", "staffService.ts"))).toBe(false);
+    expect(fs.existsSync(path.join(MOBILE_ROOT, "src", "services", "staffOpsService.ts"))).toBe(false);
+    expect(fs.existsSync(path.join(MOBILE_ROOT, "src", "services", "pushNotificationService.ts"))).toBe(false);
+
+    const files = [
+      path.join(MOBILE_ROOT, "App.tsx"),
+      ...listSourceFiles(path.join(MOBILE_ROOT, "src")),
+    ];
+    const forbidden = [
+      "StaffLoginScreen",
+      "StaffWorkspaceScreen",
+      "staffService",
+      "staffOpsService",
+      "pushNotificationService",
+      "expo-notifications",
+      "AgentTraceModal",
+      "GrievanceDetailModal",
+      "NotificationCenterModal",
+      "ScopedAccountsModal",
+      "AnnouncementsManagerModal",
+      "JanMitraManualModal",
+      "JanMitraTutorialModal",
+      "STAFF_LOGIN_MFA",
+      "/api/v1/admin/",
+      "/api/v1/officer/",
+    ];
+    for (const file of files) {
+      const content = fs.readFileSync(file, "utf8");
+      for (const token of forbidden) {
+        expect(content, `${path.relative(MOBILE_ROOT, file)} must not reference ${token}`).not.toContain(token);
+      }
+    }
   });
 
-  it("Security hygiene: strict AsyncStorage allowlist blocks auth tokens, OTPs, passwords, and staff notes", () => {
+  it("Security hygiene: strict AsyncStorage allowlist blocks auth tokens, OTPs, passwords, and internal notes", () => {
     for (const allowed of ASYNC_STORAGE_ALLOWLIST) {
       expect(isAllowedAsyncStorageKey(allowed)).toBe(true);
     }
@@ -112,12 +134,5 @@ describe("Phase M11 End-to-End Scenarios A/B/C & Security Hygiene", () => {
     expect(isAllowedAsyncStorageKey("otp_code")).toBe(false);
     expect(isAllowedAsyncStorageKey("user_password")).toBe(false);
     expect(isAllowedAsyncStorageKey("staff_internal_notes")).toBe(false);
-  });
-
-  it("Security hygiene: ticker link validator blocks XSS and open-redirect vectors", () => {
-    expect(validateTickerLinkUrl("javascript:fetch('/steal')").ok).toBe(false);
-    expect(validateTickerLinkUrl("data:text/html,<script>alert(1)</script>").ok).toBe(false);
-    expect(validateTickerLinkUrl("//attacker.invalid/phish").ok).toBe(false);
-    expect(validateTickerLinkUrl("/help").ok).toBe(true);
   });
 });

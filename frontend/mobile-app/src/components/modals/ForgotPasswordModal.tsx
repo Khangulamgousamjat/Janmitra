@@ -16,7 +16,7 @@ interface ForgotPasswordModalProps {
   onClose: () => void;
 }
 
-/** Shared Forgot Password OTP modal (Citizen & Staff/Admin doors). */
+/** Citizen Forgot Password OTP modal. */
 export function ForgotPasswordModal({
   visible,
   initialEmail = "",

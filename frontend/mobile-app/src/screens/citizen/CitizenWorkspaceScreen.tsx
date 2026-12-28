@@ -62,6 +62,7 @@ interface CitizenWorkspaceScreenProps {
   onOpenChangePassword: () => void;
   onOpenSessions: () => void;
   onOpenDeleteAccount: () => void;
+  onOpenLiveTraces: () => void;
   onSignOut: () => Promise<void>;
 }
 
@@ -82,6 +83,7 @@ export function CitizenWorkspaceScreen({
   onOpenChangePassword,
   onOpenSessions,
   onOpenDeleteAccount,
+  onOpenLiveTraces,
   onSignOut,
 }: CitizenWorkspaceScreenProps) {
   const { colors, locale, setLocale, fontsLoaded } = useAppTheme();
@@ -230,6 +232,9 @@ export function CitizenWorkspaceScreen({
             </ActionButton>
             <ActionButton variant="outline" onPress={() => setChatOpen(true)}>
               Chat Assistant (EN / HI / MR / Hinglish)
+            </ActionButton>
+            <ActionButton variant="ghost" size="sm" onPress={onOpenLiveTraces}>
+              View Public Live AI Traces (Redacted)
             </ActionButton>
 
             <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
@@ -768,6 +773,9 @@ export function CitizenWorkspaceScreen({
               <ActionButton onPress={onOpenChangePassword}>Change My Password</ActionButton>
               <ActionButton variant="outline" onPress={onOpenSessions}>
                 Active Sessions &amp; Devices
+              </ActionButton>
+              <ActionButton variant="outline" onPress={onOpenLiveTraces}>
+                Public Live AI Traces (Zero PII)
               </ActionButton>
               <ActionButton variant="destructive" onPress={onOpenDeleteAccount}>
                 Delete Account (Email OTP)

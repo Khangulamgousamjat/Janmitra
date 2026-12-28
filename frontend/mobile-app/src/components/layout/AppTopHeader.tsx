@@ -3,16 +3,13 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { JanMitraLogo } from "@/components/brand/JanMitraLogo";
 import { useAutoTranslate } from "@/components/ui/AutoText";
-import { Elevations, Radii, resolveFont, tabularNums, useAppTheme } from "@/theme";
+import { Elevations, Radii, resolveFont, useAppTheme } from "@/theme";
 
 interface AppTopHeaderProps {
   title?: string;
   onBack?: () => void;
   isOnline?: boolean;
   onProbeNetwork?: () => void;
-  showNotificationBell?: boolean;
-  unreadCount?: number;
-  onPressBell?: () => void;
   rightSlot?: React.ReactNode;
 }
 
@@ -20,16 +17,12 @@ interface AppTopHeaderProps {
  * Persistent solid opaque App Top Header (zero glassmorphism/blur!).
  * - Optional Back button for auth screens + crisp JanMitra circular seal (30dp)
  * - Live Sync Active / Offline probe pill
- * - Staff-only Notification Bell + unread badge
  */
 export function AppTopHeader({
   title,
   onBack,
   isOnline = true,
   onProbeNetwork,
-  showNotificationBell = false,
-  unreadCount = 0,
-  onPressBell,
   rightSlot,
 }: AppTopHeaderProps) {
   const { colors, fontsLoaded } = useAppTheme();
@@ -111,25 +104,6 @@ export function AppTopHeader({
           </Pressable>
         )}
 
-        {showNotificationBell && onPressBell && (
-          <Pressable
-            onPress={onPressBell}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={`Notifications, ${unreadCount} unread`}
-            style={[styles.bellBtn, { borderColor: colors.borderSubtle }]}
-          >
-            <Feather name="bell" size={18} color={colors.primary} />
-            {unreadCount > 0 && (
-              <View style={[styles.badge, { backgroundColor: colors.statusDanger }]}>
-                <Text style={[styles.badgeText, tabularNums]}>
-                  {unreadCount > 99 ? "99+" : unreadCount}
-                </Text>
-              </View>
-            )}
-          </Pressable>
-        )}
-
         {rightSlot}
       </View>
     </View>
@@ -183,29 +157,5 @@ const styles = StyleSheet.create({
   },
   syncText: {
     fontSize: 11,
-  },
-  bellBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  badge: {
-    position: "absolute",
-    top: -4,
-    right: -4,
-    minWidth: 18,
-    height: 18,
-    borderRadius: Radii.pill,
-    paddingHorizontal: 4,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  badgeText: {
-    color: "#FFFFFF",
-    fontSize: 10,
-    fontWeight: "700",
   },
 });

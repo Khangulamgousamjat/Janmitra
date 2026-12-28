@@ -63,7 +63,7 @@ describe("Phase M4 Mobile Auth Service", () => {
     expect(onExpired).not.toHaveBeenCalled();
   });
 
-  it("stores session token in SecureStore on Citizen login & Staff MFA, clears on logout", async () => {
+  it("stores citizen session token in SecureStore, preserves password whitespace, and clears on logout", async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.includes("/auth/login")) {
         return new Response(
@@ -78,24 +78,6 @@ describe("Phase M4 Mobile Auth Service", () => {
             },
             error_code: null,
             metadata: { timestamp: "", correlation_id: "c1" },
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      if (url.includes("/auth/verify-otp")) {
-        return new Response(
-          JSON.stringify({
-            status: "success",
-            message: "MFA ok",
-            data: {
-              verified: true,
-              purpose: "STAFF_LOGIN_MFA",
-              session_token: "staff-bearer-tok",
-              token_type: "bearer",
-              user: { id: "u2", display_name: "Admin", role: "developer_main_admin" },
-            },
-            error_code: null,
-            metadata: { timestamp: "", correlation_id: "c2" },
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
@@ -116,19 +98,12 @@ describe("Phase M4 Mobile Auth Service", () => {
     await authService.loginWithPassword({
       identifier: "asha@example.com",
       password: "  PreserveSpaces1!  ",
-      door: "citizen",
     });
-    // Password must NEVER be trimmed!
+    // Password must NEVER be trimmed, and mobile always enforces citizen door!
     const loginBody = JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string);
     expect(loginBody.password).toBe("  PreserveSpaces1!  ");
+    expect(loginBody.door).toBe("citizen");
     expect(secureTokenService.getCachedToken()).toBe("cit-bearer-tok");
-
-    await authService.verifyOtp({
-      email: "admin@gov.in",
-      purpose: "STAFF_LOGIN_MFA",
-      otp: "123456",
-    });
-    expect(secureTokenService.getCachedToken()).toBe("staff-bearer-tok");
 
     await authService.logoutAccount();
     expect(secureTokenService.getCachedToken()).toBeNull();

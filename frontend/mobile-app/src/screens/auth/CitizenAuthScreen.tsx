@@ -30,11 +30,10 @@ function formatMmSs(totalSeconds: number): string {
 interface CitizenAuthScreenProps {
   initialTab?: "login" | "register";
   onSignedIn: (user: AuthUser) => void;
-  onSwitchToStaffLogin: () => void;
 }
 
 /**
- * Door 1 — Citizen Auth Screen (MOB-R01):
+ * Citizen Auth Screen (Citizen-Only Mobile App):
  * - Login | Register tabs (public signup enabled for Citizens ONLY)
  * - Email/Mobile + Password (NEVER trimmed!) — NO routine login OTP
  * - First-time Email OTP verification on Register
@@ -44,7 +43,6 @@ interface CitizenAuthScreenProps {
 export function CitizenAuthScreen({
   initialTab = "login",
   onSignedIn,
-  onSwitchToStaffLogin,
 }: CitizenAuthScreenProps) {
   const { colors, locale, fontsLoaded } = useAppTheme();
   const { showToast } = useToast();
@@ -57,7 +55,6 @@ export function CitizenAuthScreen({
   const [lockoutSeconds, setLockoutSeconds] = useState(0);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [captchaReset, setCaptchaReset] = useState(0);
-  const [showStaffHint, setShowStaffHint] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [forgotOpen, setForgotOpen] = useState(false);
 
@@ -97,7 +94,6 @@ export function CitizenAuthScreen({
   const handleLogin = async () => {
     if (lockoutSeconds > 0) return;
     setError(null);
-    setShowStaffHint(false);
     if (!identifier.trim() || !loginPassword) {
       const msg = "Enter your email or mobile number and password.";
       setError(msg);
@@ -140,9 +136,12 @@ export function CitizenAuthScreen({
       }
       const msg = err instanceof Error ? err.message : "Sign in failed.";
       if (msg.toLowerCase().includes("staff / admin login") || msg.toLowerCase().includes("government officials")) {
-        setShowStaffHint(true);
+        setError(
+          "This app is for citizens only. Government officials should sign in via the secure Web Admin Portal.",
+        );
+      } else {
+        setError(msg);
       }
-      setError(msg);
       throw err;
     }
   };
@@ -255,7 +254,6 @@ export function CitizenAuthScreen({
                     onPress={() => {
                       setTab(key);
                       setError(null);
-                      setShowStaffHint(false);
                     }}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: active }}
@@ -363,13 +361,6 @@ export function CitizenAuthScreen({
                       <Text style={[styles.alertText, { color: colors.statusDanger, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
                         {error}
                       </Text>
-                      {showStaffHint && (
-                        <Pressable onPress={onSwitchToStaffLogin}>
-                          <Text style={[styles.staffHintLink, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
-                            Open Staff / Admin Login
-                          </Text>
-                        </Pressable>
-                      )}
                     </View>
                   </View>
                 ) : null}
@@ -552,13 +543,8 @@ export function CitizenAuthScreen({
 
         <View style={[styles.footer, { borderTopColor: colors.borderSubtle }]}>
           <Text style={[styles.footerCopy, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
-            Government Official?
+            Citizen mobile app · Complaints sync securely with department officers on the web portal.
           </Text>
-          <Pressable onPress={onSwitchToStaffLogin} hitSlop={8}>
-            <Text style={[styles.footerLink, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
-              Staff / Admin Login
-            </Text>
-          </Pressable>
         </View>
       </View>
 
@@ -659,22 +645,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     flexShrink: 1,
   },
-  staffHintLink: {
-    fontSize: 13,
-    textDecorationLine: "underline",
-  },
   footer: {
     borderTopWidth: 1,
     paddingTop: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
   },
   footerCopy: {
-    fontSize: 13,
-  },
-  footerLink: {
-    fontSize: 13,
-    textDecorationLine: "underline",
+    fontSize: 12,
+    textAlign: "center",
   },
 });

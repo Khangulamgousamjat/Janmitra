@@ -10,10 +10,16 @@ import {
   View,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import type { AuthUser, LocaleCode } from "@janmitra/shared";
+import {
+  isValidEmail,
+  isValidIndianMobile,
+  type AuthUser,
+  type LocaleCode,
+} from "@janmitra/shared";
 import {
   ActionButton,
   CopyableIdPill,
+  TurnstileWidgetNative,
   useToast,
   VoiceRecorderNative,
 } from "@/components";
@@ -39,6 +45,7 @@ const COPY: Record<
     submittedPrefix: string;
     trackNotFound: string;
     draftNote: string;
+    guestNote: string;
   }
 > = {
   en: {
@@ -49,6 +56,7 @@ const COPY: Record<
     submittedPrefix: "Submitted! Your Grievance ID:",
     trackNotFound: "Could not find that Grievance ID. Please double-check.",
     draftNote: "I structured your complaint below. Review and tap Confirm & Submit:",
+    guestNote: "Guest mode — enter email & mobile to receive your receipt (no login required).",
   },
   hi: {
     greeting:
@@ -58,6 +66,7 @@ const COPY: Record<
     submittedPrefix: "शिकायत दर्ज! आपकी आईडी:",
     trackNotFound: "यह शिकायत आईडी नहीं मिली। कृपया दोबारा जाँचें।",
     draftNote: "आपकी शिकायत का सारांश तैयार है। जाँचकर पुष्टि करें:",
+    guestNote: "गेस्ट मोड — बिना लॉगिन के रसीद पाने हेतु ईमेल व मोबाइल नंबर दर्ज करें।",
   },
   mr: {
     greeting:
@@ -67,6 +76,7 @@ const COPY: Record<
     submittedPrefix: "तक्रार नोंदवली! तुमचा आयडी:",
     trackNotFound: "हा तक्रार आयडी सापडला नाही. कृपया पुन्हा तपासा.",
     draftNote: "तक्रार खाली तयार केली आहे. कृपया खात्री करा:",
+    guestNote: "गेस्ट मोड — लॉगिनशिवाय पावतीसाठी ईमेल व मोबाईल नंबर टाका.",
   },
   hinglish: {
     greeting:
@@ -76,6 +86,7 @@ const COPY: Record<
     submittedPrefix: "Complaint submit ho gayi! Grievance ID:",
     trackNotFound: "Yeh Grievance ID nahi mili. Code check karke phir bhejo.",
     draftNote: "Maine aapki complaint structure kar di hai. Check karke confirm karo:",
+    guestNote: "Guest mode — bina login ke receipt ke liye email aur 10-digit mobile daalo.",
   },
 };
 
@@ -106,11 +117,12 @@ export function CitizenChatScreen({
   onClose,
 }: {
   visible: boolean;
-  user: AuthUser;
+  user: AuthUser | null;
   onClose: () => void;
 }) {
   const { colors, fontsLoaded, locale } = useAppTheme();
   const { showToast } = useToast();
+  const isGuest = !user;
   const [chatLang, setChatLang] = useState<ChatLanguage>(locale);
   const c = COPY[chatLang];
 
@@ -119,7 +131,13 @@ export function CitizenChatScreen({
   ]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [declAccepted, setDeclAccepted] = useState(false);
+  const [guestEmail, setGuestEmail] = useState("");
+  const [guestMobile, setGuestMobile] = useState("");
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const [declAccuracy, setDeclAccuracy] = useState(false);
+  const [declEvidence, setDeclEvidence] = useState(false);
+  const [declConsequences, setDeclConsequences] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
 
   const handleSend = async (rawOverride?: string) => {
@@ -160,7 +178,9 @@ export function CitizenChatScreen({
         raw_text: text,
         language: chatLang,
       });
-      setDeclAccepted(false);
+      setDeclAccuracy(false);
+      setDeclEvidence(false);
+      setDeclConsequences(false);
       setEntries((prev) => [
         ...prev,
         {
@@ -188,51 +208,92 @@ export function CitizenChatScreen({
   };
 
   const handleConfirm = async (entryId: string, rawText: string, analysis: AdvisoryAnalysis) => {
-    if (!declAccepted) {
-      showToast("warning", "Please confirm accuracy declaration before submitting.");
+    const cleanGuestEmail = guestEmail.trim().toLowerCase();
+    const cleanGuestMobile = guestMobile.trim();
+    if (isGuest) {
+      if (!isValidEmail(cleanGuestEmail)) {
+        showToast("warning", "Enter a valid email address to receive your receipt.");
+        return;
+      }
+      if (!isValidIndianMobile(cleanGuestMobile)) {
+        showToast("warning", "Enter a valid 10-digit Indian mobile number.");
+        return;
+      }
+    }
+    if (!declAccuracy || !declEvidence || !declConsequences) {
+      showToast("warning", "Please confirm all 3 mandatory declarations before submitting.");
       return;
     }
+
     const submitLocale: LocaleCode = chatLang === "hinglish" ? "hi" : chatLang;
-    const draft = await intakeService.createDraft({
-      submission_mode: "REGISTERED_CITIZEN",
-      locale: submitLocale,
-      payload: {
-        title: analysis.suggested_title || rawText.slice(0, 90),
-        description: analysis.ai_summary || rawText,
-        category_id: analysis.suggested_category_id || "C001",
-      },
-    });
-    const receipt = await intakeService.submitGrievanceAtomic({
-      idempotencyKey: `mchat-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-      payload: {
-        draft_id: draft.data!.id,
-        title: (analysis.suggested_title || rawText.slice(0, 90)).slice(0, 200),
-        description: (analysis.ai_summary || rawText).slice(0, 4000),
-        language: submitLocale,
-        category_id: analysis.suggested_category_id || "C001",
-        taluka_code: analysis.extracted_location?.taluka_code ?? undefined,
-        address: analysis.extracted_location?.address ?? "",
-        landmark: analysis.extracted_location?.landmark ?? "",
-        accuracy_accepted: true,
-        evidence_relevance_accepted: true,
-        consequences_accepted: true,
-      },
-    });
-    const ref = receipt.public_reference;
-    setEntries((prev) => [
-      ...prev.map((e) => (e.id === entryId && "kind" in e && e.kind === "draft" ? { ...e, submittedRef: ref } : e)),
-      { id: `done-${Date.now()}`, role: "assistant", text: `${c.submittedPrefix} ${ref}` },
-    ]);
-    showToast("success", `Submitted: ${ref}`);
+    try {
+      const draft = await intakeService.createDraft({
+        submission_mode: isGuest ? "GUEST" : "REGISTERED_CITIZEN",
+        locale: submitLocale,
+        guest_email: isGuest ? cleanGuestEmail : undefined,
+        guest_mobile: isGuest ? cleanGuestMobile : undefined,
+        payload: {
+          title: analysis.suggested_title || rawText.slice(0, 90),
+          description: analysis.ai_summary || rawText,
+          category_id: analysis.suggested_category_id || "C001",
+          taluka_code: analysis.extracted_location?.taluka_code ?? undefined,
+          address: analysis.extracted_location?.address ?? "",
+          landmark: analysis.extracted_location?.landmark ?? "",
+        },
+      });
+      const draftData = draft.data;
+      if (!draftData?.id) {
+        throw new Error("Could not initialize complaint draft.");
+      }
+
+      const receipt = await intakeService.submitGrievanceAtomic({
+        idempotencyKey: `mchat-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        guestDraftToken: isGuest ? draftData.guest_draft_token : null,
+        captchaToken: isGuest ? captchaToken : null,
+        payload: {
+          draft_id: draftData.id,
+          title: (analysis.suggested_title || rawText.slice(0, 90)).slice(0, 200),
+          description: (analysis.ai_summary || rawText).slice(0, 4000),
+          language: submitLocale,
+          category_id: analysis.suggested_category_id || "C001",
+          taluka_code: analysis.extracted_location?.taluka_code ?? undefined,
+          address: analysis.extracted_location?.address ?? "",
+          landmark: analysis.extracted_location?.landmark ?? "",
+          guest_email: isGuest ? cleanGuestEmail : undefined,
+          guest_mobile: isGuest ? cleanGuestMobile : undefined,
+          accuracy_accepted: true,
+          evidence_relevance_accepted: true,
+          consequences_accepted: true,
+        },
+      });
+      const ref = receipt.public_reference;
+      setEntries((prev) => [
+        ...prev.map((e) =>
+          e.id === entryId && "kind" in e && e.kind === "draft" ? { ...e, submittedRef: ref } : e,
+        ),
+        { id: `done-${Date.now()}`, role: "assistant", text: `${c.submittedPrefix} ${ref}` },
+      ]);
+      showToast("success", `Submitted: ${ref}`);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120);
+    } catch (err) {
+      if (isGuest && captchaToken) setCaptchaReset((v) => v + 1);
+      showToast("error", err instanceof Error ? err.message : "Could not submit grievance.");
+      throw err;
+    }
   };
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.bgCream }]}>
         <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.borderSubtle }]}>
-          <Text style={[styles.title, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") }]}>
-            Citizen Chat Assistant
-          </Text>
+          <View>
+            <Text style={[styles.title, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") }]}>
+              Citizen Chat Assistant
+            </Text>
+            <Text style={{ fontSize: 11, color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }}>
+              {isGuest ? "Guest Mode · No login required" : `Signed in as ${user.display_name}`}
+            </Text>
+          </View>
           <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close chat assistant">
             <Feather name="x" size={22} color={colors.textPrimary} />
           </Pressable>
@@ -281,7 +342,7 @@ export function CitizenChatScreen({
                   {entry.text}
                 </Text>
                 {"kind" in entry && entry.kind === "track" && (
-                  <View style={styles.cardInner}>
+                  <View style={[styles.cardInner, { backgroundColor: colors.bgCream, borderColor: colors.borderSubtle }]}>
                     <CopyableIdPill value={entry.tracking.public_reference} />
                     <Text style={[tabularNums, { fontSize: 12, color: colors.textSecondary }]}>
                       {`${entry.tracking.department_name} · ${entry.tracking.status.replace(/_/g, " ")}`}
@@ -289,7 +350,7 @@ export function CitizenChatScreen({
                   </View>
                 )}
                 {"kind" in entry && entry.kind === "draft" && (
-                  <View style={[styles.cardInner, { borderColor: colors.primary }]}>
+                  <View style={[styles.cardInner, { backgroundColor: colors.bgCream, borderColor: colors.primary }]}>
                     {entry.submittedRef ? (
                       <CopyableIdPill value={entry.submittedRef} />
                     ) : (
@@ -301,19 +362,95 @@ export function CitizenChatScreen({
                         <Text style={{ fontSize: 12, color: colors.textPrimary }}>
                           {entry.analysis.ai_summary}
                         </Text>
+                        {entry.analysis.extracted_location?.taluka_name ? (
+                          <Text style={{ fontSize: 11, color: colors.textMuted }}>
+                            Location: {entry.analysis.extracted_location.taluka_name}
+                          </Text>
+                        ) : null}
+                        {(entry.analysis.missing_details?.length ?? 0) > 0 ? (
+                          <Text style={{ fontSize: 11, color: colors.statusWarning }}>
+                            Suggested detail: {entry.analysis.missing_details![0]!.prompt}
+                          </Text>
+                        ) : null}
+                        <Text style={{ fontSize: 10, color: colors.textMuted, fontStyle: "italic" }}>
+                          Advisory draft only — routed directly to the assigned department on the shared portal.
+                        </Text>
+
+                        {isGuest && (
+                          <View style={styles.guestFields}>
+                            <Text style={{ fontSize: 11, color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoBold") }}>
+                              {c.guestNote}
+                            </Text>
+                            <TextInput
+                              value={guestEmail}
+                              onChangeText={setGuestEmail}
+                              autoCapitalize="none"
+                              autoCorrect={false}
+                              keyboardType="email-address"
+                              placeholder="Email for receipt (e.g. you@example.com)"
+                              placeholderTextColor={colors.textMuted}
+                              style={[styles.guestInput, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+                            />
+                            <TextInput
+                              value={guestMobile}
+                              onChangeText={setGuestMobile}
+                              keyboardType="phone-pad"
+                              placeholder="10-digit Indian mobile number"
+                              placeholderTextColor={colors.textMuted}
+                              style={[styles.guestInput, tabularNums, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
+                            />
+                          </View>
+                        )}
+
                         <Pressable
-                          onPress={() => setDeclAccepted((v) => !v)}
+                          onPress={() => setDeclAccuracy((v) => !v)}
                           style={styles.checkRow}
                         >
                           <Feather
-                            name={declAccepted ? "check-square" : "square"}
+                            name={declAccuracy ? "check-square" : "square"}
                             size={16}
                             color={colors.primary}
                           />
                           <Text style={{ flex: 1, fontSize: 11, color: colors.textMuted }}>
-                            I confirm details are accurate and directly related to this issue ({user.display_name}).
+                            1. Information is true and accurate to my knowledge
+                            {user ? ` (${user.display_name})` : ""}.
                           </Text>
                         </Pressable>
+                        <Pressable
+                          onPress={() => setDeclEvidence((v) => !v)}
+                          style={styles.checkRow}
+                        >
+                          <Feather
+                            name={declEvidence ? "check-square" : "square"}
+                            size={16}
+                            color={colors.primary}
+                          />
+                          <Text style={{ flex: 1, fontSize: 11, color: colors.textMuted }}>
+                            2. Complaint details directly relate to this civic issue.
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => setDeclConsequences((v) => !v)}
+                          style={styles.checkRow}
+                        >
+                          <Feather
+                            name={declConsequences ? "check-square" : "square"}
+                            size={16}
+                            color={colors.primary}
+                          />
+                          <Text style={{ flex: 1, fontSize: 11, color: colors.textMuted }}>
+                            3. I understand false reporting may carry legal consequences.
+                          </Text>
+                        </Pressable>
+
+                        {isGuest && (
+                          <TurnstileWidgetNative
+                            action="guest_submit"
+                            onVerify={setCaptchaToken}
+                            resetSignal={captchaReset}
+                          />
+                        )}
+
                         <ActionButton
                           size="sm"
                           onAction={() => handleConfirm(entry.id, entry.rawText, entry.analysis)}
@@ -389,12 +526,21 @@ const styles = StyleSheet.create({
     marginTop: 4,
     borderRadius: Radii.md,
     borderWidth: 1,
-    borderColor: "#E5D6C5",
     padding: 10,
     gap: 8,
-    backgroundColor: "#FFFDF9",
   },
-  checkRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  guestFields: {
+    gap: 6,
+    paddingTop: 2,
+  },
+  guestInput: {
+    minHeight: 40,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    fontSize: 13,
+  },
+  checkRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   composerWrap: { borderTopWidth: 1, padding: 12, gap: 8 },
   composerRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   input: {

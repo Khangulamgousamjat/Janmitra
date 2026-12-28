@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import * as Notifications from "expo-notifications";
 import type { AuthUser } from "@janmitra/shared";
 import {
   ActiveSessionsModal,
@@ -10,7 +9,7 @@ import {
   ChangePasswordModal,
   DeleteAccountOtpModal,
   LanguageShutterButton,
-  NotificationCenterModal,
+  PublicTracesModal,
   SessionExpiredDialog,
   ToastProvider,
   useToast,
@@ -18,89 +17,63 @@ import {
 import { useAndroidBackHandler } from "@/hooks/useAndroidBackHandler";
 import { useAppFonts } from "@/hooks/useAppFonts";
 import { useAppStateSessionCheck } from "@/hooks/useAppStateSessionCheck";
-import { CitizenAuthScreen, GuestTrackScreen, StaffLoginScreen, WelcomeScreen } from "@/screens/auth";
-import { CitizenWorkspaceScreen, GrievanceIntakeWizardScreen } from "@/screens/citizen";
-import { StaffWorkspaceScreen } from "@/screens/staff";
+import { CitizenAuthScreen, GuestTrackScreen, WelcomeScreen } from "@/screens/auth";
+import {
+  CitizenChatScreen,
+  CitizenWorkspaceScreen,
+  GrievanceIntakeWizardScreen,
+} from "@/screens/citizen";
 import {
   authService,
   biometricService,
-  configureNotificationHandler,
-  isStaffPushEligible,
   NetworkService,
-  parseIncomingNotification,
-  pushNotificationService,
-  resolveStaffDeepLink,
   secureTokenService,
   setSessionExpiredHandler,
-  type PushRegistrationResult,
-  type StaffNotificationItem,
 } from "@/services";
 import { AppThemeProvider } from "@/theme";
 
-configureNotificationHandler();
+type UnauthRoute = "welcome" | "citizen" | "guest-intake" | "guest-track";
 
-const STAFF_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
-const STAFF_IDLE_CHECK_INTERVAL_MS = 30_000;
-
-type UnauthRoute = "welcome" | "citizen" | "staff" | "guest-intake" | "guest-track";
+const CITIZEN_ONLY_MESSAGE =
+  "This mobile app is for citizens only. Government officials should use the secure Web Admin Portal.";
 
 function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
   const { showToast } = useToast();
 
-  const [user, setUser] = useState<AuthUser | null>(initialUser);
+  const [user, setUser] = useState<AuthUser | null>(
+    initialUser && initialUser.role === "citizen" ? initialUser : null,
+  );
   const [route, setRoute] = useState<UnauthRoute>("welcome");
   const [prefillTitle, setPrefillTitle] = useState("");
   const [prefillTrackId, setPrefillTrackId] = useState("");
   const [citizenTab, setCitizenTab] = useState<0 | 1 | 2 | 3 | 4>(0);
-  const [staffTab, setStaffTab] = useState<0 | 1 | 2 | 3 | 4>(0);
   const [intakeDirty, setIntakeDirty] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(NetworkService.isOnline());
   const [sessionExpiredOpen, setSessionExpiredOpen] = useState(false);
-  const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | undefined>(undefined);
 
   const [pwdOpen, setPwdOpen] = useState(false);
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [guestChatOpen, setGuestChatOpen] = useState(false);
+  const [tracesOpen, setTracesOpen] = useState(false);
 
-  // Phase M10: Staff-only operational alerts & deep-link state (ZERO citizen push prompts!).
-  const [notifOpen, setNotifOpen] = useState(false);
-  const [staffAlerts, setStaffAlerts] = useState<StaffNotificationItem[]>([]);
-  const [pushReg, setPushReg] = useState<PushRegistrationResult | null>(null);
-  const [deepLinkCaseRef, setDeepLinkCaseRef] = useState<string | null>(null);
-
-  const isStaff = isStaffPushEligible(user?.role);
-  const isStaffRef = useRef(isStaff);
-  isStaffRef.current = isStaff;
-  const staffTabRef = useRef<0 | 1 | 2 | 3 | 4>(staffTab);
-  staffTabRef.current = staffTab;
-  const lastStaffActiveAtRef = useRef<number>(Date.now());
-  const lastStaffTabRef = useRef<0 | 1 | 2 | 3 | 4>(0);
-  const lastExpiredDoorRef = useRef<"citizen" | "staff">("citizen");
-  const idleExpiringRef = useRef(false);
-
-  const unreadAlertsCount = useMemo(
-    () => staffAlerts.filter((a) => !a.read).length,
-    [staffAlerts],
+  const rejectIfNonCitizen = useCallback(
+    (candidate: AuthUser): boolean => {
+      if (candidate.role === "citizen") return false;
+      void authService.logoutAccount().catch(() => {});
+      setUser(null);
+      setRoute("welcome");
+      showToast("warning", CITIZEN_ONLY_MESSAGE);
+      return true;
+    },
+    [showToast],
   );
 
-  const expireStaffIdle = useCallback(() => {
-    if (idleExpiringRef.current || !isStaffRef.current) return;
-    idleExpiringRef.current = true;
-    lastExpiredDoorRef.current = "staff";
-    lastStaffTabRef.current = staffTabRef.current;
-    void pushNotificationService.deregisterOnSignOut().catch(() => {});
-    void authService.logoutAccount().catch(() => {});
-    setStaffAlerts([]);
-    setPushReg(null);
-    setNotifOpen(false);
-    setDeepLinkCaseRef(null);
-    setUser(null);
-    setRoute("staff");
-    setSessionExpiredMessage(
-      "Your official session expired after 30 minutes of inactivity. Please sign in again to continue.",
-    );
-    setSessionExpiredOpen(true);
-  }, []);
+  useEffect(() => {
+    if (initialUser && initialUser.role !== "citizen") {
+      rejectIfNonCitizen(initialUser);
+    }
+  }, [initialUser, rejectIfNonCitizen]);
 
   useEffect(() => {
     const stopNet = NetworkService.start();
@@ -113,22 +86,8 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
       }
     });
     setSessionExpiredHandler(() => {
-      const door: "staff" | "citizen" = isStaffRef.current ? "staff" : "citizen";
-      lastExpiredDoorRef.current = door;
-      if (door === "staff") {
-        lastStaffTabRef.current = staffTabRef.current;
-        setStaffAlerts([]);
-        setPushReg(null);
-        setNotifOpen(false);
-        setDeepLinkCaseRef(null);
-      }
       setUser(null);
-      setRoute(door);
-      setSessionExpiredMessage(
-        door === "staff"
-          ? "Your official session has expired. Please sign in again to return to your workspace."
-          : undefined,
-      );
+      setRoute("citizen");
       setSessionExpiredOpen(true);
     });
     return () => {
@@ -138,28 +97,10 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
     };
   }, [showToast]);
 
-  // Staff/Admin-only 30-minute idle timer (citizens remain signed in persistently).
-  useEffect(() => {
-    if (!isStaff) {
-      idleExpiringRef.current = false;
-      return;
-    }
-    lastStaffActiveAtRef.current = Date.now();
-    const timer = setInterval(() => {
-      if (Date.now() - lastStaffActiveAtRef.current >= STAFF_IDLE_TIMEOUT_MS) {
-        expireStaffIdle();
-      }
-    }, STAFF_IDLE_CHECK_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [isStaff, expireStaffIdle]);
-
+  // Persistent citizen sessions: zero idle timeout; optional biometric lock on app return only.
   const handleForeground = useCallback(
     (bgMs: number) => {
       if (!user || !secureTokenService.getCachedToken()) return;
-      if (isStaffRef.current && Date.now() - lastStaffActiveAtRef.current >= STAFF_IDLE_TIMEOUT_MS) {
-        expireStaffIdle();
-        return;
-      }
       void biometricService.loadPreference().then(async (pref) => {
         if (pref.enabled && bgMs >= pref.autoLockMinutes * 60_000) {
           const ok = await biometricService.promptUnlock("Unlock your JanMitra session");
@@ -169,20 +110,23 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
         }
       });
     },
-    [user, showToast, expireStaffIdle],
+    [user, showToast],
   );
 
   const handleRevalidate = useCallback(() => {
     if (!secureTokenService.getCachedToken()) return;
     void authService
-      .fetchMe({ skipIdleRefresh: true })
+      .fetchMe()
       .then((res) => {
-        if (res.data?.user) setUser(res.data.user);
+        const fetched = res.data?.user;
+        if (fetched && !rejectIfNonCitizen(fetched)) {
+          setUser(fetched);
+        }
       })
       .catch(() => {
-        // 401 handled globally; offline keeps cached session cleanly.
+        // 401 handled globally; offline keeps cached citizen session cleanly.
       });
-  }, []);
+  }, [rejectIfNonCitizen]);
 
   useAppStateSessionCheck({
     enabled: Boolean(user),
@@ -190,137 +134,41 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
     onRevalidate: handleRevalidate,
   });
 
-  const handleRouteToDeepLink = useCallback(
-    (rawData: unknown) => {
-      if (!isStaff) return;
-      const target = resolveStaffDeepLink(rawData);
-      if (!target) {
-        showToast("warning", "Ignored unrecognized or invalid alert link.");
-        return;
-      }
-      setNotifOpen(false);
-      setStaffTab(target.targetTab);
-      if (target.publicRef) {
-        setDeepLinkCaseRef(target.publicRef);
-      }
-    },
-    [isStaff, showToast],
-  );
-
-  const syncOutboxAlerts = useCallback(async () => {
-    if (!isStaff) return;
-    try {
-      const outbox = await pushNotificationService.fetchOperationalOutboxAlerts();
-      if (outbox.length === 0) return;
-      setStaffAlerts((prev) => {
-        const existingIds = new Set(prev.map((x) => x.id));
-        const merged = [...prev];
-        for (const item of outbox) {
-          if (!existingIds.has(item.id)) merged.push(item);
-        }
-        return merged.slice(0, 50);
-      });
-    } catch {
-      // Workers without audit.read receive 403 silently — keep live push alerts only.
-    }
-  }, [isStaff]);
-
-  useEffect(() => {
-    if (!user || !isStaffPushEligible(user.role)) {
-      setPushReg(null);
-      setStaffAlerts([]);
-      setNotifOpen(false);
-      setDeepLinkCaseRef(null);
-      return;
-    }
-
-    let cancelled = false;
-    void pushNotificationService.registerForStaff(user.role).then((res) => {
-      if (!cancelled) setPushReg(res);
-    });
-    void syncOutboxAlerts();
-
-    const recvSub = Notifications.addNotificationReceivedListener((notification) => {
-      const item = parseIncomingNotification(
-        notification.request.identifier,
-        notification.request.content.title,
-        notification.request.content.body,
-        notification.request.content.data,
-      );
-      if (item) {
-        setStaffAlerts((prev) => [item, ...prev.filter((x) => x.id !== item.id)].slice(0, 50));
-      }
-    });
-
-    const respSub = Notifications.addNotificationResponseReceivedListener((response) => {
-      handleRouteToDeepLink(response.notification.request.content.data);
-    });
-
-    return () => {
-      cancelled = true;
-      recvSub.remove();
-      respSub.remove();
-    };
-  }, [user, syncOutboxAlerts, handleRouteToDeepLink]);
-
   useAndroidBackHandler({
-    hasSheetOpen: notifOpen,
-    onCloseSheet: () => setNotifOpen(false),
+    hasSheetOpen: guestChatOpen || tracesOpen,
+    onCloseSheet: () => {
+      setGuestChatOpen(false);
+      setTracesOpen(false);
+    },
     hasModalOpen: pwdOpen || sessionsOpen || deleteOpen,
     onCloseModal: () => {
       setPwdOpen(false);
       setSessionsOpen(false);
       setDeleteOpen(false);
     },
-    hasIntakeOpen: route === "guest-intake" || (user?.role === "citizen" && citizenTab === 1),
+    hasIntakeOpen: route === "guest-intake" || (Boolean(user) && citizenTab === 1),
     isIntakeDirty: intakeDirty,
     onRequestCloseIntake: () => {
       setRoute("welcome");
       setCitizenTab(0);
     },
-    activeTab:
-      user?.role === "citizen"
-        ? citizenTab
-        : user
-          ? staffTab
-          : route !== "welcome"
-            ? 1
-            : 0,
+    activeTab: user ? citizenTab : route !== "welcome" ? 1 : 0,
     onResetToRootTab: () => {
-      if (user?.role === "citizen") setCitizenTab(0);
-      else if (user) setStaffTab(0);
+      if (user) setCitizenTab(0);
       else setRoute("welcome");
     },
   });
 
   const handleSignOut = async () => {
-    if (isStaff) {
-      await pushNotificationService.deregisterOnSignOut();
-    }
     await authService.logoutAccount();
-    setStaffAlerts([]);
-    setPushReg(null);
-    setNotifOpen(false);
-    setDeepLinkCaseRef(null);
-    lastStaffTabRef.current = 0;
-    lastExpiredDoorRef.current = "citizen";
     setUser(null);
     setCitizenTab(0);
-    setStaffTab(0);
     setRoute("welcome");
     showToast("success", "Signed out cleanly.");
   };
 
   return (
-    <View
-      style={styles.root}
-      onStartShouldSetResponderCapture={() => {
-        if (isStaffRef.current) {
-          lastStaffActiveAtRef.current = Date.now();
-        }
-        return false;
-      }}
-    >
+    <View style={styles.root}>
       {!user && route === "guest-intake" ? (
         <GrievanceIntakeWizardScreen
           mode="GUEST"
@@ -342,7 +190,8 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
       ) : !user && route === "welcome" ? (
         <WelcomeScreen
           onOpenCitizenLogin={() => setRoute("citizen")}
-          onOpenStaffLogin={() => setRoute("staff")}
+          onOpenGuestChat={() => setGuestChatOpen(true)}
+          onOpenLiveTraces={() => setTracesOpen(true)}
           onOpenGuestSubmit={(q) => {
             setPrefillTitle(q ?? "");
             setRoute("guest-intake");
@@ -356,13 +205,7 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
         <>
           <AppTopHeader
             onBack={!user ? () => setRoute("welcome") : undefined}
-            title={
-              user
-                ? user.role.replace(/_/g, " ")
-                : route === "staff"
-                  ? "Staff Login"
-                  : "Citizen Login"
-            }
+            title={user ? "Citizen Portal" : "Citizen Login"}
             isOnline={isOnline}
             onProbeNetwork={() => {
               void NetworkService.probeNetwork().then((online) => {
@@ -372,33 +215,18 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
                 );
               });
             }}
-            showNotificationBell={isStaff}
-            unreadCount={unreadAlertsCount}
-            onPressBell={() => setNotifOpen(true)}
             rightSlot={<LanguageShutterButton />}
           />
 
           {!user ? (
-            route === "citizen" ? (
-              <CitizenAuthScreen
-                onSignedIn={(signedUser) => {
-                  setCitizenTab(0);
-                  setUser(signedUser);
-                }}
-                onSwitchToStaffLogin={() => setRoute("staff")}
-              />
-            ) : (
-              <StaffLoginScreen
-                onSignedIn={(signedUser) => {
-                  lastStaffActiveAtRef.current = Date.now();
-                  idleExpiringRef.current = false;
-                  setStaffTab(lastStaffTabRef.current);
-                  setUser(signedUser);
-                }}
-                onSwitchToCitizenLogin={() => setRoute("citizen")}
-              />
-            )
-          ) : user.role === "citizen" ? (
+            <CitizenAuthScreen
+              onSignedIn={(signedUser) => {
+                if (rejectIfNonCitizen(signedUser)) return;
+                setCitizenTab(0);
+                setUser(signedUser);
+              }}
+            />
+          ) : (
             <CitizenWorkspaceScreen
               user={user}
               activeTab={citizenTab}
@@ -408,32 +236,22 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
               onOpenChangePassword={() => setPwdOpen(true)}
               onOpenSessions={() => setSessionsOpen(true)}
               onOpenDeleteAccount={() => setDeleteOpen(true)}
+              onOpenLiveTraces={() => setTracesOpen(true)}
               onSignOut={handleSignOut}
-            />
-          ) : (
-            <StaffWorkspaceScreen
-              user={user}
-              activeTab={staffTab}
-              onChangeTab={setStaffTab}
-              onOpenChangePassword={() => setPwdOpen(true)}
-              onOpenSessions={() => setSessionsOpen(true)}
-              onSignOut={handleSignOut}
-              externalCaseRef={deepLinkCaseRef}
-              onExternalCaseHandled={() => setDeepLinkCaseRef(null)}
             />
           )}
         </>
       )}
 
-      <ChangePasswordModal
-        visible={pwdOpen}
-        user={user}
-        onClose={() => setPwdOpen(false)}
+      <CitizenChatScreen
+        visible={!user && guestChatOpen}
+        user={null}
+        onClose={() => setGuestChatOpen(false)}
       />
-      <ActiveSessionsModal
-        visible={sessionsOpen}
-        onClose={() => setSessionsOpen(false)}
-      />
+      <PublicTracesModal visible={tracesOpen} onClose={() => setTracesOpen(false)} />
+
+      <ChangePasswordModal visible={pwdOpen} user={user} onClose={() => setPwdOpen(false)} />
+      <ActiveSessionsModal visible={sessionsOpen} onClose={() => setSessionsOpen(false)} />
       <DeleteAccountOtpModal
         visible={deleteOpen}
         onClose={() => setDeleteOpen(false)}
@@ -444,37 +262,17 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
       />
       <SessionExpiredDialog
         visible={sessionExpiredOpen}
-        message={sessionExpiredMessage}
         onSignIn={() => {
           setSessionExpiredOpen(false);
-          setRoute(lastExpiredDoorRef.current);
+          setRoute("citizen");
         }}
-      />
-      <NotificationCenterModal
-        visible={notifOpen}
-        items={staffAlerts}
-        registration={pushReg}
-        onClose={() => setNotifOpen(false)}
-        onMarkRead={(id) =>
-          setStaffAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, read: true } : a)))
-        }
-        onMarkAllRead={() =>
-          setStaffAlerts((prev) => prev.map((a) => ({ ...a, read: true })))
-        }
-        onOpenAlert={(item) =>
-          handleRouteToDeepLink({
-            event_type: item.category,
-            public_reference: item.publicRef ?? undefined,
-          })
-        }
-        onRefreshOutbox={syncOutboxAlerts}
       />
       <BrandToastHost />
     </View>
   );
 }
 
-/** Phase M5 Root Entry: Welcome screen w/ live FastAPI ticker & leadership sync. */
+/** JanMitra Citizen Mobile App Root — 100% Citizen-Only (Admins use the Web Portal). */
 export default function App() {
   const { ready: fontsReady, fontsLoaded } = useAppFonts();
   const [authReady, setAuthReady] = useState(false);
@@ -487,9 +285,15 @@ export default function App() {
         if (!tok) return;
         try {
           const res = await authService.fetchMe();
-          if (res.data?.user) setInitialUser(res.data.user);
+          if (res.data?.user) {
+            if (res.data.user.role === "citizen") {
+              setInitialUser(res.data.user);
+            } else {
+              await authService.logoutAccount().catch(() => {});
+            }
+          }
         } catch {
-          // 401 wipes token automatically; offline keeps token intact.
+          // 401 wipes token automatically; offline keeps citizen token intact.
         }
       })
       .finally(() => setAuthReady(true));

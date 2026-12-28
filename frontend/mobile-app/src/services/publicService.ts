@@ -86,7 +86,104 @@ export function toTickerItems(
     .filter((item) => Boolean(item.text.trim()));
 }
 
-/** Zero-app-update live sync (APR-052): fetches announcements & portal config from FastAPI. */
+export interface PublicTraceActorLog {
+  actor: string;
+  model: string;
+  confidence: number;
+  timestamp: string;
+  reasoning: string;
+}
+
+export interface PublicTracePipelineStage {
+  stage: number;
+  key: string;
+  title: string;
+  status: string;
+  confidence?: number | null;
+  summary: string;
+  details: string[];
+}
+
+export interface PublicTraceHandoffItem {
+  seq: number;
+  from_agent: string;
+  to_agent: string;
+  payload_summary: string;
+  decision_note: string;
+  rule_ids: string[];
+  confidence?: number | null;
+}
+
+export interface PublicTraceRagItem {
+  source_record_id: string;
+  source_dataset?: string;
+  rank: number;
+  similarity_score: number;
+  evidence_summary: string;
+}
+
+export interface PublicTraceSummary {
+  id: string;
+  grievance_public_reference: string | null;
+  workflow_version: string;
+  provider: string;
+  model: string;
+  status: string;
+  started_at: string;
+  completed_at?: string | null;
+  redacted_for_privacy: boolean;
+  policy_decision: string | null;
+  rag_hits_count: number;
+  retrieval_method: string | null;
+  autonomous_action_outcome: string | null;
+  trace_id: string | null;
+  trace_url: string | null;
+  ai_actor_log?: PublicTraceActorLog | null;
+}
+
+export interface PublicTraceDetail {
+  id: string;
+  grievance_public_reference: string | null;
+  provider: string;
+  model: string;
+  status: string;
+  trace_id: string | null;
+  trace_url: string | null;
+  observability_configured: boolean;
+  redacted_for_privacy?: boolean;
+  verification_disclaimer?: string;
+  holistic_priority?: {
+    score: number;
+    level: string;
+    severity_score: number;
+    urgency_score: number;
+    affected_population_score: number;
+    rationale: string;
+  } | null;
+  ethics_guardrails?: {
+    auto_reject_forbidden?: boolean;
+    legal_liability_forbidden?: boolean;
+    sensitive_auto_close_forbidden?: boolean;
+    liability_cue_detected?: boolean;
+  } | null;
+  ai_actor_log?: PublicTraceActorLog | null;
+  pipeline_flow?: PublicTracePipelineStage[];
+  handoff_chain?: PublicTraceHandoffItem[];
+  rag_retrievals?: PublicTraceRagItem[];
+  executed_tools?: { action_type: string; outcome: string; executed_at: string }[];
+  work_orders?: { external_reference: string; mock_mode: boolean; status: string }[];
+  notifications_sent?: { event_type: string; channel: string; status: string }[];
+}
+
+export interface PublicTracesFeedResponse {
+  items: PublicTraceSummary[];
+  total: number;
+  observability_configured: boolean;
+  observability_message: string;
+  privacy_policy: string;
+}
+
+/** Zero-app-update live sync (APR-052): fetches announcements, config & redacted public traces. */
 export const publicService = {
   async fetchAnnouncements(): Promise<PublicAnnouncementRecord[]> {
     try {
@@ -112,5 +209,34 @@ export const publicService = {
     } catch {
       return null;
     }
+  },
+
+  async fetchPublicTraces(limit = 20): Promise<PublicTracesFeedResponse> {
+    const safeLimit = Math.min(Math.max(1, Math.floor(limit)), 30);
+    const res = await apiRequest<PublicTracesFeedResponse>(
+      `/api/v1/public/traces?limit=${safeLimit}`,
+      { skipAuth: true, requireNetwork: false, timeoutMs: 20_000 },
+    );
+    return (
+      res.data ?? {
+        items: [],
+        total: 0,
+        observability_configured: false,
+        observability_message: "Observability not configured",
+        privacy_policy:
+          "Zero citizen PII exposed. Sensitive and identity-hidden case text is redacted.",
+      }
+    );
+  },
+
+  async fetchPublicTraceDetail(runId: string): Promise<PublicTraceDetail> {
+    const res = await apiRequest<PublicTraceDetail>(
+      `/api/v1/public/traces/${encodeURIComponent(runId)}`,
+      { skipAuth: true, requireNetwork: false, timeoutMs: 20_000 },
+    );
+    if (!res.data) {
+      throw new Error("Could not load selected trace.");
+    }
+    return res.data;
   },
 };

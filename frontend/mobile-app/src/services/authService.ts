@@ -10,7 +10,6 @@ import { secureTokenService } from "@/services/secureTokenService";
 
 export type OtpPurpose =
   | "SIGNUP"
-  | "STAFF_LOGIN_MFA"
   | "PASSWORD_RESET"
   | "CONTACT_CHANGE"
   | "ACCOUNT_DELETE";
@@ -55,7 +54,7 @@ export const authService = {
     payload: {
       identifier: string;
       password: string;
-      door: "citizen" | "staff";
+      door?: "citizen";
       device_label?: string;
     },
     captchaToken?: string | null,
@@ -70,7 +69,11 @@ export const authService = {
       user?: AuthUser;
     }>(JANMITRA_API_PATHS.authLogin, {
       method: "POST",
-      body: { ...payload, device_label: payload.device_label ?? "JanMitra Mobile App" },
+      body: {
+        ...payload,
+        door: "citizen",
+        device_label: payload.device_label ?? "JanMitra Citizen Mobile App",
+      },
       skipAuth: true,
       captchaToken,
     });
