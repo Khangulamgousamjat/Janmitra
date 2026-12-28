@@ -1,3 +1,6 @@
+const fs = require("node:fs");
+const path = require("node:path");
+
 /**
  * Expo dynamic config — loads ONLY public non-secret EXPO_PUBLIC_* variables!
  * NEVER place LLM API keys, SMTP credentials, DB URLs, or Firebase keys here.
@@ -9,9 +12,15 @@ module.exports = ({ config }) => {
   );
   const appProfile =
     process.env.EXPO_PUBLIC_APP_PROFILE === "production" ? "production" : "hackfusion_demo";
+  const hasGoogleServices = fs.existsSync(path.join(__dirname, "google-services.json"));
+  const androidConfig = { ...(config.android || {}) };
+  if (!hasGoogleServices) {
+    delete androidConfig.googleServicesFile;
+  }
 
   return {
     ...config,
+    android: androidConfig,
     extra: {
       ...(config.extra || {}),
       apiBaseUrl,
