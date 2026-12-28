@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   FlatList,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -28,6 +29,7 @@ import {
   useToast,
 } from "@/components";
 import { mobileEnv } from "@/config/env";
+import { CitizenChatScreen } from "@/screens/citizen/CitizenChatScreen";
 import { GrievanceIntakeWizardScreen } from "@/screens/citizen/GrievanceIntakeWizardScreen";
 import { biometricService } from "@/services/biometricService";
 import {
@@ -38,6 +40,7 @@ import {
 } from "@/services/citizenService";
 import { draftStorageService } from "@/services/draftStorageService";
 import { pdfExportService } from "@/services/pdfExportService";
+import { secureTokenService } from "@/services/secureTokenService";
 import { Radii, resolveFont, tabularNums, useAppTheme } from "@/theme";
 
 type CitizenTab = 0 | 1 | 2 | 3 | 4;
@@ -109,6 +112,7 @@ export function CitizenWorkspaceScreen({
   const [rating, setRating] = useState(5);
   const [feedbackComment, setFeedbackComment] = useState("");
   const [disputeReason, setDisputeReason] = useState("");
+  const [chatOpen, setChatOpen] = useState(false);
 
   // Profile & Drafts
   const [profName, setProfName] = useState(user.display_name);
@@ -223,6 +227,9 @@ export function CitizenWorkspaceScreen({
 
             <ActionButton showArrow onPress={() => onChangeTab(1)}>
               File New Grievance
+            </ActionButton>
+            <ActionButton variant="outline" onPress={() => setChatOpen(true)}>
+              Chat Assistant (EN / HI / MR / Hinglish)
             </ActionButton>
 
             <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
@@ -508,11 +515,98 @@ export function CitizenWorkspaceScreen({
                   </View>
                 )}
 
-                {/* Demo-Profile Dispute ONLY (hidden in production!) */}
-                {mobileEnv.appProfile === "hackfusion_demo" && (detail.status === "RESOLVED" || detail.status === "CLOSED") && (
+                {/* Before / After Resolution Photo Comparison */}
+                {detail.before_after_evidence &&
+                  (detail.before_after_evidence.before.length > 0 ||
+                    detail.before_after_evidence.after.length > 0) && (
+                    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.primary }]}>
+                      <Text style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                        Before / After Verification
+                      </Text>
+                      {detail.before_after_evidence.before.map((img) => (
+                        <View key={img.id} style={{ gap: 4 }}>
+                          <Text style={[styles.rowMeta, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                            {`Before: ${img.original_filename}`}
+                          </Text>
+                          {img.download_url ? (
+                            <Image
+                              source={{
+                                uri: `${mobileEnv.apiBaseUrl}${img.download_url}`,
+                                headers: secureTokenService.getCachedToken()
+                                  ? { Authorization: `Bearer ${secureTokenService.getCachedToken()}` }
+                                  : undefined,
+                              }}
+                              style={{ width: "100%", height: 150, borderRadius: Radii.md }}
+                              resizeMode="cover"
+                            />
+                          ) : null}
+                        </View>
+                      ))}
+                      {detail.before_after_evidence.after.map((img) => (
+                        <View key={img.id} style={{ gap: 4 }}>
+                          <Text style={[styles.rowMeta, { color: colors.statusSuccess, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                            {`After: ${img.original_filename}`}
+                          </Text>
+                          {img.download_url ? (
+                            <Image
+                              source={{
+                                uri: `${mobileEnv.apiBaseUrl}${img.download_url}`,
+                                headers: secureTokenService.getCachedToken()
+                                  ? { Authorization: `Bearer ${secureTokenService.getCachedToken()}` }
+                                  : undefined,
+                              }}
+                              style={{ width: "100%", height: 150, borderRadius: Radii.md }}
+                              resizeMode="cover"
+                            />
+                          ) : null}
+                        </View>
+                      ))}
+                    </View>
+                  )}
+
+                {/* Confirm Resolution OR Dispute & Auto-Reopen */}
+                {detail.can_confirm_or_dispute && (
+                  <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.primary }]}>
+                    <Text style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                      Verify Resolution
+                    </Text>
+                    <ActionButton
+                      size="sm"
+                      onAction={async () => {
+                        await citizenService.confirmResolution(detail.public_reference);
+                        showToast("success", "Resolution confirmed — case closed.");
+                        await openDetail(detail.public_reference);
+                      }}
+                    >
+                      Confirm Resolution (Close)
+                    </ActionButton>
+                  </View>
+                )}
+
+                {/* Notifications & Action Updates */}
+                {((detail.notifications?.length ?? 0) > 0 || (detail.work_orders?.length ?? 0) > 0) && (
+                  <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+                    <Text style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                      Notifications &amp; Webhooks
+                    </Text>
+                    {(detail.notifications ?? []).slice(0, 6).map((n, idx) => (
+                      <Text key={`${n.event_type}-${idx}`} style={[styles.rowMeta, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                        {`${n.channel}: ${n.event_type.replace(/_/g, " ")} (${n.status})`}
+                      </Text>
+                    ))}
+                    {(detail.work_orders ?? []).slice(0, 3).map((w) => (
+                      <Text key={w.external_reference} style={[styles.rowMeta, tabularNums, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                        {`${w.external_reference} · ${w.status} (${w.mock_mode ? "MOCK" : "LIVE"})`}
+                      </Text>
+                    ))}
+                  </View>
+                )}
+
+                {/* Demo-Profile Dispute -> Auto-Reopen Loop */}
+                {mobileEnv.appProfile === "hackfusion_demo" && (detail.status === "RESOLVED" || detail.status === "RESOLVED_PENDING_CITIZEN_CONFIRMATION" || detail.status === "CLOSED") && (
                   <View style={[styles.card, { backgroundColor: colors.bgGingerCream, borderColor: colors.borderSubtle }]}>
                     <Text style={[styles.secTitle, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
-                      Dispute Resolution (Demo Profile)
+                      Dispute &amp; Auto-Reopen
                     </Text>
                     <TextInput
                       value={disputeReason}
@@ -528,11 +622,11 @@ export function CitizenWorkspaceScreen({
                       onAction={async () => {
                         await citizenService.submitDemoDispute(detail.public_reference, disputeReason.trim());
                         setDisputeReason("");
-                        showToast("info", "Dispute submitted for review.");
+                        showToast("success", "Dispute filed — case automatically reopened!");
                         await openDetail(detail.public_reference);
                       }}
                     >
-                      Submit Dispute
+                      Submit Dispute &amp; Reopen
                     </ActionButton>
                   </View>
                 )}
@@ -719,6 +813,8 @@ export function CitizenWorkspaceScreen({
           );
         })}
       </View>
+
+      <CitizenChatScreen visible={chatOpen} user={user} onClose={() => setChatOpen(false)} />
     </View>
   );
 }

@@ -152,6 +152,33 @@ def store_private_evidence_bytes(content: bytes, suffix: str) -> tuple[str, str]
     return object_key, sha256
 
 
+def read_private_evidence_bytes(object_key: str) -> bytes:
+    """Read private attachment bytes for authorized viewers only (no public URLs)."""
+    settings = get_settings()
+    if _is_s3_configured():
+        try:
+            client = _build_s3_client()
+            resp = client.get_object(Bucket=settings.storage_bucket, Key=object_key)
+            return resp["Body"].read()
+        except Exception as exc:
+            logger.warning("s3_read_failed: %s", type(exc).__name__)
+            raise AppError(
+                message="Attachment could not be loaded from storage.",
+                error_code=ErrorCode.NOT_FOUND,
+                status_code=404,
+            ) from exc
+
+    root = Path(settings.storage_local_root).resolve()
+    target = (root / object_key).resolve()
+    if not str(target).startswith(str(root)) or not target.exists():
+        raise AppError(
+            message="Attachment not found.",
+            error_code=ErrorCode.NOT_FOUND,
+            status_code=404,
+        )
+    return target.read_bytes()
+
+
 def delete_private_evidence_object(object_key: str) -> None:
     settings = get_settings()
     if _is_s3_configured():

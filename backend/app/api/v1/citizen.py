@@ -3,14 +3,18 @@
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, get_optional_auth, require_auth
 from app.core.config import get_settings
 from app.core.envelope import make_success_response
 from app.core.errors import AppError, ErrorCode
+from app.db.enums import RoleCode
 from app.db.session import get_db
+from app.models.grievance import Grievance
+from app.models.workflow import EvidenceFile
 from app.schemas.citizen import (
     ClarificationReplyRequest,
     DisputeRequest,
@@ -22,6 +26,7 @@ from app.schemas.citizen import (
     WithdrawGrievanceRequest,
 )
 from app.services import citizen_service
+from app.services.storage_service import read_private_evidence_bytes
 
 citizen_router = APIRouter(tags=["citizen"])
 
@@ -246,12 +251,88 @@ def post_demo_dispute(
         user=ctx.user,
         raw_ref=public_ref,
         reason_text=payload.reason_text,
+        correlation_id=_cid(request),
     )
     return make_success_response(
         data=data,
-        message="Dispute recorded (demo profile).",
+        message="Dispute recorded — case automatically reopened and escalated.",
         correlation_id=_cid(request),
         schema_version=get_settings().schema_version,
+    )
+
+
+@citizen_router.post("/grievances/{public_ref}/confirm-resolution")
+def post_confirm_resolution(
+    public_ref: str,
+    request: Request,
+    ctx: AuthDep,
+    db: DbDep,
+) -> dict[str, Any]:
+    data = citizen_service.confirm_citizen_resolution(
+        db,
+        user=ctx.user,
+        raw_ref=public_ref,
+        correlation_id=_cid(request),
+    )
+    return make_success_response(
+        data=data,
+        message="Resolution confirmed — grievance closed.",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
+@citizen_router.get("/grievances/{public_ref}/evidence/{evidence_id}/content")
+def get_evidence_content(
+    public_ref: str,
+    evidence_id: str,
+    ctx: AuthDep,
+    db: DbDep,
+) -> Response:
+    """Authorized private evidence stream (owning citizen or staff only; never public)."""
+    ref = citizen_service.sanitize_public_ref(public_ref)
+    grv = db.scalar(select(Grievance).where(Grievance.public_reference == ref))
+    if grv is None:
+        raise AppError(
+            message="Grievance not found.",
+            error_code=ErrorCode.NOT_FOUND,
+            status_code=404,
+        )
+    if ctx.role == RoleCode.CITIZEN and grv.citizen_user_id != ctx.user.id:
+        raise AppError(
+            message="You do not have permission to view this attachment.",
+            error_code=ErrorCode.FORBIDDEN,
+            status_code=403,
+        )
+    try:
+        ev_uuid = uuid.UUID(evidence_id)
+    except ValueError as exc:
+        raise AppError(
+            message="Invalid attachment ID.",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+        ) from exc
+    ev = db.scalar(
+        select(EvidenceFile).where(
+            EvidenceFile.id == ev_uuid,
+            EvidenceFile.grievance_id == grv.id,
+            EvidenceFile.deleted_at.is_(None),
+        )
+    )
+    if ev is None:
+        raise AppError(
+            message="Attachment not found.",
+            error_code=ErrorCode.NOT_FOUND,
+            status_code=404,
+        )
+    raw = read_private_evidence_bytes(ev.storage_object_key)
+    return Response(
+        content=raw,
+        media_type=ev.mime_detected or "application/octet-stream",
+        headers={
+            "Cache-Control": "private, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

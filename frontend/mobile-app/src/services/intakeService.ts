@@ -240,7 +240,7 @@ export const intakeService = {
 
   async structureComplaint(payload: {
     raw_text: string;
-    language?: LocaleCode;
+    language?: LocaleCode | "hinglish";
     address?: string;
     landmark?: string;
     taluka_code?: string | null;

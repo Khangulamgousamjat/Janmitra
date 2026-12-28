@@ -49,14 +49,24 @@ export interface CitizenGrievanceDetail {
   resolution_due_at: string | null;
   version: number;
   can_edit_or_withdraw: boolean;
+  can_confirm_or_dispute?: boolean;
   edit_window_expires_at: string | null;
   evidence: {
     id: string;
     original_filename: string;
     file_kind: string;
+    evidence_stage?: string;
     size_bytes: number;
     scan_status: string;
+    download_url?: string;
   }[];
+  before_after_evidence?: {
+    before: { id: string; original_filename: string; download_url?: string }[];
+    after: { id: string; original_filename: string; download_url?: string }[];
+  };
+  disputes?: { id: string; reason_text: string; status: string; created_at: string }[];
+  notifications?: { event_type: string; channel: string; status: string; created_at: string }[];
+  work_orders?: { external_reference: string; mock_mode: boolean; status: string }[];
   timeline: { status: string; created_at: string; note: string }[];
   clarifications: {
     id: string;
@@ -169,14 +179,29 @@ export async function submitFeedback(
 }
 
 export async function submitDemoDispute(publicRef: string, reasonText: string) {
-  return apiRequest<{ id: string; status: string }>(
-    JANMITRA_API_PATHS.grievanceDisputes(publicRef),
-    {
-      method: "POST",
-      body: { reason_text: reasonText },
-      csrfToken: readCsrfCookie(),
-    },
-  );
+  return apiRequest<{
+    id: string;
+    status: string;
+    grievance_status?: string;
+    reopened?: boolean;
+    version?: number;
+  }>(JANMITRA_API_PATHS.grievanceDisputes(publicRef), {
+    method: "POST",
+    body: { reason_text: reasonText },
+    csrfToken: readCsrfCookie(),
+  });
+}
+
+export async function confirmResolution(publicRef: string) {
+  return apiRequest<{
+    public_reference: string;
+    from_status: string;
+    status: string;
+    version: number;
+  }>(`${JANMITRA_API_PATHS.grievanceById(publicRef)}/confirm-resolution`, {
+    method: "POST",
+    csrfToken: readCsrfCookie(),
+  });
 }
 
 export async function exportGrievancesReport(publicReferences: string[]) {

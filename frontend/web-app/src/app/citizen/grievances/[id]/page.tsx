@@ -12,6 +12,7 @@ import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 import { ApiClientError } from "@/lib/apiClient";
 import {
+  confirmResolution,
   editMyGrievance,
   fetchMyGrievanceDetail,
   replyClarification,
@@ -20,6 +21,7 @@ import {
   withdrawMyGrievance,
   type CitizenGrievanceDetail,
 } from "@/lib/citizenApi";
+import { webEnv } from "@/lib/env";
 
 function formatCountdown(targetIso: string | null): string {
   if (!targetIso) return "00:00";
@@ -164,13 +166,118 @@ export default function CitizenGrievanceDetailPage() {
             <Printer className="h-4 w-4" aria-hidden="true" />
             <span>Print Report</span>
           </ActionButton>
-          {detail.app_profile === "hackfusion_demo" && (
-            <ActionButton variant="secondary" size="sm" onClick={() => setDisputeOpen(true)}>
-              Raise Dispute
+          {detail.can_confirm_or_dispute && (
+            <ActionButton
+              size="sm"
+              onAction={async () => {
+                try {
+                  await confirmResolution(detail.public_reference);
+                  showToast("success", "Resolution confirmed — case closed.");
+                  await load();
+                } catch (err) {
+                  showToast(
+                    "error",
+                    err instanceof Error ? err.message : "Could not confirm resolution.",
+                  );
+                  throw err;
+                }
+              }}
+            >
+              Confirm Resolution (Close)
             </ActionButton>
           )}
+          {detail.app_profile === "hackfusion_demo" &&
+            (detail.status === "RESOLVED" ||
+              detail.status === "RESOLVED_PENDING_CITIZEN_CONFIRMATION" ||
+              detail.status === "CLOSED") && (
+              <ActionButton variant="secondary" size="sm" onClick={() => setDisputeOpen(true)}>
+                Dispute &amp; Auto-Reopen
+              </ActionButton>
+            )}
         </div>
       </section>
+
+      {/* Side-by-Side Before / After Photo Verification */}
+      {detail.before_after_evidence &&
+        (detail.before_after_evidence.before.length > 0 ||
+          detail.before_after_evidence.after.length > 0) && (
+          <section
+            className="space-y-3 rounded-2xl border p-6"
+            style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-primary)" }}
+          >
+            <h2 className="font-display text-lg font-bold">
+              Before / After Resolution Verification
+            </h2>
+            <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
+              Compare officer photos before tapping Confirm Resolution or Dispute &amp; Auto-Reopen.
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2 rounded-xl border p-3" style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}>
+                <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>
+                  Before ({detail.before_after_evidence.before.length})
+                </p>
+                {detail.before_after_evidence.before.map((img) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    key={img.id}
+                    src={`${webEnv.apiBaseUrl}${img.download_url ?? ""}`}
+                    alt={`Before: ${img.original_filename}`}
+                    className="h-44 w-full rounded-lg border object-cover"
+                    style={{ borderColor: "var(--jm-border-subtle)" }}
+                  />
+                ))}
+              </div>
+              <div className="space-y-2 rounded-xl border p-3" style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}>
+                <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--jm-status-ok)" }}>
+                  After ({detail.before_after_evidence.after.length})
+                </p>
+                {detail.before_after_evidence.after.map((img) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    key={img.id}
+                    src={`${webEnv.apiBaseUrl}${img.download_url ?? ""}`}
+                    alt={`After: ${img.original_filename}`}
+                    className="h-44 w-full rounded-lg border object-cover"
+                    style={{ borderColor: "var(--jm-border-subtle)" }}
+                  />
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+      {/* Automated Notifications & Work Orders */}
+      {((detail.notifications && detail.notifications.length > 0) ||
+        (detail.work_orders && detail.work_orders.length > 0)) && (
+        <section
+          className="space-y-2.5 rounded-2xl border p-5 text-xs"
+          style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+        >
+          <h2 className="font-display text-base font-bold">Notifications &amp; Action Updates</h2>
+          {detail.notifications && detail.notifications.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {detail.notifications.slice(0, 8).map((n, idx) => (
+                <span
+                  key={`${n.event_type}-${n.channel}-${idx}`}
+                  className="rounded-full border px-2.5 py-0.5 font-semibold"
+                  style={{ borderColor: "var(--jm-border-subtle)" }}
+                >
+                  {n.channel}: {n.event_type.replace(/_/g, " ")} ({n.status})
+                </span>
+              ))}
+            </div>
+          )}
+          {detail.work_orders && detail.work_orders.length > 0 && (
+            <ul className="space-y-1 font-mono text-[11px]" style={{ color: "var(--jm-text-muted)" }}>
+              {detail.work_orders.slice(0, 4).map((w) => (
+                <li key={w.external_reference}>
+                  {w.external_reference} · {w.status} ({w.mock_mode ? "MOCK" : "LIVE"})
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {/* Evidence metadata */}
       {detail.evidence.length > 0 && (
@@ -418,8 +525,11 @@ export default function CitizenGrievanceDetailPage() {
         </div>
       </ModalPortal>
 
-      <ModalPortal open={disputeOpen} title="Raise Dispute" onClose={() => setDisputeOpen(false)}>
+      <ModalPortal open={disputeOpen} title="Dispute & Auto-Reopen Grievance" onClose={() => setDisputeOpen(false)}>
         <div className="space-y-3">
+          <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
+            Submitting a dispute automatically reopens your grievance, notifies the district officer, raises an escalation alert, and dispatches a webhook update.
+          </p>
           <textarea
             value={disputeReason}
             onChange={(e) => setDisputeReason(e.target.value)}
@@ -433,9 +543,10 @@ export default function CitizenGrievanceDetailPage() {
               onAction={async () => {
                 try {
                   await submitDemoDispute(detail.public_reference, disputeReason);
-                  showToast("success", "Dispute logged.");
+                  showToast("success", "Dispute filed — grievance automatically reopened!");
                   setDisputeOpen(false);
                   setDisputeReason("");
+                  await load();
                 } catch (err) {
                   showToast(
                     "error",
@@ -445,7 +556,7 @@ export default function CitizenGrievanceDetailPage() {
                 }
               }}
             >
-              Submit Dispute
+              Submit Dispute &amp; Reopen
             </ActionButton>
           </div>
         </div>

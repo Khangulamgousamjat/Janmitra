@@ -53,14 +53,24 @@ export interface CitizenGrievanceDetail {
   resolution_due_at: string | null;
   version: number;
   can_edit_or_withdraw: boolean;
+  can_confirm_or_dispute?: boolean;
   edit_window_expires_at: string | null;
   evidence: {
     id: string;
     original_filename: string;
     file_kind: string;
+    evidence_stage?: string;
     size_bytes: number;
     scan_status: string;
+    download_url?: string;
   }[];
+  before_after_evidence?: {
+    before: { id: string; original_filename: string; download_url?: string }[];
+    after: { id: string; original_filename: string; download_url?: string }[];
+  };
+  disputes?: { id: string; reason_text: string; status: string; created_at: string }[];
+  notifications?: { event_type: string; channel: string; status: string; created_at: string }[];
+  work_orders?: { external_reference: string; mock_mode: boolean; status: string }[];
   timeline: PublicTrackingTimelineItem[];
   clarifications: {
     id: string;
@@ -177,9 +187,29 @@ export const citizenService = {
   async submitDemoDispute(rawRef: string, reasonText: string) {
     NetworkService.requireOnline("submit dispute");
     const clean = sanitizeGrievanceId(rawRef);
-    return apiRequest<{ id: string; status: string }>(JANMITRA_API_PATHS.grievanceDisputes(clean), {
+    return apiRequest<{
+      id: string;
+      status: string;
+      grievance_status?: string;
+      reopened?: boolean;
+      version?: number;
+    }>(JANMITRA_API_PATHS.grievanceDisputes(clean), {
       method: "POST",
       body: { reason_text: reasonText },
+      idempotencyKey: makeIdempotencyKey(),
+    });
+  },
+
+  async confirmResolution(rawRef: string) {
+    NetworkService.requireOnline("confirm resolution");
+    const clean = sanitizeGrievanceId(rawRef);
+    return apiRequest<{
+      public_reference: string;
+      from_status: string;
+      status: string;
+      version: number;
+    }>(`${JANMITRA_API_PATHS.grievanceById(clean)}/confirm-resolution`, {
+      method: "POST",
       idempotencyKey: makeIdempotencyKey(),
     });
   },

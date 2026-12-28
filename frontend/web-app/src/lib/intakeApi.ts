@@ -90,7 +90,7 @@ export interface MissingDetailItem {
 
 export interface AdvisoryAnalysis {
   ai_status: string;
-  detected_language?: "en" | "hi" | "mr";
+  detected_language?: "en" | "hi" | "mr" | "hinglish";
   disclaimer: string;
   confirmation_required?: boolean;
   suggested_category_id: string | null;
@@ -255,7 +255,7 @@ export async function transcribeVoiceNote(
 
 export async function structureComplaintText(params: {
   raw_text: string;
-  language?: "en" | "hi" | "mr";
+  language?: "en" | "hi" | "mr" | "hinglish";
   address?: string;
   landmark?: string;
   taluka_code?: string | null;

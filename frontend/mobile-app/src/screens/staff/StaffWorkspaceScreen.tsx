@@ -345,7 +345,17 @@ export function StaffWorkspaceScreen({
               renderItem={({ item }) => (
                 <Pressable
                   onPress={() => setSelectedRef(item.public_reference)}
-                  style={[styles.rowCard, { backgroundColor: colors.surface, borderColor: item.sensitive ? colors.statusDangerBorder : colors.borderSubtle }]}
+                  style={[
+                    styles.rowCard,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: item.has_sla_alert
+                        ? colors.statusWarningBorder
+                        : item.sensitive
+                          ? colors.statusDangerBorder
+                          : colors.borderSubtle,
+                    },
+                  ]}
                 >
                   <View style={styles.rowCol}>
                     <View style={styles.rowTop}>
@@ -357,10 +367,40 @@ export function StaffWorkspaceScreen({
                           SENSITIVE
                         </Text>
                       )}
+                      {item.has_sla_alert && (
+                        <Text style={[styles.sensBadge, { color: colors.statusWarning, backgroundColor: colors.statusWarningBg, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                          {item.sla_state === "BREACHED"
+                            ? "BREACHED"
+                            : item.active_escalations_count
+                              ? `ESC (${item.active_escalations_count})`
+                              : `${item.breach_risk_forecast ?? "RISK"}`}
+                        </Text>
+                      )}
                     </View>
                     <Text style={[styles.rowMeta, tabularNums, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
-                      {item.public_reference} · {item.department_name} · {item.priority}
+                      {`${item.public_reference} · ${item.department_name} · ${item.priority}`}
+                      {item.ai_confidence != null ? ` · ${Math.round(item.ai_confidence * 100)}%` : ""}
+                      {item.sentiment ? ` · ${item.sentiment}` : ""}
                     </Text>
+                    {item.incident_reference ? (
+                      <Text style={[styles.rowMeta, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                        {`Cluster ${item.incident_reference} (${item.incident_linked_count ?? 1} linked)`}
+                      </Text>
+                    ) : (item.duplicate_candidates_count ?? 0) > 0 ? (
+                      <Text style={[styles.rowMeta, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                        {`${item.duplicate_candidates_count} duplicate match(es)`}
+                      </Text>
+                    ) : null}
+                    {item.ai_summary ? (
+                      <Text numberOfLines={2} style={[styles.rowMeta, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                        {`AI: ${item.ai_summary}`}
+                      </Text>
+                    ) : null}
+                    {item.policy_gate_reason ? (
+                      <Text numberOfLines={1} style={[styles.rowMeta, { color: item.auto_close_blocked ? colors.statusDanger : colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                        {`Gate: ${item.policy_gate_reason}`}
+                      </Text>
+                    ) : null}
                   </View>
                   <Feather name="chevron-right" size={18} color={colors.textMuted} />
                 </Pressable>

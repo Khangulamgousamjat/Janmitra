@@ -18,8 +18,21 @@ export interface StaffQueueItem {
   priority: string;
   sensitive: boolean;
   identity_hiding: boolean;
+  auto_close_blocked?: boolean;
   department_name: string;
   resolution_due_at: string | null;
+  sla_state?: string | null;
+  breach_risk_forecast?: string | null;
+  active_escalations_count?: number;
+  has_sla_alert?: boolean;
+  ai_summary?: string | null;
+  sentiment?: string | null;
+  ai_confidence?: number | null;
+  policy_gate_decision?: string | null;
+  policy_gate_reason?: string | null;
+  duplicate_candidates_count?: number;
+  incident_reference?: string | null;
+  incident_linked_count?: number;
 }
 
 export interface StaffGrievanceDetail {
@@ -75,10 +88,22 @@ export const staffService = {
     return res.data;
   },
 
-  async fetchQueue(params: { search?: string; status?: string; signal?: AbortSignal }) {
+  async fetchQueue(params: {
+    search?: string;
+    status?: string;
+    sensitiveOnly?: boolean;
+    slaAlertOnly?: boolean;
+    duplicateOnly?: boolean;
+    reopenedOnly?: boolean;
+    signal?: AbortSignal;
+  }) {
     const qs = new URLSearchParams();
     if (params.search?.trim()) qs.set("search", params.search.trim());
     if (params.status?.trim()) qs.set("status", params.status.trim());
+    if (params.sensitiveOnly) qs.set("sensitive_only", "true");
+    if (params.slaAlertOnly) qs.set("sla_alert_only", "true");
+    if (params.duplicateOnly) qs.set("duplicate_only", "true");
+    if (params.reopenedOnly) qs.set("reopened_only", "true");
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return apiRequest<{ items: StaffQueueItem[]; total: number }>(
       `${JANMITRA_API_PATHS.officerQueue}${suffix}`,

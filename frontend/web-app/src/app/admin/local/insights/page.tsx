@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
+import { DistrictHotspotMap, type HotspotAreaItem } from "@/components/admin/DistrictHotspotMap";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
@@ -46,7 +47,7 @@ interface IncidentGroupRow {
 /** Lead-only privacy-safe area counts, multi-factor duplicate candidates & root IncidentGroups. */
 export default function LocalInsightsPage() {
   const { showToast } = useAppUi();
-  const [areas, setAreas] = useState<{ area_name: string; grievance_count: number }[]>([]);
+  const [areas, setAreas] = useState<HotspotAreaItem[]>([]);
   const [dups, setDups] = useState<DupCandidateRow[]>([]);
   const [incidents, setIncidents] = useState<IncidentGroupRow[]>([]);
   const [notifyDrafts, setNotifyDrafts] = useState<Record<string, string>>({});
@@ -58,7 +59,7 @@ export default function LocalInsightsPage() {
     try {
       const [dash, m, d, inc] = await Promise.all([
         apiRequest<{ permissions: string[] }>("/api/v1/officer/dashboard"),
-        apiRequest<{ items: { area_name: string; grievance_count: number }[] }>("/api/v1/officer/map-summary"),
+        apiRequest<{ items: HotspotAreaItem[] }>("/api/v1/officer/map-summary"),
         apiRequest<{ items: DupCandidateRow[] }>("/api/v1/officer/duplicate-candidates"),
         apiRequest<{ items: IncidentGroupRow[] }>("/api/v1/officer/incidents"),
       ]);
@@ -91,6 +92,7 @@ export default function LocalInsightsPage() {
         <SkeletonCard />
       ) : (
         <div className="space-y-4">
+          <DistrictHotspotMap areas={areas} />
           <div className="grid gap-4 md:grid-cols-2">
             <section className="rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
               <h2 className="font-display text-lg font-bold">Aggregated Counts by Area</h2>

@@ -15,10 +15,12 @@ from app.db.enums import (
     ActorType,
     DisputeStatus,
     GrievanceStatus,
+    NotificationChannel,
     SubmissionMode,
 )
 from app.models.governance import AuditEvent
 from app.models.grievance import (
+    Assignment,
     CitizenDispute,
     CitizenFeedback,
     Grievance,
@@ -29,7 +31,14 @@ from app.models.grievance import (
 )
 from app.models.identity import Department, User
 from app.models.reference import Category
-from app.models.workflow import ClarificationRequest, ClarificationResponse, EvidenceFile
+from app.models.workflow import (
+    ClarificationRequest,
+    ClarificationResponse,
+    Escalation,
+    EvidenceFile,
+    Notification,
+    WorkOrder,
+)
 
 
 def sanitize_public_ref(raw: str) -> str:
@@ -240,6 +249,40 @@ def get_citizen_grievance_detail(db: Session, *, user: User, raw_ref: str) -> di
             }
         )
     feedback = db.scalar(select(CitizenFeedback).where(CitizenFeedback.grievance_id == grv.id))
+    disputes = db.scalars(
+        select(CitizenDispute)
+        .where(CitizenDispute.grievance_id == grv.id)
+        .order_by(CitizenDispute.created_at.desc())
+    ).all()
+    notifs = db.scalars(
+        select(Notification)
+        .where(Notification.grievance_id == grv.id)
+        .order_by(Notification.created_at.desc())
+        .limit(12)
+    ).all()
+    work_orders = db.scalars(
+        select(WorkOrder)
+        .where(WorkOrder.grievance_id == grv.id)
+        .order_by(WorkOrder.created_at.desc())
+        .limit(8)
+    ).all()
+
+    evidence_items = [
+        {
+            "id": str(u.id),
+            "original_filename": u.original_filename,
+            "file_kind": u.file_kind.value,
+            "evidence_stage": u.evidence_stage.value,
+            "size_bytes": u.size_bytes,
+            "scan_status": u.scan_status.value,
+            "download_url": (
+                f"/api/v1/grievances/{grv.public_reference}/evidence/{u.id}/content"
+            ),
+        }
+        for u in uploads
+    ]
+    before_items = [e for e in evidence_items if e["evidence_stage"] == "RESOLUTION_BEFORE"]
+    after_items = [e for e in evidence_items if e["evidence_stage"] == "RESOLUTION_AFTER"]
 
     # Phase 9 note: filter out internal staff-only reason_text before showing to citizens
     return {
@@ -255,21 +298,18 @@ def get_citizen_grievance_detail(db: Session, *, user: User, raw_ref: str) -> di
         "resolution_due_at": ensure_utc(sla.resolution_due_at).isoformat() if sla else None,
         "version": grv.version,
         "can_edit_or_withdraw": _can_edit_now(grv, now),
+        "can_confirm_or_dispute": grv.status
+        in {
+            GrievanceStatus.RESOLVED,
+            GrievanceStatus.RESOLVED_PENDING_CITIZEN_CONFIRMATION,
+        },
         "edit_window_expires_at": (
             ensure_utc(grv.edit_window_expires_at).isoformat()
             if grv.edit_window_expires_at
             else None
         ),
-        "evidence": [
-            {
-                "id": str(u.id),
-                "original_filename": u.original_filename,
-                "file_kind": u.file_kind.value,
-                "size_bytes": u.size_bytes,
-                "scan_status": u.scan_status.value,
-            }
-            for u in uploads
-        ],
+        "evidence": evidence_items,
+        "before_after_evidence": {"before": before_items, "after": after_items},
         "timeline": [
             {
                 "status": h.to_status.value,
@@ -279,6 +319,32 @@ def get_citizen_grievance_detail(db: Session, *, user: User, raw_ref: str) -> di
             for h in history
         ],
         "clarifications": clar_payload,
+        "disputes": [
+            {
+                "id": str(d.id),
+                "reason_text": d.reason_text,
+                "status": d.status.value,
+                "created_at": ensure_utc(d.created_at).isoformat(),  # type: ignore[union-attr]
+            }
+            for d in disputes
+        ],
+        "notifications": [
+            {
+                "event_type": n.event_type,
+                "channel": n.channel.value,
+                "status": n.status,
+                "created_at": ensure_utc(n.created_at).isoformat(),  # type: ignore[union-attr]
+            }
+            for n in notifs
+        ],
+        "work_orders": [
+            {
+                "external_reference": w.external_reference,
+                "mock_mode": w.mock_mode,
+                "status": w.status,
+            }
+            for w in work_orders
+        ],
         "feedback": (
             {"rating": feedback.rating, "comment": feedback.comment} if feedback else None
         ),
@@ -528,6 +594,7 @@ def create_demo_dispute(
     user: User,
     raw_ref: str,
     reason_text: str,
+    correlation_id: str = "dispute-auto-reopen",
 ) -> dict[str, Any]:
     if get_settings().app_profile != "hackfusion_demo":
         raise AppError(
@@ -537,15 +604,230 @@ def create_demo_dispute(
         )
     grv = _get_grievance_by_ref(db, raw_ref)
     _assert_citizen_owner(grv, user)
+    if grv.status not in {
+        GrievanceStatus.RESOLVED,
+        GrievanceStatus.RESOLVED_PENDING_CITIZEN_CONFIRMATION,
+        GrievanceStatus.CLOSED,
+    }:
+        raise AppError(
+            message="Only resolved or closed grievances can be disputed to reopen.",
+            error_code=ErrorCode.POLICY_CONFLICT,
+            status_code=409,
+        )
+
+    now = datetime.now(UTC)
+    clean_reason = reason_text.strip()
+    prev_status = grv.status
+
     dispute = CitizenDispute(
         grievance_id=grv.id,
         raised_by_user_id=user.id,
-        reason_text=reason_text.strip(),
+        reason_text=clean_reason,
         status=DisputeStatus.OPEN,
     )
     db.add(dispute)
+
+    # Automatic dispute reopen loop (Part E):
+    # RESOLVED/CLOSED -> REOPENED + Escalation + WorkOrder webhook + Staff alert + WA simulation
+    grv.status = GrievanceStatus.REOPENED
+    grv.version = int(grv.version or 1) + 1
+
+    db.add(
+        GrievanceStatusHistory(
+            grievance_id=grv.id,
+            from_status=prev_status,
+            to_status=GrievanceStatus.REOPENED,
+            actor_type=ActorType.CITIZEN,
+            actor_id=user.id,
+            reason_code="CITIZEN_DISPUTE_AUTO_REOPEN",
+            reason_text=f"Disputed by citizen — auto-reopened: {clean_reason[:300]}",
+            created_at=now,
+        )
+    )
+    db.add(
+        Escalation(
+            grievance_id=grv.id,
+            escalation_type="CITIZEN_DISPUTE_REOPEN",
+            from_scope="CITIZEN_REVIEW",
+            to_scope="DISTRICT_LEAD",
+            trigger_rule="DISPUTE-AUTO-REOPEN-LOOP",
+            status="OPEN",
+            detected_at=now,
+        )
+    )
+    db.add(
+        AuditEvent(
+            actor_type=ActorType.CITIZEN,
+            actor_id=user.id,
+            action="CITIZEN_DISPUTE_AUTO_REOPEN",
+            entity_type="grievance",
+            entity_id=str(grv.id),
+            before_json={"status": prev_status.value},
+            after_json={"status": GrievanceStatus.REOPENED.value, "dispute_reason": clean_reason},
+            reason=clean_reason,
+            correlation_id=correlation_id,
+            outcome="SUCCESS",
+        )
+    )
+
+    active_asn = db.scalar(
+        select(Assignment)
+        .where(Assignment.grievance_id == grv.id, Assignment.active.is_(True))
+        .limit(1)
+    )
+    if active_asn is not None and active_asn.assignee_user_id is not None:
+        db.add(
+            Notification(
+                user_id=active_asn.assignee_user_id,
+                grievance_id=grv.id,
+                event_type="CITIZEN_DISPUTE_REOPENED",
+                channel=NotificationChannel.IN_APP,
+                payload_safe_json={
+                    "public_reference": grv.public_reference,
+                    "status": "REOPENED",
+                },
+                status="PENDING",
+            )
+        )
+    db.add(
+        Notification(
+            user_id=user.id,
+            grievance_id=grv.id,
+            event_type="DISPUTE_REOPENED_CONFIRM",
+            channel=NotificationChannel.EMAIL,
+            payload_safe_json={"public_reference": grv.public_reference},
+            status="PENDING",
+        )
+    )
+
+    dept = db.get(Department, grv.department_id) if grv.department_id else None
+    from app.services.tool_dispatch_service import (
+        dispatch_whatsapp_simulation,
+        dispatch_workflow_webhook,
+    )
+
+    wo = dispatch_workflow_webhook(
+        db,
+        grv=grv,
+        department=dept,
+        action_type="DISPUTE_REOPENED",
+        correlation_id=correlation_id,
+        actor_type=ActorType.CITIZEN,
+    )
+    dispatch_whatsapp_simulation(
+        db,
+        grv=grv,
+        event_type="DISPUTE_REOPENED_WA",
+        message=(
+            f"JanMitra update: {grv.public_reference} has been automatically REOPENED "
+            "after your dispute and escalated to the district officer."
+        ),
+    )
     db.commit()
-    return {"id": str(dispute.id), "status": dispute.status.value}
+    return {
+        "id": str(dispute.id),
+        "status": dispute.status.value,
+        "grievance_status": grv.status.value,
+        "reopened": True,
+        "version": grv.version,
+        "work_order": wo,
+    }
+
+
+def confirm_citizen_resolution(
+    db: Session,
+    *,
+    user: User,
+    raw_ref: str,
+    note: str = "",
+    correlation_id: str = "citizen-confirm-close",
+) -> dict[str, Any]:
+    """Citizen explicitly confirms a resolution -> CLOSED + Audit + WorkOrder + WA/Email."""
+    grv = _get_grievance_by_ref(db, raw_ref)
+    _assert_citizen_owner(grv, user)
+    if grv.status not in {
+        GrievanceStatus.RESOLVED,
+        GrievanceStatus.RESOLVED_PENDING_CITIZEN_CONFIRMATION,
+    }:
+        raise AppError(
+            message="Only resolved grievances can be confirmed and closed.",
+            error_code=ErrorCode.POLICY_CONFLICT,
+            status_code=409,
+        )
+
+    now = datetime.now(UTC)
+    prev_status = grv.status
+    clean_note = note.strip() or "Citizen confirmed resolution satisfied."
+    grv.status = GrievanceStatus.CLOSED
+    grv.version = int(grv.version or 1) + 1
+
+    db.add(
+        GrievanceStatusHistory(
+            grievance_id=grv.id,
+            from_status=prev_status,
+            to_status=GrievanceStatus.CLOSED,
+            actor_type=ActorType.CITIZEN,
+            actor_id=user.id,
+            reason_code="CITIZEN_CONFIRMED_RESOLUTION",
+            reason_text=clean_note,
+            created_at=now,
+        )
+    )
+    db.add(
+        AuditEvent(
+            actor_type=ActorType.CITIZEN,
+            actor_id=user.id,
+            action="CITIZEN_CONFIRMED_RESOLUTION",
+            entity_type="grievance",
+            entity_id=str(grv.id),
+            before_json={"status": prev_status.value},
+            after_json={"status": GrievanceStatus.CLOSED.value},
+            reason=clean_note,
+            correlation_id=correlation_id,
+            outcome="SUCCESS",
+        )
+    )
+    db.add(
+        Notification(
+            user_id=user.id,
+            grievance_id=grv.id,
+            event_type="RESOLUTION_CONFIRMED_CLOSED",
+            channel=NotificationChannel.EMAIL,
+            payload_safe_json={"public_reference": grv.public_reference},
+            status="PENDING",
+        )
+    )
+    dept = db.get(Department, grv.department_id) if grv.department_id else None
+    from app.services.tool_dispatch_service import (
+        dispatch_whatsapp_simulation,
+        dispatch_workflow_webhook,
+    )
+
+    wo = dispatch_workflow_webhook(
+        db,
+        grv=grv,
+        department=dept,
+        action_type="RESOLUTION_CONFIRMED",
+        correlation_id=correlation_id,
+        actor_type=ActorType.CITIZEN,
+    )
+    dispatch_whatsapp_simulation(
+        db,
+        grv=grv,
+        event_type="RESOLUTION_CONFIRMED_WA",
+        message=(
+            f"Thank you! Grievance {grv.public_reference} is now confirmed CLOSED. "
+            "You can share your rating anytime."
+        ),
+    )
+    db.commit()
+    return {
+        "public_reference": grv.public_reference,
+        "from_status": prev_status.value,
+        "status": grv.status.value,
+        "version": grv.version,
+        "work_order": wo,
+    }
 
 
 def build_export_report(

@@ -11,6 +11,7 @@ import { Conflict409Banner } from "@/components/ui/Conflict409Banner";
 import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
 import { ApiClientError, apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
+import { webEnv } from "@/lib/env";
 
 interface RagPrecedent {
   source_record_id: string;
@@ -57,6 +58,10 @@ interface StaffDetailPayload {
   };
   internal_notes: { id: string; body: string; created_at: string }[];
   clarifications: { id: string; question: string; status: string }[];
+  before_after_evidence?: {
+    before: { id: string; original_filename: string; download_url: string }[];
+    after: { id: string; original_filename: string; download_url: string }[];
+  };
   work_orders?: {
     external_reference: string;
     mock_mode: boolean;
@@ -295,6 +300,85 @@ export default function StaffGrievanceDetailPage() {
             </ul>
           </div>
         )}
+      </section>
+
+      {/* Before / After Resolution Photo Verification */}
+      <section className="space-y-3 rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
+        <div>
+          <h2 className="font-display text-base font-bold">Before / After Resolution Verification</h2>
+          <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
+            Upload JPG/PNG proof so the citizen can visually compare before confirming closure.
+          </p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {(["RESOLUTION_BEFORE", "RESOLUTION_AFTER"] as const).map((stage) => {
+            const label = stage === "RESOLUTION_BEFORE" ? "Before Photo" : "After Photo";
+            const items =
+              stage === "RESOLUTION_BEFORE"
+                ? detail.before_after_evidence?.before ?? []
+                : detail.before_after_evidence?.after ?? [];
+            return (
+              <div key={stage} className="space-y-2 rounded-xl border p-3" style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--jm-primary)" }}>
+                    {label} ({items.length})
+                  </span>
+                  <label className="inline-flex min-h-8 cursor-pointer items-center rounded-full border px-3 text-[11px] font-bold" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-strong)" }}>
+                    <span>Upload {label}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png"
+                      className="sr-only"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        try {
+                          const fd = new FormData();
+                          fd.append("file", file);
+                          const resp = await fetch(
+                            `${webEnv.apiBaseUrl}/api/v1/officer/grievances/${encodeURIComponent(detail.public_reference)}/resolution-evidence?stage=${stage}`,
+                            {
+                              method: "POST",
+                              credentials: "include",
+                              headers: readCsrfCookie()
+                                ? { "X-CSRF-Token": readCsrfCookie()! }
+                                : {},
+                              body: fd,
+                            },
+                          );
+                          if (!resp.ok) throw new Error("Upload rejected.");
+                          showToast("success", `${label} uploaded.`);
+                          await load();
+                        } catch (err) {
+                          showToast("error", err instanceof Error ? err.message : "Upload failed.");
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+                {items.length === 0 ? (
+                  <p className="text-[11px]" style={{ color: "var(--jm-text-muted)" }}>
+                    No {label.toLowerCase()} uploaded yet.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    {items.map((img) => (
+                      <div key={img.id} className="overflow-hidden rounded-lg border" style={{ borderColor: "var(--jm-border-subtle)" }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={`${webEnv.apiBaseUrl}${img.download_url}`}
+                          alt={`${label}: ${img.original_filename}`}
+                          className="h-28 w-full object-cover"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       {/* Work Orders, Webhooks & Multi-Channel Updates */}

@@ -22,7 +22,7 @@ class StructureIntakeRequest(BaseModel):
     """Conversational raw voice/text complaint -> structured draft (pre-submission)."""
 
     raw_text: str = Field(min_length=4, max_length=5000)
-    language: str | None = Field(default=None, pattern="^(en|hi|mr)$")
+    language: str | None = Field(default=None, pattern="^(en|hi|mr|hinglish)$")
     address: str = Field(default="", max_length=500)
     landmark: str = Field(default="", max_length=240)
     taluka_code: str | None = Field(default=None, max_length=80)

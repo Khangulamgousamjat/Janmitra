@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, ImagePlus, Search, ShieldCheck, UserCheck } from "lucide-react";
+import { ArrowUpRight, ImagePlus, MessageSquare, Search, ShieldCheck, UserCheck } from "lucide-react";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 
 const ENTRY_COPY = {
@@ -229,6 +229,41 @@ export function PortalEntryHub() {
             <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </div>
+      </div>
+
+      {/* Citizen Chat Portal Banner (Voice + EN / Hindi / Marathi / Hinglish) */}
+      <div
+        className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-5"
+        style={{
+          backgroundColor: "var(--jm-surface)",
+          borderColor: "var(--jm-primary)",
+          boxShadow: "var(--jm-shadow-sm)",
+        }}
+      >
+        <div className="flex min-w-0 items-center gap-3.5">
+          <span
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white"
+            style={{ backgroundColor: "var(--jm-primary)" }}
+          >
+            <MessageSquare className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h3 className="font-display text-base font-extrabold">
+              Citizen Chat Assistant · Voice &amp; Multilingual
+            </h3>
+            <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
+              Submit or track complaints in chat — English, हिंदी, मराठी &amp; Hinglish supported.
+            </p>
+          </div>
+        </div>
+        <Link
+          href="/chat"
+          className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-5 text-sm font-semibold text-white transition-opacity hover:opacity-95"
+          style={{ backgroundColor: "var(--jm-primary)" }}
+        >
+          <span>Open Chat Portal</span>
+          <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+        </Link>
       </div>
     </section>
   );

@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -18,9 +18,11 @@ from app.core.security import ensure_utc
 from app.db.enums import (
     ActorType,
     AssignmentType,
+    EvidenceStage,
     GrievanceStatus,
     NotificationChannel,
     PriorityLevel,
+    ProcessingStatus,
     ReviewState,
     RoleCode,
     SlaState,
@@ -29,6 +31,7 @@ from app.db.session import get_db
 from app.models.ai import (
     AiAgentStep,
     AiRecommendation,
+    AiRun,
     DuplicateCandidate,
     IncidentGrievanceLink,
     IncidentGroup,
@@ -60,6 +63,31 @@ from app.models.workflow import (
     WorkOrder,
 )
 from app.services.citizen_service import sanitize_public_ref
+from app.services.storage_service import (
+    detect_file_kind_from_bytes,
+    scan_bytes_for_malware,
+    store_private_evidence_bytes,
+)
+
+# Privacy-safe aggregated Nanded district taluka centroids (NO exact citizen GPS pins!).
+_NANDED_TALUKA_HOTSPOT_COORDS: dict[str, tuple[float, float, float, float]] = {
+    "nanded": (19.1383, 77.3210, 42, 48),
+    "ardhapur": (19.2830, 77.3510, 46, 35),
+    "mudkhed": (19.1667, 77.5167, 56, 46),
+    "bhokar": (19.2167, 77.6667, 68, 40),
+    "umri": (19.0500, 77.6667, 67, 55),
+    "loha": (18.9667, 77.1167, 26, 60),
+    "kandhar": (18.8833, 77.2000, 32, 68),
+    "mukhed": (18.7000, 77.3667, 45, 80),
+    "degloor": (18.5500, 77.5833, 62, 89),
+    "biloli": (18.7667, 77.7333, 73, 72),
+    "dharmabad": (18.9000, 77.8500, 82, 63),
+    "naigaon": (18.8500, 77.5167, 55, 67),
+    "himayatnagar": (19.4500, 77.8167, 77, 23),
+    "hadgaon": (19.5000, 77.6667, 64, 18),
+    "kinwat": (19.6333, 78.2000, 90, 12),
+    "mahur": (19.8333, 77.9167, 78, 8),
+}
 
 local_admin_router = APIRouter(tags=["local_admin"])
 
@@ -181,6 +209,10 @@ def officer_queue(
     status: Annotated[str | None, Query()] = None,
     priority: Annotated[str | None, Query()] = None,
     search: Annotated[str | None, Query()] = None,
+    sensitive_only: Annotated[bool, Query()] = False,
+    sla_alert_only: Annotated[bool, Query()] = False,
+    duplicate_only: Annotated[bool, Query()] = False,
+    reopened_only: Annotated[bool, Query()] = False,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=50)] = 15,
 ) -> dict[str, Any]:
@@ -215,12 +247,13 @@ def officer_queue(
         rows = [
             r for r in rows if needle in r.public_reference.lower() or needle in r.title.lower()
         ]
+    if sensitive_only:
+        rows = [r for r in rows if r.sensitive or r.identity_hiding]
+    if reopened_only:
+        rows = [r for r in rows if r.status == GrievanceStatus.REOPENED]
 
-    start = max(0, (page - 1) * page_size)
-    page_rows = rows[start : start + page_size]
-
-    items: list[dict[str, Any]] = []
-    for r in page_rows:
+    enriched: list[dict[str, Any]] = []
+    for r in rows:
         dept = db.get(Department, r.department_id) if r.department_id else None
         sla = db.scalar(
             select(SlaInstance)
@@ -228,7 +261,96 @@ def officer_queue(
             .order_by(SlaInstance.started_at.desc())
             .limit(1)
         )
-        items.append(
+        rec = db.scalar(
+            select(AiRecommendation)
+            .where(AiRecommendation.grievance_id == r.id)
+            .order_by(AiRecommendation.id.desc())
+            .limit(1)
+        )
+        latest_run = db.scalar(
+            select(AiRun)
+            .where(AiRun.grievance_id == r.id)
+            .order_by(AiRun.started_at.desc())
+            .limit(1)
+        )
+        breach_risk = None
+        if latest_run is not None:
+            ps_step = db.scalar(
+                select(AiAgentStep).where(
+                    AiAgentStep.ai_run_id == latest_run.id,
+                    AiAgentStep.step_name == "priority_sla",
+                )
+            )
+            if ps_step and isinstance(ps_step.output_json, dict):
+                breach_risk = (ps_step.output_json.get("data") or {}).get("breach_risk_forecast")
+
+        dup_count = len(
+            db.scalars(
+                select(DuplicateCandidate.id).where(
+                    DuplicateCandidate.source_grievance_id == r.id
+                )
+            ).all()
+        )
+        inc_link = db.scalar(
+            select(IncidentGrievanceLink).where(
+                IncidentGrievanceLink.grievance_id == r.id,
+                IncidentGrievanceLink.active.is_(True),
+            )
+        )
+        inc_ref = None
+        inc_count = 0
+        if inc_link is not None:
+            inc_group = db.get(IncidentGroup, inc_link.incident_group_id)
+            if inc_group is not None:
+                inc_ref = inc_group.incident_reference
+                inc_count = len(
+                    db.scalars(
+                        select(IncidentGrievanceLink.id).where(
+                            IncidentGrievanceLink.incident_group_id == inc_group.id,
+                            IncidentGrievanceLink.active.is_(True),
+                        )
+                    ).all()
+                )
+
+        open_escs = db.scalars(
+            select(Escalation).where(
+                Escalation.grievance_id == r.id,
+                Escalation.status == "OPEN",
+            )
+        ).all()
+        sla_state_val = sla.state.value if sla else None
+        has_sla_alert = (
+            sla_state_val == SlaState.BREACHED.value
+            or len(open_escs) > 0
+            or breach_risk in {"HIGH", "CRITICAL"}
+        )
+
+        if sla_alert_only and not has_sla_alert:
+            continue
+        if duplicate_only and dup_count == 0 and inc_ref is None:
+            continue
+
+        pv = rec.proposed_value if rec and isinstance(rec.proposed_value, dict) else {}
+        pg_decision = str(
+            pv.get("policy_gate_decision")
+            or (
+                "SENSITIVE_NEVER_AUTO_CLOSE"
+                if r.sensitive
+                else ("HUMAN_REVIEW_REQUIRED" if r.identity_hiding else "ELIGIBLE_FOR_SAFE_ROUTING")
+            )
+        )
+        if r.sensitive:
+            pg_reason = (
+                "Sensitive category — auto-close permanently blocked; human review required."
+            )
+        elif r.identity_hiding:
+            pg_reason = "Identity-hiding safeguard active — human officer review mandatory."
+        elif pv.get("human_review_required"):
+            pg_reason = "Policy gate flagged for human review (confidence/master-sheet rule)."
+        else:
+            pg_reason = "Cleared Category Master policy gate."
+
+        enriched.append(
             {
                 "public_reference": r.public_reference,
                 "title": r.title,
@@ -240,15 +362,39 @@ def officer_queue(
                 "department_name": dept.name if dept else "Assigned Department",
                 "submitted_at": ensure_utc(r.submitted_at).isoformat() if r.submitted_at else None,
                 "resolution_due_at": ensure_utc(sla.resolution_due_at).isoformat() if sla else None,
+                "sla_state": sla_state_val,
+                "breach_risk_forecast": breach_risk,
+                "escalation_alerts": [
+                    {
+                        "type": e.escalation_type,
+                        "status": e.status,
+                        "trigger_rule": e.trigger_rule,
+                    }
+                    for e in open_escs
+                ],
+                "active_escalations_count": len(open_escs),
+                "has_sla_alert": has_sla_alert,
+                "ai_summary": rec.rationale_summary if rec else None,
+                "sentiment": pv.get("sentiment") or "NEUTRAL",
+                "ai_confidence": round(float(rec.confidence), 2) if rec else None,
+                "policy_gate_decision": pg_decision,
+                "policy_gate_reason": pg_reason,
+                "duplicate_candidates_count": dup_count,
+                "incident_reference": inc_ref,
+                "incident_linked_count": inc_count,
                 "version": r.version,
             }
         )
 
+    total = len(enriched)
+    start = max(0, (page - 1) * page_size)
+    page_items = enriched[start : start + page_size]
+
     return make_success_response(
         data={
             "scope_mode": "PERSONAL_ONLY" if personal_only else "SCOPED_LEAD",
-            "items": items,
-            "total": len(rows),
+            "items": page_items,
+            "total": total,
             "page": page,
             "page_size": page_size,
         },
@@ -512,10 +658,38 @@ def officer_grievance_detail(
                     "id": str(u.id),
                     "original_filename": u.original_filename,
                     "file_kind": u.file_kind.value,
+                    "evidence_stage": u.evidence_stage.value,
                     "scan_status": u.scan_status.value,
+                    "download_url": (
+                        f"/api/v1/grievances/{grv.public_reference}/evidence/{u.id}/content"
+                    ),
                 }
                 for u in uploads
             ],
+            "before_after_evidence": {
+                "before": [
+                    {
+                        "id": str(u.id),
+                        "original_filename": u.original_filename,
+                        "download_url": (
+                            f"/api/v1/grievances/{grv.public_reference}/evidence/{u.id}/content"
+                        ),
+                    }
+                    for u in uploads
+                    if u.evidence_stage == EvidenceStage.RESOLUTION_BEFORE
+                ],
+                "after": [
+                    {
+                        "id": str(u.id),
+                        "original_filename": u.original_filename,
+                        "download_url": (
+                            f"/api/v1/grievances/{grv.public_reference}/evidence/{u.id}/content"
+                        ),
+                    }
+                    for u in uploads
+                    if u.evidence_stage == EvidenceStage.RESOLUTION_AFTER
+                ],
+            },
             "ai_advisory": (
                 {
                     "recommendation_type": latest_rec.recommendation_type,
@@ -778,23 +952,163 @@ def search_mock_grievance_history(
     )
 
 
+@local_admin_router.post("/officer/grievances/{public_ref}/resolution-evidence", status_code=201)
+async def upload_resolution_evidence(
+    public_ref: str,
+    request: Request,
+    db: DbDep,
+    ctx: StaffDep,
+    stage: Annotated[str, Query(pattern="^(RESOLUTION_BEFORE|RESOLUTION_AFTER)$")],
+    file: UploadFile = File(...),  # noqa: B008
+) -> dict[str, Any]:
+    """Upload Before/After photo verification evidence (magic-byte checked & private)."""
+    ref = sanitize_public_ref(public_ref)
+    grv = db.scalar(select(Grievance).where(Grievance.public_reference == ref))
+    if grv is None:
+        raise AppError(
+            message="Grievance not found.",
+            error_code=ErrorCode.NOT_FOUND,
+            status_code=404,
+        )
+    content = await file.read()
+    filename = file.filename or "verification.jpg"
+    info = detect_file_kind_from_bytes(filename, content[:32])
+    if len(content) > info.max_bytes:
+        raise AppError(
+            message="File exceeds size cap.",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=413,
+        )
+    scan_status, q_reason = scan_bytes_for_malware(content)
+    suffix = f".{filename.rsplit('.', 1)[-1].lower()}" if "." in filename else ""
+    obj_key, sha256 = store_private_evidence_bytes(content, suffix)
+    ev = EvidenceFile(
+        grievance_id=grv.id,
+        uploaded_by_type=_actor_type_for_ctx(ctx),
+        uploaded_by_id=ctx.user.id,
+        evidence_stage=EvidenceStage(stage),
+        original_filename=filename[:255],
+        storage_object_key=obj_key,
+        mime_detected=info.mime_detected,
+        file_kind=info.file_kind,
+        size_bytes=len(content),
+        sha256=sha256,
+        scan_status=scan_status,
+        quarantine_reason=q_reason,
+        processing_status=ProcessingStatus.READY,
+    )
+    db.add(ev)
+    db.flush()
+    db.add(
+        AuditEvent(
+            actor_type=_actor_type_for_ctx(ctx),
+            actor_id=ctx.user.id,
+            action=f"UPLOAD_{stage}",
+            entity_type="grievance",
+            entity_id=str(grv.id),
+            after_json={"evidence_id": str(ev.id), "stage": stage, "mime": info.mime_detected},
+            correlation_id=_cid(request),
+            outcome="SUCCESS",
+        )
+    )
+    db.commit()
+    return make_success_response(
+        data={
+            "id": str(ev.id),
+            "original_filename": ev.original_filename,
+            "evidence_stage": stage,
+            "scan_status": scan_status.value,
+            "download_url": f"/api/v1/grievances/{grv.public_reference}/evidence/{ev.id}/content",
+        },
+        message="Before/after verification evidence uploaded.",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
 @local_admin_router.get("/officer/map-summary")
 def privacy_safe_map_summary(request: Request, db: DbDep, _ctx: ScopeLeadDep) -> dict[str, Any]:
-    """Aggregated jurisdiction counts ONLY — ZERO citizen names, phones, or exact GPS!"""
-    counts: dict[str, int] = {}
+    """Aggregated taluka hotspot summary ONLY — ZERO citizen names, phones, or exact GPS!"""
+    stats: dict[str, dict[str, Any]] = {}
     for grv in db.scalars(select(Grievance)).all():
         jur = db.get(Jurisdiction, grv.jurisdiction_id) if grv.jurisdiction_id else None
-        key = jur.name if jur else "Unmapped Area"
-        counts[key] = counts.get(key, 0) + 1
-    items = [{"area_name": k, "grievance_count": v} for k, v in sorted(counts.items())]
+        area_name = jur.name if jur else "Nanded"
+        bucket = stats.setdefault(
+            area_name,
+            {"grievance_count": 0, "open_escalations": 0, "incident_refs": set()},
+        )
+        bucket["grievance_count"] += 1
+        esc_cnt = len(
+            db.scalars(
+                select(Escalation.id).where(
+                    Escalation.grievance_id == grv.id,
+                    Escalation.status == "OPEN",
+                )
+            ).all()
+        )
+        bucket["open_escalations"] += esc_cnt
+        for lnk in db.scalars(
+            select(IncidentGrievanceLink).where(
+                IncidentGrievanceLink.grievance_id == grv.id,
+                IncidentGrievanceLink.active.is_(True),
+            )
+        ).all():
+            bucket["incident_refs"].add(str(lnk.incident_group_id))
+
+    # Build full 16-taluka Nanded hotspot map payload (zero exact citizen GPS pins!)
+    items: list[dict[str, Any]] = []
+    seen_low: set[str] = set()
+    for name, bucket in sorted(stats.items()):
+        low = name.strip().lower()
+        seen_low.add(low)
+        lat, lng, x_pct, y_pct = _NANDED_TALUKA_HOTSPOT_COORDS.get(
+            low, (19.1383, 77.3210, 42, 48)
+        )
+        cnt = bucket["grievance_count"]
+        intensity = (
+            "HOTSPOT"
+            if cnt >= 10
+            else ("HIGH" if cnt >= 5 else ("MEDIUM" if cnt >= 2 else "LOW"))
+        )
+        items.append(
+            {
+                "area_name": name,
+                "grievance_count": cnt,
+                "open_escalations": bucket["open_escalations"],
+                "incident_count": len(bucket["incident_refs"]),
+                "intensity": intensity,
+                "lat": lat,
+                "lng": lng,
+                "x_pct": x_pct,
+                "y_pct": y_pct,
+            }
+        )
+    for t_low, (lat, lng, x_pct, y_pct) in sorted(_NANDED_TALUKA_HOTSPOT_COORDS.items()):
+        if t_low in seen_low:
+            continue
+        items.append(
+            {
+                "area_name": t_low.title(),
+                "grievance_count": 0,
+                "open_escalations": 0,
+                "incident_count": 0,
+                "intensity": "NONE",
+                "lat": lat,
+                "lng": lng,
+                "x_pct": x_pct,
+                "y_pct": y_pct,
+            }
+        )
+
     return make_success_response(
         data={
             "items": items,
             "privacy_note": (
-                "Aggregated counts only — excludes citizen identity and exact coordinates."
+                "Aggregated taluka centroids only — excludes citizen identity "
+                "and exact coordinates."
             ),
         },
-        message="Privacy-safe map summary loaded.",
+        message="Privacy-safe GIS hotspot summary loaded.",
         correlation_id=_cid(request),
         schema_version=get_settings().schema_version,
     )

@@ -201,6 +201,28 @@ def assign_grievance(
             outcome="SUCCESS",
         )
     )
+    from app.services.tool_dispatch_service import (
+        dispatch_whatsapp_simulation,
+        dispatch_workflow_webhook,
+    )
+
+    wo = dispatch_workflow_webhook(
+        db,
+        grv=grv,
+        department=dept,
+        action_type=f"MANUAL_{a_type.value}_ASSIGN",
+        correlation_id=correlation_id,
+        actor_type=_actor_for_role(actor_role),
+    )
+    dispatch_whatsapp_simulation(
+        db,
+        grv=grv,
+        event_type="ASSIGNED_WA",
+        message=(
+            f"JanMitra update: {grv.public_reference} has been assigned to "
+            f"{dept.name} ({assignee.display_name})."
+        ),
+    )
     db.commit()
     return {
         "assignment_id": str(asn.id),
@@ -208,6 +230,7 @@ def assign_grievance(
         "status": grv.status.value,
         "version": grv.version,
         "assignment_type": a_type.value,
+        "work_order": wo,
     }
 
 
@@ -428,8 +451,20 @@ def apply_staff_action(
         )
     )
     # Simulated real-time WhatsApp channel update (zero PII)
-    from app.services.tool_dispatch_service import dispatch_whatsapp_simulation
+    from app.services.tool_dispatch_service import (
+        dispatch_whatsapp_simulation,
+        dispatch_workflow_webhook,
+    )
 
+    dept_obj = db.get(Department, grv.department_id) if grv.department_id else None
+    wo = dispatch_workflow_webhook(
+        db,
+        grv=grv,
+        department=dept_obj,
+        action_type=f"STATUS_{target_status.value}",
+        correlation_id=correlation_id,
+        actor_type=_actor_for_role(actor_role),
+    )
     dispatch_whatsapp_simulation(
         db,
         grv=grv,
@@ -487,6 +522,7 @@ def apply_staff_action(
         "from_status": prev_status.value,
         "status": target_status.value,
         "version": grv.version,
+        "work_order": wo,
     }
 
 
@@ -724,6 +760,21 @@ def run_idempotent_sla_escalations(db: Session, *, correlation_id: str) -> dict[
                     predictive_count += 1
                     grv_obj = db.get(Grievance, sla.grievance_id)
                     if grv_obj is not None:
+                        from app.services.tool_dispatch_service import dispatch_workflow_webhook
+
+                        dept_p = (
+                            db.get(Department, grv_obj.department_id)
+                            if grv_obj.department_id
+                            else None
+                        )
+                        dispatch_workflow_webhook(
+                            db,
+                            grv=grv_obj,
+                            department=dept_p,
+                            action_type="SLA_PREDICTIVE_ESCALATION",
+                            correlation_id=correlation_id,
+                            actor_type=ActorType.AI_SYSTEM,
+                        )
                         _notify_supervisors_email(
                             db,
                             subject=f"JanMitra Predictive SLA Alert — {grv_obj.public_reference}",
@@ -832,6 +883,21 @@ def run_idempotent_sla_escalations(db: Session, *, correlation_id: str) -> dict[
                     outcome="SUCCESS",
                 )
             )
+            grv_b = db.get(Grievance, sla.grievance_id)
+            if grv_b is not None:
+                from app.services.tool_dispatch_service import dispatch_workflow_webhook
+
+                dept_b = (
+                    db.get(Department, grv_b.department_id) if grv_b.department_id else None
+                )
+                dispatch_workflow_webhook(
+                    db,
+                    grv=grv_b,
+                    department=dept_b,
+                    action_type="SLA_BREACH_ESCALATION",
+                    correlation_id=correlation_id,
+                    actor_type=ActorType.SYSTEM,
+                )
             escalated_count += 1
 
     db.commit()

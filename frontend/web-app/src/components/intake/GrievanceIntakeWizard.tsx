@@ -309,7 +309,9 @@ export function GrievanceIntakeWizard({
   };
 
   const applyStructuredSuggestions = (res: AdvisoryAnalysis) => {
-    if (res.detected_language) setIssueLanguage(res.detected_language);
+    if (res.detected_language) {
+      setIssueLanguage(res.detected_language === "hinglish" ? "hi" : res.detected_language);
+    }
     if (res.suggested_category_id) setCategoryId(res.suggested_category_id);
     if (res.suggested_title) setTitle(res.suggested_title);
     if (res.ai_summary) {
