@@ -5,8 +5,10 @@ import LocalAdminDashboardPage from "@/app/admin/local/page";
 import { AppUiProvider } from "@/components/providers/AppUiProvider";
 import { ToastHost } from "@/components/ui/ToastHost";
 
+import { clearCsrfToken } from "@/lib/csrfStore";
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/admin/local",
   useParams: () => ({ id: "GRV-2026-TEST01" }),
 }));
@@ -23,14 +25,30 @@ function renderWithUi(ui: React.ReactElement) {
 describe("Phase 10 District / Municipal Admin Workspace (/admin/local)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    clearCsrfToken();
   });
 
   it("displays Personal KPIs Only badge for worker-scoped accounts", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async () =>
-          new Response(
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("/api/v1/auth/me")) {
+          return new Response(
+            JSON.stringify({
+              status: "success",
+              data: {
+                csrf_token: "csrf-w1",
+                user: {
+                  display_name: "Worker One",
+                  role: "district_municipal_admin",
+                  workspace_path: "/admin/local",
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(
             JSON.stringify({
               status: "success",
               data: {
@@ -43,8 +61,8 @@ describe("Phase 10 District / Municipal Admin Workspace (/admin/local)", () => {
               metadata: { correlation_id: "c1", schema_version: "v1" },
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
-          ),
-      ),
+          );
+      }),
     );
 
     renderWithUi(<LocalAdminDashboardPage />);
@@ -55,9 +73,24 @@ describe("Phase 10 District / Municipal Admin Workspace (/admin/local)", () => {
   it("shows Recommend Rejection (NOT Approve Rejection or Assign) for worker accounts", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async () =>
-          new Response(
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("/api/v1/auth/me")) {
+          return new Response(
+            JSON.stringify({
+              status: "success",
+              data: {
+                csrf_token: "csrf-w1",
+                user: {
+                  display_name: "Worker One",
+                  role: "district_municipal_admin",
+                  workspace_path: "/admin/local",
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(
             JSON.stringify({
               status: "success",
               data: {
@@ -81,8 +114,8 @@ describe("Phase 10 District / Municipal Admin Workspace (/admin/local)", () => {
               metadata: { correlation_id: "c2", schema_version: "v1" },
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
-          ),
-      ),
+          );
+      }),
     );
 
     renderWithUi(<StaffGrievanceDetailPage />);

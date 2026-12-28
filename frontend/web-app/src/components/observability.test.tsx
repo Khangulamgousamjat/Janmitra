@@ -3,6 +3,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { AppUiProvider } from "@/components/providers/AppUiProvider";
 import AgentObservabilityPage from "@/app/admin/observability/page";
 
+import { clearCsrfToken } from "@/lib/csrfStore";
+
 vi.mock("next/navigation", () => ({
   usePathname: () => "/admin/observability",
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
@@ -11,10 +13,27 @@ vi.mock("next/navigation", () => ({
 
 describe("AgentObservabilityPage legacy v1 AiRun safety", () => {
   it("renders legacy v1 AiRun rows missing decision/forecast_factors without crashing", async () => {
+    clearCsrfToken();
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+        if (url.includes("/api/v1/auth/me")) {
+          return new Response(
+            JSON.stringify({
+              status: "success",
+              data: {
+                csrf_token: "csrf-obs",
+                user: {
+                  display_name: "Main Admin",
+                  role: "developer_main_admin",
+                  workspace_path: "/admin/main",
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
         if (url.includes("/api/v1/agents/status")) {
           return new Response(
             JSON.stringify({

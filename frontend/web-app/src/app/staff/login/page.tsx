@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { isValidEmail } from "@janmitra/shared";
-import { ArrowLeft, Lock } from "lucide-react";
+import { ArrowLeft, Clock, Lock } from "lucide-react";
 import { OtpCodeInput } from "@/components/auth/OtpCodeInput";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { AshokaChakraBackdrop } from "@/components/brand/AshokaChakraBackdrop";
@@ -24,6 +24,7 @@ import {
   verifyOtp,
 } from "@/lib/authApi";
 import { STAFF_LOGIN_COPY } from "@/lib/i18nCopy";
+import { sanitizeNextPath } from "@/lib/safeRedirect";
 
 function formatMmSs(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60);
@@ -38,10 +39,13 @@ function formatMmSs(totalSeconds: number): string {
  * - Mandatory single-use Email OTP MFA on EVERY login
  * - Live tabular-nums mm:ss lockout countdown when server returns 423
  */
-export default function StaffLoginPage() {
+function StaffLoginContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { locale, showToast } = useAppUi();
   const c = STAFF_LOGIN_COPY[locale];
+  const nextPath = sanitizeNextPath(searchParams.get("next"));
+  const isIdleLogout = searchParams.get("reason") === "idle";
 
   const [step, setStep] = useState<"credentials" | "mfa">("credentials");
   const [officialEmail, setOfficialEmail] = useState("");
@@ -123,9 +127,9 @@ export default function StaffLoginPage() {
         purpose: "STAFF_LOGIN_MFA",
         otp,
       });
-      const target = res.data?.user?.workspace_path ?? "/profile/security";
+      const target = nextPath ?? res.data?.user?.workspace_path ?? "/profile/security";
       showToast("success", "Official session verified.");
-      router.push(target);
+      router.replace(target);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invalid MFA code.");
       throw err;
@@ -166,6 +170,23 @@ export default function StaffLoginPage() {
           <p lang={locale} className="mt-3 text-xs leading-relaxed" style={{ color: "var(--jm-text-muted)" }}>
             {c.desc}
           </p>
+
+          {isIdleLogout && (
+            <div
+              role="status"
+              className="mt-4 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold"
+              style={{
+                backgroundColor: "var(--jm-status-warn-bg)",
+                borderColor: "var(--jm-status-warn-border)",
+                color: "var(--jm-status-warn)",
+              }}
+            >
+              <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                You were signed out after 30 minutes of inactivity. Sign in again to continue.
+              </span>
+            </div>
+          )}
 
           {lockoutSeconds > 0 && (
             <div
@@ -420,5 +441,13 @@ export default function StaffLoginPage() {
         )}
       </ModalPortal>
     </div>
+  );
+}
+
+export default function StaffLoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-dvh" style={{ backgroundColor: "var(--jm-bg-cream)" }} />}>
+      <StaffLoginContent />
+    </Suspense>
   );
 }

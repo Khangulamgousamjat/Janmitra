@@ -69,7 +69,9 @@ WORKSPACE_BY_ROLE: dict[RoleCode, str] = {
     RoleCode.DEVELOPER_MAIN_ADMIN: "/admin/main",
 }
 
-SESSION_TTL_DAYS = 7
+STAFF_SESSION_TTL_DAYS = 7
+CITIZEN_SESSION_TTL_DAYS = 365
+SESSION_TTL_DAYS = STAFF_SESSION_TTL_DAYS
 MAX_OTP_ATTEMPTS = 5
 
 GoogleTokenVerifier = Callable[[str], dict[str, Any]]
@@ -218,6 +220,10 @@ def build_user_profile(db: Session, user: User) -> dict[str, Any]:
 def _issue_session(db: Session, user: User, device_label: str) -> IssuedSession:
     settings = get_settings()
     now = datetime.now(UTC)
+    role_code = resolve_primary_role(db, user.id)
+    ttl_days = (
+        CITIZEN_SESSION_TTL_DAYS if role_code == RoleCode.CITIZEN else STAFF_SESSION_TTL_DAYS
+    )
     raw_token = generate_opaque_token(32)
     token_hash = hmac_sha256_hex(settings.app_secret_key, f"sess:{raw_token}")
     csrf_token = derive_csrf_token(settings.app_secret_key, raw_token)
@@ -228,7 +234,7 @@ def _issue_session(db: Session, user: User, device_label: str) -> IssuedSession:
         refresh_token_hash=token_hash,
         issued_at=now,
         last_active_at=now,
-        expires_at=now + timedelta(days=SESSION_TTL_DAYS),
+        expires_at=now + timedelta(days=ttl_days),
     )
     db.add(sess)
     db.flush()

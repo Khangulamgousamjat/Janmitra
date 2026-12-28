@@ -217,9 +217,11 @@ export function PermissionDeniedState({
 /** 9. HTTP 401 session-expired modal preserving safe local drafts. */
 export function SessionExpiredDialog({
   visible,
+  message = "Your session has expired. Please sign in again to continue. Any safe local draft has been preserved.",
   onSignIn,
 }: {
   visible: boolean;
+  message?: string;
   onSignIn: () => void;
 }) {
   const { colors, fontsLoaded } = useAppTheme();
@@ -238,8 +240,7 @@ export function SessionExpiredDialog({
             Session Expired
           </Text>
           <Text style={[styles.copy, { color: colors.textSecondary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
-            Your session has expired. Please sign in again to continue. Any safe local draft has
-            been preserved.
+            {message}
           </Text>
           <ActionButton showArrow onPress={onSignIn}>
             Sign In Again

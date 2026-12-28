@@ -12,7 +12,7 @@ import { ToastHost } from "@/components/ui/ToastHost";
 const pushMock = vi.fn();
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: pushMock }),
+  useRouter: () => ({ push: pushMock, replace: vi.fn() }),
   usePathname: () => "/",
 }));
 

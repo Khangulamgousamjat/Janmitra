@@ -4,14 +4,17 @@ import MainOpsPage from "@/app/admin/main/ops/page";
 import { AppUiProvider } from "@/components/providers/AppUiProvider";
 import { ToastHost } from "@/components/ui/ToastHost";
 
+import { clearCsrfToken } from "@/lib/csrfStore";
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/admin/main/ops",
 }));
 
 describe("Phase 12 Developer Main Admin Tech & AI Ops (DEV-01..06)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    clearCsrfToken();
   });
 
   it("renders honest Observability not configured fallback and component health", async () => {
@@ -19,6 +22,22 @@ describe("Phase 12 Developer Main Admin Tech & AI Ops (DEV-01..06)", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+        if (url.includes("/api/v1/auth/me")) {
+          return new Response(
+            JSON.stringify({
+              status: "success",
+              data: {
+                csrf_token: "csrf-main",
+                user: {
+                  display_name: "Main Admin",
+                  role: "developer_main_admin",
+                  workspace_path: "/admin/main",
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
         if (url.includes("/overview")) {
           return new Response(
             JSON.stringify({

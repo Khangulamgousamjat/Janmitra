@@ -191,8 +191,10 @@ export const authService = {
     );
   },
 
-  async fetchMe() {
-    return apiRequest<{ user: AuthUser }>(JANMITRA_API_PATHS.authMe);
+  async fetchMe(options?: { skipIdleRefresh?: boolean }) {
+    return apiRequest<{ user: AuthUser }>(JANMITRA_API_PATHS.authMe, {
+      skipIdleRefresh: options?.skipIdleRefresh,
+    });
   },
 
   async listActiveSessions() {

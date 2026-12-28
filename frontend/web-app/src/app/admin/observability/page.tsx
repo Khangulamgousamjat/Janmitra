@@ -2,13 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Activity, AlertTriangle, CheckCircle2, Cpu, Play, ShieldCheck } from "lucide-react";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
-import { apiRequest } from "@/lib/apiClient";
-import { readCsrfCookie } from "@/lib/authApi";
+import { ApiClientError, apiRequest } from "@/lib/apiClient";
+import { fetchMe, readCsrfCookie } from "@/lib/authApi";
+import { buildStaffLoginRedirect, isStaffRole } from "@/lib/safeRedirect";
 
 interface AgentRunSummary {
   id: string;
@@ -140,7 +142,8 @@ interface AgentRunDetail {
  * - Shows honest "Observability not configured" notice when Langfuse is unset
  */
 export default function AgentObservabilityPage() {
-  const { showToast } = useAppUi();
+  const router = useRouter();
+  const { showToast, lastLogoutEventAt, lastLogoutDoor } = useAppUi();
   const [runs, setRuns] = useState<AgentRunSummary[]>([]);
   const [selected, setSelected] = useState<AgentRunDetail | null>(null);
   const [obsConfigured, setObsConfigured] = useState<boolean>(false);
@@ -148,7 +151,17 @@ export default function AgentObservabilityPage() {
   const [activeEngine, setActiveEngine] = useState<string>("");
   const [runRefInput, setRunRefInput] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  const [redirecting, setRedirecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const redirectToStaffLogin = useCallback(() => {
+    setRedirecting(true);
+    const nextPath =
+      typeof window !== "undefined"
+        ? `${window.location.pathname}${window.location.search}`
+        : "/admin/observability";
+    router.replace(buildStaffLoginRedirect(nextPath));
+  }, [router]);
 
   const loadRun = useCallback(async (id: string) => {
     try {
@@ -158,11 +171,20 @@ export default function AgentObservabilityPage() {
       );
       setSelected(res.data ?? null);
     } catch (err) {
+      if (err instanceof ApiClientError && (err.statusCode === 401 || err.statusCode === 403)) {
+        redirectToStaffLogin();
+        return;
+      }
       setError(err instanceof Error ? err.message : "Could not load agent run trace.");
     }
-  }, []);
+  }, [redirectToStaffLogin]);
 
   const loadAll = useCallback(async () => {
+    const me = await fetchMe({ skipIdleRefresh: true });
+    if (!me.data?.user || !isStaffRole(me.data.user.role)) {
+      redirectToStaffLogin();
+      return;
+    }
     const [st, list] = await Promise.all([
       apiRequest<{
         llm_provider?: string;
@@ -182,26 +204,39 @@ export default function AgentObservabilityPage() {
     const items = list.data?.items ?? [];
     setRuns(items);
     if (items.length > 0) await loadRun(items[0]!.id);
-  }, [loadRun]);
+  }, [loadRun, redirectToStaffLogin]);
+
+  useEffect(() => {
+    if (lastLogoutEventAt === null || lastLogoutDoor !== "staff") return;
+    redirectToStaffLogin();
+  }, [lastLogoutEventAt, lastLogoutDoor, redirectToStaffLogin]);
 
   useEffect(() => {
     loadAll()
       .catch((err) => {
+        if (err instanceof ApiClientError && (err.statusCode === 401 || err.statusCode === 403)) {
+          redirectToStaffLogin();
+          return;
+        }
         setError(
           err instanceof Error
             ? err.message
-            : "Staff authentication required to view agent observability.",
+            : "Could not load agent observability right now.",
         );
       })
       .finally(() => setLoading(false));
-  }, [loadAll]);
+  }, [loadAll, redirectToStaffLogin]);
 
-  if (loading) {
+  if (loading || redirecting) {
     return (
       <PublicPageShell
         eyebrow="Agent Observability"
         title="8-Node AI Pipeline Inspector"
-        subtitle="Inspect execution steps, RAG context, and Policy Gate decisions."
+        subtitle={
+          redirecting
+            ? "Redirecting to official sign-in…"
+            : "Verifying official session…"
+        }
       >
         <SkeletonCard />
       </PublicPageShell>

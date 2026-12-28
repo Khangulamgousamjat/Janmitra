@@ -96,6 +96,7 @@ def create_app() -> FastAPI:
             "X-Requested-With",
             "X-Client-Type",
             "X-Captcha-Token",
+            "X-Skip-Idle-Refresh",
         ],
         expose_headers=[
             "X-Correlation-ID",

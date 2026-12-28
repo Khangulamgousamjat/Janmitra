@@ -43,6 +43,7 @@ export interface MobileRequestOptions {
   guestDraftToken?: string | null;
   captchaToken?: string | null;
   locale?: LocaleCode;
+  skipIdleRefresh?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
   skipAuth?: boolean;
@@ -91,6 +92,7 @@ export async function apiRequest<T>(
     guestDraftToken,
     captchaToken,
     locale = "en",
+    skipIdleRefresh = false,
     signal,
     timeoutMs = 45_000,
     skipAuth = false,
@@ -155,6 +157,9 @@ export async function apiRequest<T>(
     }
     if (captchaToken && captchaToken.trim()) {
       headers["X-Captcha-Token"] = captchaToken.trim();
+    }
+    if (skipIdleRefresh) {
+      headers["X-Skip-Idle-Refresh"] = "1";
     }
 
     try {

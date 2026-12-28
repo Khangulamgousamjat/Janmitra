@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -18,8 +18,11 @@ import { LanguageShutterDropdown } from "@/components/brand/LanguageShutterDropd
 import { ThemeSwatchPicker } from "@/components/brand/ThemeSwatchPicker";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { CommandPalette } from "@/components/ui/CommandPalette";
-import { logoutAccount } from "@/lib/authApi";
+import { ApiClientError } from "@/lib/apiClient";
+import { fetchMe, logoutAccount } from "@/lib/authApi";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { broadcastLogout } from "@/lib/logoutChannel";
+import { buildStaffLoginRedirect, isStaffRole } from "@/lib/safeRedirect";
 
 interface NavLinkItem {
   href: string;
@@ -59,24 +62,80 @@ export function AdminWorkspaceShell({
   const router = useRouter();
   const { showToast, lastLogoutEventAt } = useAppUi();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const manualSignOutRef = useRef(false);
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const [authState, setAuthState] = useState<"checking" | "verified" | "offline">(() =>
+    isStaffRole(getSessionPreview()?.role) ? "verified" : "checking",
+  );
 
   const permSet = new Set(permissions);
   const visibleItems = navItems.filter(
     (item) => !item.requiredPerm || permSet.has(item.requiredPerm),
   );
 
+  const currentNextPath = () =>
+    typeof window !== "undefined"
+      ? `${window.location.pathname}${window.location.search}`
+      : pathname || "/admin/local";
+
+  useEffect(() => {
+    if (isStaffRole(sessionPreview?.role)) {
+      setAuthState("verified");
+      return;
+    }
+
+    let cancelled = false;
+    setAuthState("checking");
+    void fetchMe({ skipIdleRefresh: true })
+      .then((res) => {
+        if (cancelled) return;
+        const user = res.data?.user;
+        if (!user || !isStaffRole(user.role)) {
+          router.replace(buildStaffLoginRedirect(currentNextPath()));
+          return;
+        }
+        setAuthState("verified");
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (
+          err instanceof ApiClientError &&
+          (err.statusCode === 401 || err.statusCode === 403)
+        ) {
+          router.replace(buildStaffLoginRedirect(currentNextPath()));
+          return;
+        }
+        // Network/server unreachable: stay honest rather than falsely wiping a valid session.
+        setAuthState("offline");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionPreview?.role, pathname, router]);
+
   useEffect(() => {
     if (lastLogoutEventAt === null) return;
-    router.replace("/staff/login");
-  }, [lastLogoutEventAt, router]);
+    if (manualSignOutRef.current) {
+      router.replace("/staff/login");
+      return;
+    }
+    router.replace(buildStaffLoginRedirect(currentNextPath()));
+  }, [lastLogoutEventAt, pathname, router]);
 
   const handleSignOut = async () => {
+    manualSignOutRef.current = true;
     try {
       await logoutAccount();
       broadcastLogout("staff");
       showToast("success", "Signed out.");
       router.replace("/staff/login");
     } catch {
+      manualSignOutRef.current = false;
       showToast("error", "Could not sign out right now.");
     }
   };
@@ -198,7 +257,40 @@ export function AdminWorkspaceShell({
         </header>
 
         <main id="main-content" className="mx-auto w-full max-w-6xl flex-1 space-y-5 p-4 sm:p-6">
-          {children}
+          {authState === "checking" ? (
+            <div
+              className="rounded-2xl border p-6 text-sm font-semibold"
+              style={{
+                backgroundColor: "var(--jm-surface)",
+                borderColor: "var(--jm-border-subtle)",
+                color: "var(--jm-text-muted)",
+              }}
+            >
+              Verifying official session…
+            </div>
+          ) : authState === "offline" ? (
+            <div
+              className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-6"
+              style={{
+                backgroundColor: "var(--jm-surface)",
+                borderColor: "var(--jm-border-subtle)",
+              }}
+            >
+              <p className="text-sm font-semibold" style={{ color: "var(--jm-status-danger)" }}>
+                Unable to verify your official session right now. Check your connection and retry.
+              </p>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="inline-flex min-h-10 items-center rounded-full px-5 text-sm font-semibold text-white"
+                style={{ backgroundColor: "var(--jm-primary)" }}
+              >
+                Retry
+              </button>
+            </div>
+          ) : (
+            children
+          )}
         </main>
       </div>
 

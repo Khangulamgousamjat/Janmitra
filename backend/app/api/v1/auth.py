@@ -12,7 +12,7 @@ from app.api.deps import AuthContext, require_auth
 from app.core.config import get_settings
 from app.core.envelope import make_success_response
 from app.core.errors import AppError, ErrorCode
-from app.core.security import CSRF_COOKIE_NAME, SESSION_COOKIE_NAME
+from app.core.security import CSRF_COOKIE_NAME, SESSION_COOKIE_NAME, ensure_utc
 from app.db.session import get_db
 from app.schemas.auth import (
     ChangePasswordRequest,
@@ -42,7 +42,15 @@ def _cid(request: Request) -> str:
 
 def _set_auth_cookies(response: Response, issued: auth_service.IssuedSession) -> None:
     settings = get_settings()
-    max_age = auth_service.SESSION_TTL_DAYS * 86400
+    max_age = max(
+        60,
+        int(
+            (
+                ensure_utc(issued.session.expires_at)  # type: ignore[operator]
+                - ensure_utc(issued.session.issued_at)
+            ).total_seconds()
+        ),
+    )
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=issued.raw_token,

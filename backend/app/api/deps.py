@@ -64,6 +64,22 @@ def get_optional_auth(
     ):
         return None
 
+    user = db.get(User, sess.user_id)
+    if user is None or user.account_status in {AccountStatus.BLOCKED, AccountStatus.DEACTIVATED}:
+        return None
+
+    role_code = resolve_primary_role(db, user.id)
+    # Staff/Admin sessions enforce strict server-authoritative idle timeout;
+    # citizens remain signed in persistently.
+    if role_code != RoleCode.CITIZEN:
+        idle_limit_seconds = max(1, settings.staff_idle_timeout_minutes) * 60
+        last_active = ensure_utc(sess.last_active_at)
+        if last_active is not None and (now - last_active).total_seconds() >= idle_limit_seconds:
+            sess.revoked_at = now
+            sess.revoked_reason = "IDLE_TIMEOUT_30M"
+            db.commit()
+            return None
+
     expected_csrf = derive_csrf_token(settings.app_secret_key, raw_token)
     # CSRF double-submit is required for cookie auth; native Bearer headers cannot be CSRF-forged.
     if not is_bearer and request.method.upper() not in SAFE_METHODS:
@@ -75,14 +91,12 @@ def get_optional_auth(
                 status_code=403,
             )
 
-    user = db.get(User, sess.user_id)
-    if user is None or user.account_status in {AccountStatus.BLOCKED, AccountStatus.DEACTIVATED}:
-        return None
+    if request.headers.get("x-skip-idle-refresh", "").strip() != "1":
+        prev_active = ensure_utc(sess.last_active_at)
+        if prev_active is None or (now - prev_active).total_seconds() >= 60:
+            sess.last_active_at = now
+            db.commit()
 
-    sess.last_active_at = now
-    db.flush()
-
-    role_code = resolve_primary_role(db, user.id)
     perms = resolve_user_permissions(db, user.id, role_code)
     return AuthContext(
         user=user,

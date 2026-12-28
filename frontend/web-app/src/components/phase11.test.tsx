@@ -4,14 +4,17 @@ import AnnouncementsManagerPage from "@/app/admin/state/announcements/page";
 import { AppUiProvider } from "@/components/providers/AppUiProvider";
 import { ToastHost } from "@/components/ui/ToastHost";
 
+import { clearCsrfToken } from "@/lib/csrfStore";
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/admin/state/announcements",
 }));
 
 describe("Phase 11 State Admin Updates Ticker Manager (APR-050)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    clearCsrfToken();
   });
 
   it("renders ticker items with LIVE/HIDDEN badges and Publish Update form", async () => {
@@ -19,6 +22,22 @@ describe("Phase 11 State Admin Updates Ticker Manager (APR-050)", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+        if (url.includes("/api/v1/auth/me")) {
+          return new Response(
+            JSON.stringify({
+              status: "success",
+              data: {
+                csrf_token: "csrf-state",
+                user: {
+                  display_name: "State Admin",
+                  role: "state_admin",
+                  workspace_path: "/admin/state",
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
         if (url.includes("/overview")) {
           return new Response(
             JSON.stringify({

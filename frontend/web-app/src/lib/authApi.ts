@@ -1,6 +1,12 @@
 import { JANMITRA_API_PATHS } from "@janmitra/shared";
-import { apiRequest } from "@/lib/apiClient";
+import { ApiClientError, apiRequest } from "@/lib/apiClient";
 import { clearCsrfToken, getCsrfToken, setCsrfToken, setSessionPreview } from "@/lib/csrfStore";
+import {
+  clearStaffActivity,
+  isStaffRole,
+  readStaffLastActivity,
+  touchStaffActivity,
+} from "@/lib/safeRedirect";
 
 export interface AuthUserProfile {
   id: string;
@@ -83,6 +89,9 @@ export async function loginWithPassword(
   setCsrfToken(res.data?.csrf_token);
   if (res.data?.user) {
     setSessionPreview(res.data.user);
+    if (isStaffRole(res.data.user.role)) {
+      touchStaffActivity();
+    }
   }
   return res;
 }
@@ -105,6 +114,7 @@ export async function verifyOtp(payload: {
   setCsrfToken(res.data?.csrf_token);
   if (payload.purpose === "STAFF_LOGIN_MFA" && res.data?.user) {
     setSessionPreview(res.data.user);
+    touchStaffActivity();
   }
   return res;
 }
@@ -135,6 +145,9 @@ export async function loginWithGoogle(idToken: string) {
   setCsrfToken(res.data?.csrf_token);
   if (res.data?.user) {
     setSessionPreview(res.data.user);
+    if (isStaffRole(res.data.user.role)) {
+      touchStaffActivity();
+    }
   }
   return res;
 }
@@ -190,13 +203,40 @@ export async function changePassword(payload: {
   );
 }
 
-export async function fetchMe() {
-  const res = await apiRequest<{ user: AuthUserProfile; csrf_token: string }>(
-    JANMITRA_API_PATHS.authMe,
-  );
-  setCsrfToken(res.data?.csrf_token);
-  setSessionPreview(res.data?.user ?? null);
-  return res;
+let pendingSilentMe: ReturnType<typeof runFetchMe> | null = null;
+
+async function runFetchMe(options?: { skipIdleRefresh?: boolean }) {
+  try {
+    const res = await apiRequest<{ user: AuthUserProfile; csrf_token: string }>(
+      JANMITRA_API_PATHS.authMe,
+      { skipIdleRefresh: options?.skipIdleRefresh },
+    );
+    setCsrfToken(res.data?.csrf_token);
+    const user = res.data?.user ?? null;
+    setSessionPreview(user);
+    if (user && isStaffRole(user.role) && readStaffLastActivity() === null) {
+      touchStaffActivity();
+    }
+    return res;
+  } catch (err) {
+    if (err instanceof ApiClientError && err.statusCode === 401) {
+      clearCsrfToken();
+      clearStaffActivity();
+    }
+    throw err;
+  }
+}
+
+export async function fetchMe(options?: { skipIdleRefresh?: boolean }) {
+  if (options?.skipIdleRefresh) {
+    if (!pendingSilentMe) {
+      pendingSilentMe = runFetchMe(options).finally(() => {
+        pendingSilentMe = null;
+      });
+    }
+    return pendingSilentMe;
+  }
+  return runFetchMe(options);
 }
 
 export async function listActiveSessions() {
@@ -230,6 +270,7 @@ export async function logoutAccount() {
     });
   } finally {
     clearCsrfToken();
+    clearStaffActivity();
   }
 }
 

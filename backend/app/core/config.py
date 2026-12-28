@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     cookie_samesite: Literal["lax", "strict", "none"] = "lax"
     auth_lockout_max_attempts: int = 5
     auth_lockout_seconds: int = 300
+    staff_idle_timeout_minutes: int = 30
     otp_expiry_seconds: int = 600
     otp_resend_cooldown_seconds: int = 60
 

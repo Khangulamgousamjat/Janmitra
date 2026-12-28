@@ -39,6 +39,7 @@ export interface ApiRequestOptions {
   csrfToken?: string;
   captchaToken?: string | null;
   locale?: "en" | "hi" | "mr";
+  skipIdleRefresh?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
 }
@@ -67,6 +68,7 @@ export async function apiRequest<T>(
     csrfToken,
     captchaToken,
     locale = "en",
+    skipIdleRefresh = false,
     signal,
     timeoutMs = 45_000,
   } = options;
@@ -95,6 +97,9 @@ export async function apiRequest<T>(
   }
   if (captchaToken && captchaToken.trim()) {
     headers["X-Captcha-Token"] = captchaToken.trim();
+  }
+  if (skipIdleRefresh) {
+    headers["X-Skip-Idle-Refresh"] = "1";
   }
 
   try {

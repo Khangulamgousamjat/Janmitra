@@ -17,8 +17,11 @@ import {
   type UiDictionary,
 } from "@/lib/i18n";
 import { AutoPageTranslator } from "@/components/providers/AutoPageTranslator";
+import { StaffIdleGuard } from "@/components/auth/StaffIdleGuard";
+import { fetchMe } from "@/lib/authApi";
 import { clearCsrfToken } from "@/lib/csrfStore";
 import { subscribeLogoutBroadcast, type LogoutDoor } from "@/lib/logoutChannel";
+import { clearStaffActivity } from "@/lib/safeRedirect";
 import { applyTheme, DEFAULT_THEME_ID, readStoredTheme } from "@/lib/theme";
 
 export type ToastTone = "success" | "info" | "warning" | "error";
@@ -67,8 +70,16 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
 
     const unsubLogout = subscribeLogoutBroadcast((door) => {
       clearCsrfToken();
+      if (door === "staff") {
+        clearStaffActivity();
+      }
       setLastLogoutDoor(door);
       setLastLogoutEventAt(Date.now());
+    });
+
+    // Silently hydrate SiteHeader session preview (Dashboard vs Sign In) without resetting staff idle clock.
+    void fetchMe({ skipIdleRefresh: true }).catch(() => {
+      // Unauthenticated visitors and offline sessions stay cleanly signed out.
     });
 
     return () => {
@@ -133,6 +144,7 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
   return (
     <AppUiContext.Provider value={value}>
       <AutoPageTranslator locale={locale} />
+      <StaffIdleGuard onIdleLogout={(msg) => showToast("warning", msg)} />
       {children}
     </AppUiContext.Provider>
   );
