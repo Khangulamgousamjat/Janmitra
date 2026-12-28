@@ -209,7 +209,7 @@ export default function CitizenGrievanceDetailPage() {
               Before / After Resolution Verification
             </h2>
             <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
-              Compare officer photos before tapping Confirm Resolution or Dispute &amp; Auto-Reopen.
+              Officer-uploaded photos (not auto-verified by AI). Please inspect visually before tapping Confirm Resolution or Dispute &amp; Auto-Reopen.
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 rounded-xl border p-3" style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}>

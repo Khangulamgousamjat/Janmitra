@@ -675,6 +675,19 @@ def _node_5_policy_gate(
         auto_resolution_allowed = False
         rule_ids.append("POL-LOW-CONFIDENCE-HITL")
 
+    # Rule 01 (Non-Negotiable): NO legal liability determinations or automated rejections by AI!
+    combined_untrusted = f"{ctx.raw_title} {ctx.raw_description} {ctx.state.get('ai_summary', '')}"
+    liability_cue = bool(_LIABILITY_CUE_RE.search(combined_untrusted))
+    if liability_cue:
+        human_review_required = True
+        auto_resolution_allowed = False
+        rule_ids.append("POL-LEGAL-LIABILITY-HUMAN-ONLY")
+
+    rule_ids.append("ETHICS-NO-AUTO-REJECT")
+    rule_ids.append("ETHICS-NO-LEGAL-LIABILITY")
+    if sensitive or identity_hiding:
+        rule_ids.append("ETHICS-NO-SENSITIVE-AUTO-CLOSE")
+
     if ctx.state.get("injection_hits"):
         human_review_required = True
         auto_resolution_allowed = False
@@ -685,10 +698,21 @@ def _node_5_policy_gate(
         rule_ids.append("POL-LLM-OUTAGE-HITL")
 
     auto_close_blocked = bool(sensitive or identity_hiding or not auto_resolution_allowed)
+    ethics_guardrails = {
+        "auto_reject_forbidden": True,
+        "legal_liability_forbidden": True,
+        "sensitive_auto_close_forbidden": True,
+        "liability_cue_detected": liability_cue,
+        "human_oversight_required": human_review_required,
+    }
     decision = (
         "SENSITIVE_NEVER_AUTO_CLOSE"
         if sensitive
-        else ("HUMAN_REVIEW_REQUIRED" if human_review_required else "ELIGIBLE_FOR_SAFE_ROUTING")
+        else (
+            "LEGAL_LIABILITY_HUMAN_ONLY"
+            if liability_cue
+            else ("HUMAN_REVIEW_REQUIRED" if human_review_required else "ELIGIBLE_FOR_SAFE_ROUTING")
+        )
     )
     policy_gate_snapshot = {
         "source_of_truth": "grievance_category_master",
@@ -702,6 +726,9 @@ def _node_5_policy_gate(
         "confidence_passed": conf >= threshold,
         "decision": decision,
         "rule_ids": rule_ids,
+        "ethics_guardrails": ethics_guardrails,
+        "advisory_only": True,
+        "is_verified_fact": False,
     }
 
     ctx.state["policy_version"] = policy
@@ -709,21 +736,33 @@ def _node_5_policy_gate(
     ctx.state["auto_resolution_allowed"] = auto_resolution_allowed
     ctx.state["rule_ids"] = rule_ids
     ctx.state["policy_gate"] = policy_gate_snapshot
+    ctx.state["ethics_guardrails"] = ethics_guardrails
 
     if sensitive:
         summary = (
             "Sensitive/protected category enforced: mandatory human review "
-            "(auto-close permanently blocked)."
+            "(auto-close & auto-rejection permanently blocked)."
+        )
+    elif liability_cue:
+        summary = (
+            "Legal liability / fault cue detected — AI cannot determine legal liability; "
+            "routed to mandatory human officer review."
         )
     elif conf < threshold:
         summary = (
             f"Confidence {int(conf * 100)}% below threshold {int(threshold * 100)}% — "
-            "routed to human review."
+            "routed to human review (auto-rejection forbidden)."
         )
     elif human_review_required:
-        summary = "Policy Gate requires mandatory human review (auto-resolution blocked)."
+        summary = (
+            "Policy Gate requires mandatory human review "
+            "(auto-resolution and auto-rejection blocked)."
+        )
     else:
-        summary = "Policy Gate cleared standard advisory workflow."
+        summary = (
+            "Policy Gate cleared safe routing only "
+            "(auto-rejection & legal liability remain permanently disabled)."
+        )
 
     return AgentOutputEnvelope(
         correlation_id=ctx.correlation_id,
@@ -928,8 +967,19 @@ def _node_6_priority_sla(db: Session, grv: Grievance, ctx: PipelineContext) -> A
     start_ts = ensure_utc(grv.submitted_at) or now
     pre_breach_at = (start_ts + timedelta(hours=sla_days * 24 * 0.75)).isoformat()
 
+    policy_gate_state = ctx.state.get("policy_gate") or {}
+    holistic_priority = _compute_holistic_priority(
+        text=f"{ctx.raw_title} {ctx.raw_description}",
+        policy_priority=priority,
+        sla_days=sla_days,
+        sensitive=bool(grv.sensitive or policy_gate_state.get("sensitive")),
+        identity_hiding=bool(grv.identity_hiding or policy_gate_state.get("identity_hiding")),
+    )
+
     forecast = {
-        "advisory_priority": priority,
+        "advisory_priority": holistic_priority["level"],
+        "policy_default_priority": priority,
+        "holistic_priority": holistic_priority,
         "breach_risk_forecast": breach_risk,
         "breach_probability": breach_prob,
         "estimated_delay_days": estimated_delay_days,
@@ -950,8 +1000,12 @@ def _node_6_priority_sla(db: Session, grv: Grievance, ctx: PipelineContext) -> A
         "live_recurrence_30d": live_recurrence_30d,
         "forecast_factors": factors,
         "is_forecast_only": True,
+        "is_verified_fact": False,
+        "advisory_only": True,
+        "verification_disclaimer": ETHICS_DISCLAIMER,
     }
     ctx.state["delay_forecast"] = forecast
+    ctx.state["holistic_priority"] = holistic_priority
 
     return AgentOutputEnvelope(
         correlation_id=ctx.correlation_id,
@@ -1234,6 +1288,13 @@ def _node_8_action_workflow(
     )
 
     # Mandatory AI_SYSTEM AuditEvent logged for EVERY AI-processed case (auto OR human-gated)
+    ethics_guardrails = ctx.state.get("ethics_guardrails") or {
+        "auto_reject_forbidden": True,
+        "legal_liability_forbidden": True,
+        "sensitive_auto_close_forbidden": True,
+        "human_oversight_required": human_review,
+    }
+    holistic_priority = ctx.state.get("holistic_priority")
     db.add(
         AuditEvent(
             actor_type=ActorType.AI_SYSTEM,
@@ -1249,6 +1310,9 @@ def _node_8_action_workflow(
                 "model": actual_model,
                 "confidence": ai_actor_log["confidence"],
                 "ai_actor_log": ai_actor_log,
+                "ethics_guardrails": ethics_guardrails,
+                "holistic_priority": holistic_priority,
+                "is_verified_fact": False,
             },
             correlation_id=ctx.correlation_id,
             outcome="SUCCESS" if outcome == "EXECUTED_SAFE" else outcome,
@@ -1268,6 +1332,11 @@ def _node_8_action_workflow(
                 "auto_resolution_allowed": bool(ctx.state.get("auto_resolution_allowed", False)),
                 "auto_close_blocked": bool(policy_gate.get("auto_close_blocked", is_protected)),
                 "policy_gate_decision": policy_gate.get("decision", "HUMAN_REVIEW_REQUIRED"),
+                "ethics_guardrails": ethics_guardrails,
+                "holistic_priority": holistic_priority,
+                "advisory_only": True,
+                "is_verified_fact": False,
+                "verification_disclaimer": ETHICS_DISCLAIMER,
                 "sentiment": ctx.state.get("sentiment", "NEUTRAL"),
                 "rule_ids": ctx.state.get("rule_ids", []),
                 "provider_used": ctx.state.get("actual_provider", "deterministic_fallback"),
@@ -1307,6 +1376,105 @@ def _node_8_action_workflow(
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+91[\s-]?)?[6-9]\d{9}(?!\d)")
 _PROTECTED_MSG = "[Protected content redacted — sensitive/identity-hidden policy enforced.]"
+ETHICS_DISCLAIMER = (
+    "AI advisory only — summaries, risk scores, priority scores, and image assessments "
+    "are NOT verified facts and require human officer verification."
+)
+_LIABILITY_CUE_RE = re.compile(
+    r"\b(guilty|liable|liability|negligent|negligence|criminal|legal fault|"
+    r"court sentence|arrest|prosecute|sue|compensation claim)\b|"
+    r"(दोषी|जबाबदार|गुन्हा|कानूनी जिम्मेदारी|गिरफ्तार)",
+    re.I,
+)
+_SEVERITY_HIGH_RE = re.compile(
+    r"\b(danger|live wire|electrocution|collapse|flood|fire|sewage overflow|"
+    r"contaminated|toxic|accident|death|injury|emergency|assault|harassment)\b|"
+    r"(धोका|अपघात|आग|पूराचा|खतरा|हादसा|आपातकाल|छेडछाड|मारहाण)",
+    re.I,
+)
+_URGENCY_CUE_RE = re.compile(
+    r"\b(urgent|immediately|today|now|asap|days|week|weeks|month|since \d+)\b|"
+    r"(तातडीने|लगेच|तुरंत|दिवसांपासून|दिनों से|din se|mahine se|turant)",
+    re.I,
+)
+_COMMUNITY_WIDE_RE = re.compile(
+    r"\b(ward|village|colony|mohalla|school|hospital|clinic|market|bus stand|"
+    r"highway|district|hundreds|thousands|entire|all residents|everyone|public)\b|"
+    r"(वॉर्ड|प्रभाग|गाव|वार्ड|शाळा|स्कूल|रुग्णालय|अस्पताल|बाजार|सार्वजनिक|gaon|mohalla)",
+    re.I,
+)
+
+
+def _compute_holistic_priority(
+    *,
+    text: str,
+    policy_priority: str,
+    sla_days: int,
+    sensitive: bool,
+    identity_hiding: bool,
+) -> dict[str, Any]:
+    """Rule 02: Holistic priority from severity (40%), urgency (35%) & affected populace (25%).
+
+    Raw submission/duplicate count explicitly has 0% weight so a single safety-critical
+    or hospital complaint is never buried under repetitive noise.
+    """
+    factors: list[str] = []
+
+    # 1. Severity (0..40)
+    sev_base = {"CRITICAL": 36, "HIGH": 28, "MEDIUM": 18, "LOW": 10}.get(policy_priority, 18)
+    sev = sev_base
+    if sensitive or identity_hiding:
+        sev = max(sev, 34)
+        factors.append("Protected/sensitive rights impact")
+    if _SEVERITY_HIGH_RE.search(text):
+        sev = min(40, sev + 10)
+        factors.append("Severe safety/health hazard cue detected")
+    sev = max(0, min(40, sev))
+
+    # 2. Urgency (0..35)
+    urg = 28 if sla_days <= 2 else (20 if sla_days <= 5 else 12)
+    if _URGENCY_CUE_RE.search(text):
+        urg = min(35, urg + 10)
+        factors.append("Time-sensitive or ongoing outage duration cue")
+    if sla_days <= 2:
+        factors.append(f"Short configured SLA ({sla_days}d)")
+    urg = max(0, min(35, urg))
+
+    # 3. Affected Population (0..25) — NEVER raw submission count!
+    pop = 10
+    if _COMMUNITY_WIDE_RE.search(text):
+        pop = 23
+        factors.append("Community/public-facility scope (school, hospital, ward, or market)")
+    else:
+        factors.append("Localized scope (pending field verification)")
+    pop = max(0, min(25, pop))
+
+    total_score = min(100, sev + urg + pop)
+    level = (
+        "CRITICAL"
+        if total_score >= 80
+        else ("HIGH" if total_score >= 60 else ("MEDIUM" if total_score >= 38 else "LOW"))
+    )
+    return {
+        "score": total_score,
+        "level": level,
+        "severity_score": sev,
+        "urgency_score": urg,
+        "affected_population_score": pop,
+        "weights": {
+            "severity": 0.40,
+            "urgency": 0.35,
+            "affected_population": 0.25,
+            "raw_volume": 0.0,
+        },
+        "factors": factors,
+        "advisory_only": True,
+        "is_verified_fact": False,
+        "rationale": (
+            f"Holistic score {total_score}/100 ({level}): severity {sev}/40 + urgency {urg}/35 "
+            f"+ affected population {pop}/25 (0% raw submission volume weight)."
+        ),
+    }
 
 
 def _scrub_pii_text(text: str | None) -> str:
@@ -1712,6 +1880,11 @@ def redact_trace_for_public(detail: dict[str, Any]) -> dict[str, Any]:
         "ai_actor_log": safe_actor_log,
         "policy_gate": detail.get("policy_gate"),
         "delay_forecast": detail.get("delay_forecast"),
+        "holistic_priority": detail.get("holistic_priority"),
+        "ethics_guardrails": detail.get("ethics_guardrails"),
+        "advisory_only": True,
+        "is_verified_fact": False,
+        "verification_disclaimer": ETHICS_DISCLAIMER,
         "autonomous_action_outcome": detail.get("autonomous_action_outcome"),
         "pipeline_flow": safe_flow,
         "handoff_chain": safe_handoffs,
@@ -2138,7 +2311,17 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
         "completed_at": ensure_utc(run.completed_at).isoformat() if run.completed_at else None,
         "retrieval_method": retrieval_method,
         "delay_forecast": delay_forecast,
+        "holistic_priority": (delay_forecast or {}).get("holistic_priority"),
         "policy_gate": policy_gate,
+        "ethics_guardrails": (policy_gate or {}).get("ethics_guardrails")
+        or {
+            "auto_reject_forbidden": True,
+            "legal_liability_forbidden": True,
+            "sensitive_auto_close_forbidden": True,
+        },
+        "advisory_only": True,
+        "is_verified_fact": False,
+        "verification_disclaimer": ETHICS_DISCLAIMER,
         "rag_context": rag_context,
         "pipeline_flow": pipeline_flow,
         "handoff_chain": handoff_chain,

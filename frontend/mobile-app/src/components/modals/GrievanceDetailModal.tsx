@@ -166,10 +166,23 @@ export function GrievanceDetailModal({
                   {detail.identity_hiding ? " · Identity-Hidden Protected" : ""}
                 </Text>
 
-                {/* Separate AI Advisory Card */}
+                {/* Separate AI Advisory Card (Rules 01-04 Responsible AI) */}
                 <FeedbackNotice
-                  label="AI Advisory (Human Decides)"
-                  message={`${detail.ai_advisory.rationale_summary ?? "No AI run recorded yet."} (Rules: ${detail.ai_advisory.policy_rule_ref ?? "—"} · Duplicates: ${detail.ai_advisory.duplicate_candidates_count})`}
+                  label="Unverified AI Advisory (Human Decides · No Auto-Reject / No Liability)"
+                  message={`${detail.ai_advisory.rationale_summary ?? "No AI run recorded yet."}${
+                    detail.ai_advisory.holistic_priority
+                      ? `\nHolistic Priority: ${detail.ai_advisory.holistic_priority.score}/100 (${detail.ai_advisory.holistic_priority.level}) — Sev ${detail.ai_advisory.holistic_priority.severity_score}/40, Urg ${detail.ai_advisory.holistic_priority.urgency_score}/35, Pop ${detail.ai_advisory.holistic_priority.affected_population_score}/25 (0% raw volume).`
+                      : ""
+                  }\nConfidence: ${
+                    detail.ai_advisory.confidence != null
+                      ? `${Math.round(detail.ai_advisory.confidence * 100)}%`
+                      : "—"
+                  } · RAG Cases: ${
+                    detail.ai_advisory.explainability?.retrieved_cases_count ?? 0
+                  } · Rules: ${detail.ai_advisory.policy_rule_ref ?? "—"}\n${
+                    detail.ai_advisory.verification_disclaimer ??
+                    "AI summaries, risk scores & image checks are NOT verified facts."
+                  }`}
                 />
                 <ActionButton
                   variant="outline"

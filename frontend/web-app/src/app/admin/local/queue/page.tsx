@@ -27,6 +27,12 @@ interface QueueRow {
   ai_confidence?: number | null;
   policy_gate_decision?: string | null;
   policy_gate_reason?: string | null;
+  policy_rule_refs?: string[];
+  rag_cases_count?: number;
+  holistic_priority_score?: number | null;
+  holistic_priority_level?: string | null;
+  advisory_only?: boolean;
+  is_verified_fact?: boolean;
   duplicate_candidates_count?: number;
   incident_reference?: string | null;
   incident_linked_count?: number;
@@ -203,7 +209,7 @@ export default function LocalQueuePage() {
                   </span>
                 </div>
 
-                {/* Agentic Metadata Strip: Sentiment, Confidence, Duplicate Group */}
+                {/* Agentic Metadata Strip: Sentiment, Confidence, Holistic Priority, RAG & Duplicate Group */}
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   <span
                     className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-bold"
@@ -218,6 +224,22 @@ export default function LocalQueuePage() {
                       style={{ borderColor: "var(--jm-border-subtle)" }}
                     >
                       Conf: {Math.round(row.ai_confidence * 100)}%
+                    </span>
+                  )}
+                  {row.holistic_priority_score != null && (
+                    <span
+                      className="tabular-nums rounded-full border px-2.5 py-0.5 font-bold"
+                      style={{ borderColor: "var(--jm-primary)", color: "var(--jm-primary)" }}
+                    >
+                      Holistic Priority: {row.holistic_priority_score}/100 ({row.holistic_priority_level}) · 0% vol
+                    </span>
+                  )}
+                  {(row.rag_cases_count ?? 0) > 0 && (
+                    <span
+                      className="tabular-nums rounded-full border px-2.5 py-0.5 font-bold"
+                      style={{ borderColor: "var(--jm-border-subtle)" }}
+                    >
+                      RAG: {row.rag_cases_count} case(s)
                     </span>
                   )}
                   {(row.incident_reference || (row.duplicate_candidates_count ?? 0) > 0) && (
@@ -235,7 +257,7 @@ export default function LocalQueuePage() {
                   )}
                 </div>
 
-                {/* AI Summary & Policy-Gate Reason */}
+                {/* AI Summary, Policy-Gate Reason & Non-Verified Advisory Disclaimer */}
                 {(row.ai_summary || row.policy_gate_reason) && (
                   <div
                     className="space-y-1 rounded-xl border px-3 py-2 text-xs"
@@ -244,6 +266,9 @@ export default function LocalQueuePage() {
                       borderColor: "var(--jm-border-subtle)",
                     }}
                   >
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>
+                      Unverified AI Advisory — Human Decides · No Auto-Reject · No Legal Liability
+                    </p>
                     {row.ai_summary && (
                       <p style={{ color: "var(--jm-text-primary)" }}>
                         <strong>AI Summary:</strong> {row.ai_summary}
@@ -252,6 +277,9 @@ export default function LocalQueuePage() {
                     {row.policy_gate_reason && (
                       <p style={{ color: row.auto_close_blocked ? "var(--jm-status-danger)" : "var(--jm-text-muted)" }}>
                         <strong>Policy Gate:</strong> {row.policy_gate_reason}
+                        {row.policy_rule_refs && row.policy_rule_refs.length > 0
+                          ? ` (${row.policy_rule_refs.slice(0, 4).join(", ")})`
+                          : ""}
                       </p>
                     )}
                   </div>

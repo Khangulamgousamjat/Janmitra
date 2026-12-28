@@ -95,6 +95,17 @@ export interface AgentRunDetail {
   provider: string;
   model: string;
   status: string;
+  verification_disclaimer?: string;
+  advisory_only?: boolean;
+  is_verified_fact?: boolean;
+  holistic_priority?: {
+    score: number;
+    level: string;
+    severity_score: number;
+    urgency_score: number;
+    affected_population_score: number;
+    rationale: string;
+  } | null;
   ai_actor_log?: {
     actor: string;
     model: string;

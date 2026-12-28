@@ -380,7 +380,9 @@ export function StaffWorkspaceScreen({
                     <Text style={[styles.rowMeta, tabularNums, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
                       {`${item.public_reference} · ${item.department_name} · ${item.priority}`}
                       {item.ai_confidence != null ? ` · ${Math.round(item.ai_confidence * 100)}%` : ""}
+                      {item.holistic_priority_score != null ? ` · HP ${item.holistic_priority_score}/100` : ""}
                       {item.sentiment ? ` · ${item.sentiment}` : ""}
+                      {(item.rag_cases_count ?? 0) > 0 ? ` · RAG:${item.rag_cases_count}` : ""}
                     </Text>
                     {item.incident_reference ? (
                       <Text style={[styles.rowMeta, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
@@ -393,7 +395,7 @@ export function StaffWorkspaceScreen({
                     ) : null}
                     {item.ai_summary ? (
                       <Text numberOfLines={2} style={[styles.rowMeta, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
-                        {`AI: ${item.ai_summary}`}
+                        {`Advisory (Unverified): ${item.ai_summary}`}
                       </Text>
                     ) : null}
                     {item.policy_gate_reason ? (

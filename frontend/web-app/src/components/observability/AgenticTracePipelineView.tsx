@@ -48,6 +48,21 @@ export interface TracePipelineViewData {
   trace_url: string | null;
   observability_configured: boolean;
   redacted_for_privacy?: boolean;
+  verification_disclaimer?: string;
+  holistic_priority?: {
+    score: number;
+    level: string;
+    severity_score: number;
+    urgency_score: number;
+    affected_population_score: number;
+    rationale: string;
+  } | null;
+  ethics_guardrails?: {
+    auto_reject_forbidden?: boolean;
+    legal_liability_forbidden?: boolean;
+    sensitive_auto_close_forbidden?: boolean;
+    liability_cue_detected?: boolean;
+  } | null;
   ai_actor_log?: TraceActorLog | null;
   pipeline_flow?: TracePipelineStage[];
   handoff_chain?: TraceHandoffItem[];
@@ -138,6 +153,36 @@ export function AgenticTracePipelineView({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Section F: Safety & Ethics Guardrails + Unverified Advisory Notice */}
+      <div
+        className="space-y-1.5 rounded-xl border px-3.5 py-2.5 text-xs"
+        style={{
+          backgroundColor: "var(--jm-bg-ginger-cream)",
+          borderColor: "var(--jm-border-strong)",
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider">
+          <span className="rounded-full px-2 py-0.5 text-white" style={{ backgroundColor: "var(--jm-status-danger)" }}>
+            No Auto-Reject
+          </span>
+          <span className="rounded-full px-2 py-0.5 text-white" style={{ backgroundColor: "var(--jm-status-danger)" }}>
+            No Legal Liability
+          </span>
+          <span className="rounded-full px-2 py-0.5 text-white" style={{ backgroundColor: "var(--jm-primary)" }}>
+            Sensitive Never Auto-Closed
+          </span>
+          {trace.holistic_priority && (
+            <span className="tabular-nums rounded-full border px-2 py-0.5" style={{ borderColor: "var(--jm-primary)", color: "var(--jm-primary)" }}>
+              Holistic Priority: {trace.holistic_priority.score}/100 ({trace.holistic_priority.level}) · 0% raw volume
+            </span>
+          )}
+        </div>
+        <p style={{ color: "var(--jm-text-muted)" }}>
+          {trace.verification_disclaimer ??
+            "AI advisory only — summaries, risk scores, priority scores, and image assessments are NOT verified facts and require human verification."}
+        </p>
       </div>
 
       {/* Exact 5-Stage Agentic Trace Pipeline */}

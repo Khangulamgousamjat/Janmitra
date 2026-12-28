@@ -252,6 +252,20 @@ export function AgentTraceModal({ visible, onClose }: AgentTraceModalProps) {
                 )}
               </View>
 
+              {selectedDetail.holistic_priority && (
+                <View style={[styles.card, { backgroundColor: colors.bgGingerCream, borderColor: colors.primary }]}>
+                  <AutoText style={[styles.cardTitle, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                    {`Holistic Priority: ${selectedDetail.holistic_priority.score}/100 (${selectedDetail.holistic_priority.level})`}
+                  </AutoText>
+                  <Text style={[styles.meta, tabularNums, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                    {`Severity ${selectedDetail.holistic_priority.severity_score}/40 · Urgency ${selectedDetail.holistic_priority.urgency_score}/35 · Pop ${selectedDetail.holistic_priority.affected_population_score}/25 · Raw Volume 0%`}
+                  </Text>
+                  <Text style={[styles.meta, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                    {selectedDetail.verification_disclaimer ?? "No Auto-Reject · No Legal Liability · Advisory Only (Not Verified Fact)."}
+                  </Text>
+                </View>
+              )}
+
               {selectedDetail.pipeline_flow && selectedDetail.pipeline_flow.length > 0 && (
                 <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
                   <AutoText style={[styles.cardTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>

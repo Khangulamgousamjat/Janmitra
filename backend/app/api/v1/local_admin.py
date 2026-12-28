@@ -274,6 +274,8 @@ def officer_queue(
             .limit(1)
         )
         breach_risk = None
+        holistic_priority = None
+        rag_cases_count = 0
         if latest_run is not None:
             ps_step = db.scalar(
                 select(AiAgentStep).where(
@@ -282,7 +284,14 @@ def officer_queue(
                 )
             )
             if ps_step and isinstance(ps_step.output_json, dict):
-                breach_risk = (ps_step.output_json.get("data") or {}).get("breach_risk_forecast")
+                ps_data = ps_step.output_json.get("data") or {}
+                breach_risk = ps_data.get("breach_risk_forecast")
+                holistic_priority = ps_data.get("holistic_priority")
+            rag_cases_count = len(
+                db.scalars(
+                    select(RagRetrieval.id).where(RagRetrieval.ai_run_id == latest_run.id)
+                ).all()
+            )
 
         dup_count = len(
             db.scalars(
@@ -379,6 +388,23 @@ def officer_queue(
                 "ai_confidence": round(float(rec.confidence), 2) if rec else None,
                 "policy_gate_decision": pg_decision,
                 "policy_gate_reason": pg_reason,
+                "policy_rule_refs": pv.get("rule_ids") or [],
+                "rag_cases_count": rag_cases_count,
+                "holistic_priority": holistic_priority,
+                "holistic_priority_score": (
+                    holistic_priority.get("score") if isinstance(holistic_priority, dict) else None
+                ),
+                "holistic_priority_level": (
+                    holistic_priority.get("level") if isinstance(holistic_priority, dict) else None
+                ),
+                "ethics_guardrails": pv.get("ethics_guardrails")
+                or {
+                    "auto_reject_forbidden": True,
+                    "legal_liability_forbidden": True,
+                    "sensitive_auto_close_forbidden": True,
+                },
+                "advisory_only": True,
+                "is_verified_fact": False,
                 "duplicate_candidates_count": dup_count,
                 "incident_reference": inc_ref,
                 "incident_linked_count": inc_count,
@@ -604,6 +630,22 @@ def officer_grievance_detail(
             rag_evidence_rationale = s_data.get("evidence_rationale")
             rag_retrieval_method = s_data.get("retrieval_method")
 
+    rec_pv = (
+        latest_rec.proposed_value
+        if latest_rec and isinstance(latest_rec.proposed_value, dict)
+        else {}
+    )
+    holistic_priority_detail = rec_pv.get("holistic_priority")
+    ethics_guardrails_detail = rec_pv.get("ethics_guardrails") or {
+        "auto_reject_forbidden": True,
+        "legal_liability_forbidden": True,
+        "sensitive_auto_close_forbidden": True,
+    }
+    disclaimer_msg = (
+        "AI advisory only — summaries, risk scores, priority scores, and image assessments "
+        "are NOT verified facts and require human officer verification."
+    )
+
     work_orders = db.scalars(
         select(WorkOrder)
         .where(WorkOrder.grievance_id == grv.id)
@@ -702,9 +744,31 @@ def officer_grievance_detail(
                     "rag_retrieval_method": rag_retrieval_method,
                     "rag_evidence_rationale": rag_evidence_rationale,
                     "rag_precedents": rag_precedents,
+                    "holistic_priority": holistic_priority_detail,
+                    "ethics_guardrails": ethics_guardrails_detail,
+                    "advisory_only": True,
+                    "is_verified_fact": False,
+                    "verification_disclaimer": disclaimer_msg,
+                    "explainability": {
+                        "confidence": latest_rec.confidence,
+                        "retrieved_cases_count": len(rag_precedents),
+                        "retrieved_case_ids": [p["source_record_id"] for p in rag_precedents],
+                        "exact_policy_rules": rec_pv.get("rule_ids") or [],
+                        "why_human_review": (
+                            "Sensitive/protected category — auto-close permanently blocked."
+                            if grv.sensitive
+                            else "Human officer retains final rejection & closure authority."
+                        ),
+                    },
                 }
                 if latest_rec
-                else {"duplicate_candidates_count": dup_count, "rag_precedents": []}
+                else {
+                    "duplicate_candidates_count": dup_count,
+                    "rag_precedents": [],
+                    "advisory_only": True,
+                    "is_verified_fact": False,
+                    "verification_disclaimer": disclaimer_msg,
+                }
             ),
             "internal_notes": [
                 {
@@ -1019,6 +1083,10 @@ async def upload_resolution_evidence(
             "evidence_stage": stage,
             "scan_status": scan_status.value,
             "download_url": f"/api/v1/grievances/{grv.public_reference}/evidence/{ev.id}/content",
+            "image_assessment_verified": False,
+            "verification_note": (
+                "Uploaded photo is NOT auto-verified — inspect visually before closure."
+            ),
         },
         message="Before/after verification evidence uploaded.",
         correlation_id=_cid(request),

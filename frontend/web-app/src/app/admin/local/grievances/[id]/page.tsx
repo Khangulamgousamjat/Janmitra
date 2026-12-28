@@ -55,6 +55,28 @@ interface StaffDetailPayload {
     rag_retrieval_method?: string | null;
     rag_evidence_rationale?: string | null;
     rag_precedents?: RagPrecedent[];
+    verification_disclaimer?: string;
+    holistic_priority?: {
+      score: number;
+      level: string;
+      severity_score: number;
+      urgency_score: number;
+      affected_population_score: number;
+      rationale: string;
+    } | null;
+    ethics_guardrails?: {
+      auto_reject_forbidden?: boolean;
+      legal_liability_forbidden?: boolean;
+      sensitive_auto_close_forbidden?: boolean;
+      liability_cue_detected?: boolean;
+    };
+    explainability?: {
+      confidence?: number | null;
+      retrieved_cases_count?: number;
+      retrieved_case_ids?: string[];
+      exact_policy_rules?: string[];
+      why_human_review?: string;
+    };
   };
   internal_notes: { id: string; body: string; created_at: string }[];
   clarifications: { id: string; question: string; status: string }[];
@@ -240,8 +262,44 @@ export default function StaffGrievanceDetailPage() {
         <p className="mt-1.5 text-sm">
           {detail.ai_advisory.rationale_summary ?? "No AI pipeline run recorded yet."}
         </p>
-        <p className="tabular-nums mt-1 text-xs" style={{ color: "var(--jm-text-muted)" }}>
-          Rule refs: {detail.ai_advisory.policy_rule_ref ?? "—"}
+
+        {/* Section F: Safety, Ethics & Non-Verified Advisory Banner */}
+        <div
+          className="mt-3 space-y-2 rounded-xl border p-3 text-xs"
+          style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-primary)" }}
+        >
+          <div className="flex flex-wrap gap-1.5 text-[10px] font-extrabold uppercase tracking-wider">
+            <span className="rounded-full px-2.5 py-0.5 text-white" style={{ backgroundColor: "var(--jm-status-danger)" }}>
+              No Auto-Reject
+            </span>
+            <span className="rounded-full px-2.5 py-0.5 text-white" style={{ backgroundColor: "var(--jm-status-danger)" }}>
+              No Legal Liability
+            </span>
+            <span className="rounded-full px-2.5 py-0.5 text-white" style={{ backgroundColor: "var(--jm-primary)" }}>
+              Sensitive Never Auto-Closed
+            </span>
+            <span className="rounded-full border px-2.5 py-0.5" style={{ borderColor: "var(--jm-border-strong)", color: "var(--jm-text-primary)" }}>
+              Advisory Only — Not Verified Fact
+            </span>
+          </div>
+          {detail.ai_advisory.holistic_priority && (
+            <p className="tabular-nums font-semibold" style={{ color: "var(--jm-text-primary)" }}>
+              Holistic Priority: {detail.ai_advisory.holistic_priority.score}/100 ({detail.ai_advisory.holistic_priority.level}) —{" "}
+              Severity {detail.ai_advisory.holistic_priority.severity_score}/40 (40%) ·{" "}
+              Urgency {detail.ai_advisory.holistic_priority.urgency_score}/35 (35%) ·{" "}
+              Affected Population {detail.ai_advisory.holistic_priority.affected_population_score}/25 (25%) ·{" "}
+              Raw Volume: 0%
+            </p>
+          )}
+          <p style={{ color: "var(--jm-text-muted)" }}>
+            {detail.ai_advisory.verification_disclaimer ??
+              "AI advisory only — summaries, risk scores, priority scores, and image assessments are NOT verified facts and require human officer verification."}
+          </p>
+        </div>
+
+        <p className="tabular-nums mt-2 text-xs" style={{ color: "var(--jm-text-muted)" }}>
+          Confidence: {detail.ai_advisory.confidence != null ? `${Math.round(detail.ai_advisory.confidence * 100)}%` : "—"}
+          {" "}· Rule refs: {detail.ai_advisory.policy_rule_ref ?? "—"}
           {detail.ai_advisory.sentiment ? ` · Sentiment: ${detail.ai_advisory.sentiment.replace(/_/g, " ")}` : ""}
           {" "}· Duplicate candidates: {detail.ai_advisory.duplicate_candidates_count}
           {detail.ai_advisory.rag_retrieval_method
@@ -307,7 +365,7 @@ export default function StaffGrievanceDetailPage() {
         <div>
           <h2 className="font-display text-base font-bold">Before / After Resolution Verification</h2>
           <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
-            Upload JPG/PNG proof so the citizen can visually compare before confirming closure.
+            Upload JPG/PNG proof so the citizen can visually compare before confirming closure. Uploaded images are NOT auto-verified by AI — human visual inspection is required.
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">

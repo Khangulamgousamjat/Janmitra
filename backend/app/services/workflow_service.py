@@ -234,6 +234,43 @@ def assign_grievance(
     }
 
 
+def assert_ai_never_rejects_or_decides_liability(
+    db: Session,
+    *,
+    actor_type: ActorType,
+    action: str,
+    entity_id: str,
+    correlation_id: str,
+) -> None:
+    """Rule 01 hard invariant: AI_SYSTEM can NEVER reject, close, or determine legal liability."""
+    forbidden = {"REJECT", "CLOSE", "RESOLVE", "LIABILITY_DETERMINATION"}
+    if actor_type == ActorType.AI_SYSTEM and action.upper() in forbidden:
+        db.add(
+            AuditEvent(
+                actor_type=ActorType.AI_SYSTEM,
+                action="AI_ETHICS_ACTION_BLOCKED",
+                entity_type="grievance",
+                entity_id=entity_id,
+                after_json={"blocked_action": action.upper()},
+                reason=(
+                    "Blocked by Safety & Ethics Directive Rule 01: AI cannot auto-reject, "
+                    "determine legal liability, or close grievances."
+                ),
+                correlation_id=correlation_id,
+                outcome="DENIED",
+            )
+        )
+        db.commit()
+        raise AppError(
+            message=(
+                "AI_SYSTEM cannot automatically reject a grievance, determine legal liability, "
+                "or close a case. A human officer must decide."
+            ),
+            error_code=ErrorCode.FORBIDDEN,
+            status_code=403,
+        )
+
+
 def apply_staff_action(
     db: Session,
     *,
@@ -246,8 +283,17 @@ def apply_staff_action(
     expected_version: int,
     require_verification: bool,
     correlation_id: str,
+    actor_type_override: ActorType | None = None,
 ) -> dict[str, Any]:
     grv = _get_grievance(db, raw_ref)
+    if actor_type_override is not None:
+        assert_ai_never_rejects_or_decides_liability(
+            db,
+            actor_type=actor_type_override,
+            action=action,
+            entity_id=str(grv.id),
+            correlation_id=correlation_id,
+        )
     _assert_version(grv, expected_version)
     clean_reason = reason.strip()
     now = datetime.now(UTC)

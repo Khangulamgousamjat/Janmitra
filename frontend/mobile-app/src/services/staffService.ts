@@ -30,6 +30,12 @@ export interface StaffQueueItem {
   ai_confidence?: number | null;
   policy_gate_decision?: string | null;
   policy_gate_reason?: string | null;
+  policy_rule_refs?: string[];
+  rag_cases_count?: number;
+  holistic_priority_score?: number | null;
+  holistic_priority_level?: string | null;
+  advisory_only?: boolean;
+  is_verified_fact?: boolean;
   duplicate_candidates_count?: number;
   incident_reference?: string | null;
   incident_linked_count?: number;
@@ -52,6 +58,23 @@ export interface StaffGrievanceDetail {
     policy_rule_ref?: string | null;
     confidence?: number | null;
     duplicate_candidates_count: number;
+    verification_disclaimer?: string;
+    advisory_only?: boolean;
+    is_verified_fact?: boolean;
+    holistic_priority?: {
+      score: number;
+      level: string;
+      severity_score: number;
+      urgency_score: number;
+      affected_population_score: number;
+      rationale: string;
+    } | null;
+    explainability?: {
+      confidence?: number | null;
+      retrieved_cases_count?: number;
+      exact_policy_rules?: string[];
+      why_human_review?: string;
+    };
   };
   internal_notes: { id: string; body: string; created_at: string }[];
   clarifications: { id: string; question: string; status: string }[];
