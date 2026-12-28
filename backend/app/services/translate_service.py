@@ -1,4 +1,4 @@
-"""Free dynamic translation service (Groq Llama 3.1 primary, Gemini fallback, cached).
+"""Free dynamic translation service (Groq -> Gemini -> OpenAI fallback, SHA-256 cached).
 
 Powers on-demand EN / HI / MR translation for complaints, announcements, and policy content.
 Preserves Grievance IDs (GRV-...), numbers, URLs, emails, and storage key names verbatim.
@@ -25,6 +25,10 @@ _LANG_NAMES: dict[str, str] = {
     "mr": "Marathi (Devanagari script)",
 }
 
+_GROQ_MODELS: tuple[str, ...] = ("llama-3.3-70b-versatile", "llama-3.1-8b-instant")
+_DEFAULT_GEMINI_MODELS: tuple[str, ...] = ("gemini-2.5-flash", "gemini-2.0-flash")
+_DEFAULT_OPENAI_MODELS: tuple[str, ...] = ("gpt-4o-mini",)
+
 _MAX_CACHE_ENTRIES = 4000
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, str] = {}
@@ -47,7 +51,7 @@ def _build_prompt(texts: list[str], target_lang: str) -> str:
     return (
         f"Translate every string in the JSON array below accurately into {lang_label}.\n"
         "Rules:\n"
-        "1. Return ONLY a valid JSON object of shape {\"translations\": [ ... ]} with the EXACT "
+        '1. Return ONLY a valid JSON object of shape {"translations": [ ... ]} with the EXACT '
         f"same length ({len(texts)} items) and order.\n"
         "2. Preserve IDs (like GRV-2026-...), numbers, URLs, emails, HTTP codes, and code "
         "identifiers (like janmitra_theme_v1, jm_session, SecureStore, AsyncStorage) unchanged.\n"
@@ -66,43 +70,106 @@ def _extract_translations(raw_content: str, expected_len: int) -> list[str] | No
     try:
         parsed = json.loads(cleaned)
     except json.JSONDecodeError:
-        return None
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start < 0 or end <= start:
+            return None
+        try:
+            parsed = json.loads(cleaned[start : end + 1])
+        except json.JSONDecodeError:
+            return None
+
+    items: list[object] | None = None
     if isinstance(parsed, dict) and isinstance(parsed.get("translations"), list):
         items = parsed["translations"]
+    elif isinstance(parsed, dict) and all(str(i) in parsed for i in range(expected_len)):
+        items = [parsed[str(i)] for i in range(expected_len)]
     elif isinstance(parsed, list):
         items = parsed
-    else:
-        return None
-    if len(items) != expected_len:
+
+    if items is None or len(items) != expected_len:
         return None
     return [str(x) for x in items]
 
 
-def _translate_via_groq(texts: list[str], target_lang: str, api_key: str) -> list[str] | None:
+def _unique_models(*candidates: str) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for m in candidates:
+        name = (m or "").strip()
+        if name and name not in seen:
+            seen.add(name)
+            out.append(name)
+    return out
+
+
+def _translate_via_openai_compat(
+    *,
+    url: str,
+    texts: list[str],
+    target_lang: str,
+    api_key: str,
+    model: str,
+    provider_label: str,
+    timeout: float = 18.0,
+) -> tuple[list[str] | None, str]:
     prompt = _build_prompt(texts, target_lang)
     try:
-        with httpx.Client(timeout=20.0) as client:
+        with httpx.Client(timeout=timeout) as client:
             resp = client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
+                url,
                 headers={
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
                 json={
-                    "model": "llama-3.1-8b-instant",
+                    "model": model,
                     "messages": [{"role": "user", "content": prompt}],
                     "temperature": 0.1,
                     "response_format": {"type": "json_object"},
                 },
             )
             if resp.status_code != 200:
-                logger.warning("groq_translate_failed status=%s", resp.status_code)
-                return None
+                logger.warning(
+                    "%s_translate_failed model=%s status=%s",
+                    provider_label,
+                    model,
+                    resp.status_code,
+                )
+                return None, f"{provider_label}:{model}:http_{resp.status_code}"
             content = resp.json()["choices"][0]["message"]["content"]
-            return _extract_translations(content, len(texts))
+            extracted = _extract_translations(content, len(texts))
+            if extracted is None:
+                logger.warning(
+                    "%s_translate_bad_json model=%s expected=%d",
+                    provider_label,
+                    model,
+                    len(texts),
+                )
+                return None, f"{provider_label}:{model}:length_mismatch"
+            return extracted, "ok"
     except Exception as exc:
-        logger.warning("groq_translate_exc=%s", type(exc).__name__)
-        return None
+        logger.warning(
+            "%s_translate_exc model=%s err=%s", provider_label, model, type(exc).__name__
+        )
+        return None, f"{provider_label}:{model}:{type(exc).__name__}"
+
+
+def _translate_via_groq(texts: list[str], target_lang: str, api_key: str) -> list[str] | None:
+    for model in _GROQ_MODELS:
+        translated, reason = _translate_via_openai_compat(
+            url="https://api.groq.com/openai/v1/chat/completions",
+            texts=texts,
+            target_lang=target_lang,
+            api_key=api_key,
+            model=model,
+            provider_label="groq",
+        )
+        if translated is not None:
+            return translated
+        if "http_401" in reason or "http_403" in reason:
+            break
+    return None
 
 
 def _translate_via_gemini(
@@ -112,36 +179,98 @@ def _translate_via_gemini(
     model_name: str,
 ) -> list[str] | None:
     prompt = _build_prompt(texts, target_lang)
-    model = model_name or "gemini-2.5-flash"
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    try:
-        with httpx.Client(timeout=25.0) as client:
-            resp = client.post(
-                url,
-                headers={
-                    "x-goog-api-key": api_key,
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {
-                        "temperature": 0.1,
-                        "responseMimeType": "application/json",
+    models = _unique_models(model_name, *_DEFAULT_GEMINI_MODELS)
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        try:
+            with httpx.Client(timeout=20.0) as client:
+                resp = client.post(
+                    url,
+                    headers={
+                        "x-goog-api-key": api_key,
+                        "Content-Type": "application/json",
                     },
-                },
-            )
-            if resp.status_code != 200:
-                logger.warning("gemini_translate_failed status=%s", resp.status_code)
-                return None
-            content = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-            return _extract_translations(content, len(texts))
-    except Exception as exc:
-        logger.warning("gemini_translate_exc=%s", type(exc).__name__)
-        return None
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {
+                            "temperature": 0.1,
+                            "responseMimeType": "application/json",
+                        },
+                    },
+                )
+                if resp.status_code != 200:
+                    logger.warning(
+                        "gemini_translate_failed model=%s status=%s",
+                        model,
+                        resp.status_code,
+                    )
+                    if resp.status_code in (401, 403):
+                        break
+                    continue
+                content = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                extracted = _extract_translations(content, len(texts))
+                if extracted is not None:
+                    return extracted
+                logger.warning(
+                    "gemini_translate_bad_json model=%s expected=%d", model, len(texts)
+                )
+        except Exception as exc:
+            logger.warning("gemini_translate_exc model=%s err=%s", model, type(exc).__name__)
+    return None
+
+
+def _translate_via_openai(
+    texts: list[str],
+    target_lang: str,
+    api_key: str,
+    model_name: str,
+) -> list[str] | None:
+    for model in _unique_models(model_name, *_DEFAULT_OPENAI_MODELS):
+        translated, reason = _translate_via_openai_compat(
+            url="https://api.openai.com/v1/chat/completions",
+            texts=texts,
+            target_lang=target_lang,
+            api_key=api_key,
+            model=model,
+            provider_label="openai",
+        )
+        if translated is not None:
+            return translated
+        if "http_401" in reason or "http_403" in reason:
+            break
+    return None
+
+
+def _run_providers(
+    texts: list[str],
+    target_lang: TargetLang,
+    *,
+    groq_api_key: str,
+    gemini_api_key: str,
+    gemini_model: str,
+    openai_api_key: str,
+    openai_model: str,
+) -> tuple[list[str] | None, str]:
+    if groq_api_key:
+        res = _translate_via_groq(texts, target_lang, groq_api_key)
+        if res is not None:
+            return res, "groq"
+
+    if gemini_api_key:
+        res = _translate_via_gemini(texts, target_lang, gemini_api_key, gemini_model)
+        if res is not None:
+            return res, "gemini"
+
+    if openai_api_key:
+        res = _translate_via_openai(texts, target_lang, openai_api_key, openai_model)
+        if res is not None:
+            return res, "openai"
+
+    return None, "none"
 
 
 def translate_batch(*, texts: list[str], target_lang: TargetLang) -> dict[str, object]:
-    """Translates a list of strings with SHA-256 caching and Groq -> Gemini fallback."""
+    """Translates strings with SHA-256 caching and Groq -> Gemini -> OpenAI fallback."""
     settings = get_settings()
     if not texts:
         return {"translations": [], "provider": "cache", "cached_count": 0}
@@ -173,30 +302,47 @@ def translate_batch(*, texts: list[str], target_lang: TargetLang) -> dict[str, o
             "cached_count": cached_count,
         }
 
-    if not settings.groq_api_key and not settings.gemini_api_key:
+    if not settings.groq_api_key and not settings.gemini_api_key and not settings.openai_api_key:
         raise AppError(
             message="Dynamic translation is not configured on this server.",
             error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
             status_code=503,
         )
 
-    translated: list[str] | None = None
-    provider = "none"
+    translated, provider = _run_providers(
+        missing_texts,
+        target_lang,
+        groq_api_key=settings.groq_api_key,
+        gemini_api_key=settings.gemini_api_key,
+        gemini_model=settings.gemini_model,
+        openai_api_key=settings.openai_api_key,
+        openai_model=settings.openai_model,
+    )
 
-    if settings.groq_api_key:
-        translated = _translate_via_groq(missing_texts, target_lang, settings.groq_api_key)
-        if translated is not None:
-            provider = "groq"
-
-    if translated is None and settings.gemini_api_key:
-        translated = _translate_via_gemini(
-            missing_texts,
+    # Split-batch retry: if a large batch returned mismatched JSON count, retry in halves once.
+    if translated is None and len(missing_texts) >= 6:
+        mid = len(missing_texts) // 2
+        left, p_left = _run_providers(
+            missing_texts[:mid],
             target_lang,
-            settings.gemini_api_key,
-            settings.gemini_model,
+            groq_api_key=settings.groq_api_key,
+            gemini_api_key=settings.gemini_api_key,
+            gemini_model=settings.gemini_model,
+            openai_api_key=settings.openai_api_key,
+            openai_model=settings.openai_model,
         )
-        if translated is not None:
-            provider = "gemini"
+        right, p_right = _run_providers(
+            missing_texts[mid:],
+            target_lang,
+            groq_api_key=settings.groq_api_key,
+            gemini_api_key=settings.gemini_api_key,
+            gemini_model=settings.gemini_model,
+            openai_api_key=settings.openai_api_key,
+            openai_model=settings.openai_model,
+        )
+        if left is not None and right is not None:
+            translated = left + right
+            provider = p_left if p_left == p_right else f"{p_left}+{p_right}"
 
     if translated is None:
         raise AppError(

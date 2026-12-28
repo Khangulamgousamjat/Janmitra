@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { apiRequest } from "@/lib/apiClient";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { isStaffRole } from "@/lib/safeRedirect";
 
 interface DashboardResponse {
   scope_mode: "PERSONAL_ONLY" | "SCOPED_LEAD";
@@ -15,14 +17,21 @@ interface DashboardResponse {
 
 /** STF-02 / ADM-01 District & Municipal Admin Dashboard — personal-only KPIs for workers! */
 export default function LocalAdminDashboardPage() {
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const isVerifiedStaff = isStaffRole(sessionPreview?.role);
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isVerifiedStaff) return;
     apiRequest<DashboardResponse>("/api/v1/officer/dashboard")
       .then((res) => setData(res.data ?? null))
       .catch((err) => setError(err instanceof Error ? err.message : "Sign in required."));
-  }, []);
+  }, [isVerifiedStaff]);
 
   if (error) {
     return (

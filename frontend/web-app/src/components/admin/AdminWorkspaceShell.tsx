@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -77,10 +77,13 @@ export function AdminWorkspaceShell({
     (item) => !item.requiredPerm || permSet.has(item.requiredPerm),
   );
 
-  const currentNextPath = () =>
-    typeof window !== "undefined"
-      ? `${window.location.pathname}${window.location.search}`
-      : pathname || "/admin/local";
+  const currentNextPath = useCallback(
+    () =>
+      typeof window !== "undefined"
+        ? `${window.location.pathname}${window.location.search}`
+        : pathname || "/admin/local",
+    [pathname],
+  );
 
   useEffect(() => {
     if (isStaffRole(sessionPreview?.role)) {
@@ -116,7 +119,7 @@ export function AdminWorkspaceShell({
     return () => {
       cancelled = true;
     };
-  }, [sessionPreview?.role, pathname, router]);
+  }, [sessionPreview?.role, pathname, router, currentNextPath]);
 
   useEffect(() => {
     if (lastLogoutEventAt === null) return;
@@ -125,7 +128,7 @@ export function AdminWorkspaceShell({
       return;
     }
     router.replace(buildStaffLoginRedirect(currentNextPath()));
-  }, [lastLogoutEventAt, pathname, router]);
+  }, [lastLogoutEventAt, pathname, router, currentNextPath]);
 
   const handleSignOut = async () => {
     manualSignOutRef.current = true;

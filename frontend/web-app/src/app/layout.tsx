@@ -53,6 +53,7 @@ export default function RootLayout({
         {/* Keyboard-only invisible skip link (no visible Skip/A-/A/A+ bar per APR-051) */}
         <a
           href="#main-content"
+          data-no-translate="true"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[200] focus:rounded-full focus:bg-[var(--jm-primary)] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
         >
           Skip to main content

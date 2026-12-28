@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { STATE_NAV_ITEMS } from "@/components/admin/stateNav";
@@ -9,6 +9,8 @@ import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { isStaffRole } from "@/lib/safeRedirect";
 
 interface StateOverview {
   role: string;
@@ -71,6 +73,12 @@ const STATE_KPI_ROUTES: Record<string, string> = {
 /** ADM-03 State Admin Overview — statewide KPIs, comparisons & escalations inbox. */
 export default function StateAdminOverviewPage() {
   const { showToast } = useAppUi();
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const isVerifiedStaff = isStaffRole(sessionPreview?.role);
   const [data, setData] = useState<StateOverview | null>(null);
   const [escalations, setEscalations] = useState<EscalationRow[]>([]);
   const [bottlenecks, setBottlenecks] = useState<BottlenecksPayload | null>(null);
@@ -94,8 +102,9 @@ export default function StateAdminOverviewPage() {
   }, []);
 
   useEffect(() => {
+    if (!isVerifiedStaff) return;
     void load();
-  }, [load]);
+  }, [isVerifiedStaff, load]);
 
   if (error) {
     return (

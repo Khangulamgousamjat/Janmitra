@@ -52,7 +52,7 @@ export function LanguageShutterDropdown() {
   }, [open]);
 
   return (
-    <div ref={containerRef} className="relative shrink-0">
+    <div ref={containerRef} data-no-translate="true" className="relative shrink-0">
       <button
         type="button"
         aria-haspopup="listbox"

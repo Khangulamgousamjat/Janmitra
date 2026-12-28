@@ -56,6 +56,7 @@ def test_translate_falls_back_to_gemini_when_groq_fails(monkeypatch: pytest.Monk
     monkeypatch.setenv("GROQ_API_KEY", "gsk_bad")
     monkeypatch.setenv("GEMINI_API_KEY", "gem_test")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-4-hydrogen")
+    monkeypatch.setenv("OPENAI_API_KEY", "")
     get_settings.cache_clear()
 
     groq_fail = MagicMock(status_code=429)
@@ -69,7 +70,7 @@ def test_translate_falls_back_to_gemini_when_groq_fails(monkeypatch: pytest.Monk
     client = TestClient(app)
     with patch("app.services.translate_service.httpx.Client") as mock_client:
         post_fn = mock_client.return_value.__enter__.return_value.post
-        post_fn.side_effect = [groq_fail, gem_ok]
+        post_fn.side_effect = [groq_fail, groq_fail, gem_ok]
         resp = client.post(
             "/api/v1/public/translate",
             json={"texts": ["Water complaint"], "target_lang": "mr"},
@@ -80,9 +81,39 @@ def test_translate_falls_back_to_gemini_when_groq_fails(monkeypatch: pytest.Monk
     assert resp.json()["data"]["translations"] == ["पाण्याची तक्रार"]
 
 
+def test_translate_falls_back_to_openai_when_groq_and_gemini_fail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_bad")
+    monkeypatch.setenv("GEMINI_API_KEY", "gem_bad")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk_test")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
+    get_settings.cache_clear()
+
+    fail = MagicMock(status_code=401)
+    openai_ok = MagicMock(status_code=200)
+    openai_ok.json.return_value = {
+        "choices": [{"message": {"content": '{"0": "रस्ता दुरुस्ती"}'}}]
+    }
+
+    client = TestClient(app)
+    with patch("app.services.translate_service.httpx.Client") as mock_client:
+        post_fn = mock_client.return_value.__enter__.return_value.post
+        post_fn.side_effect = [fail, fail, openai_ok]
+        resp = client.post(
+            "/api/v1/public/translate",
+            json={"texts": ["Road repair"], "target_lang": "mr"},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["data"]["provider"] == "openai"
+    assert resp.json()["data"]["translations"] == ["रस्ता दुरुस्ती"]
+
+
 def test_translate_returns_503_when_no_provider_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GROQ_API_KEY", "")
     monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("OPENAI_API_KEY", "")
     get_settings.cache_clear()
 
     client = TestClient(app)

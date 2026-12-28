@@ -746,6 +746,9 @@ export function CitizenChatPortal() {
         </button>
 
         <input
+          id="chat-composer-input"
+          name="chatMessage"
+          aria-label={c.placeholder}
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}

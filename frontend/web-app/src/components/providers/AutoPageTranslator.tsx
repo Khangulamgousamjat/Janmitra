@@ -21,7 +21,7 @@ const SKIP_TAGS = new Set([
 const DEVANAGARI_RE = /[\u0900-\u097F]/;
 const LATIN_WORD_RE = /[A-Za-z]{2,}/;
 const PURE_CODE_OR_ID_RE =
-  /^(?:GRV-\d{4}-[A-Z0-9-]+|C\d{3}|v\d+\.\d+(?:\.\d+)?|https?:\/\/\S+|[^\s@]+@[^\s@]+\.[^\s@]+|[\d\s.,:/+\-–—·()[\]%₹]+)$/i;
+  /^(?:GRV-\d{4}-[A-Z0-9-]+|C\d{3}|D\d{3}|EN|HI|MR|English|v\d+\.\d+(?:\.\d+)?|https?:\/\/\S+|[^\s@]+@[^\s@]+\.[^\s@]+|[\d\s.,:/+\-–—·()[\]%₹]+)$/i;
 
 /** Exported for unit testing — decides whether a UI text node should be auto-translated. */
 export function shouldAutoTranslateText(raw: string): boolean {
@@ -69,6 +69,7 @@ export function AutoPageTranslator({ locale }: { locale: LocaleCode }) {
   const activeRunIdRef = useRef(0);
   const debounceTimerRef = useRef<number | null>(null);
   const translatingRef = useRef(false);
+  const backoffUntilRef = useRef(0);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return;
@@ -114,6 +115,7 @@ export function AutoPageTranslator({ locale }: { locale: LocaleCode }) {
 
     const scanAndTranslate = async () => {
       if (translatingRef.current || activeRunIdRef.current !== runId) return;
+      if (Date.now() < backoffUntilRef.current) return;
       translatingRef.current = true;
 
       try {
@@ -266,7 +268,8 @@ export function AutoPageTranslator({ locale }: { locale: LocaleCode }) {
           scheduleScan(60);
         }
       } catch {
-        // Silent graceful degradation: keep English readable if network/API is busy.
+        // Brief backoff prevents repeated 503 console spam during provider outage.
+        backoffUntilRef.current = Date.now() + 30_000;
       } finally {
         translatingRef.current = false;
       }

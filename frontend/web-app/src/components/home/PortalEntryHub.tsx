@@ -257,8 +257,17 @@ export function PortalEntryHub() {
             <MessageSquare className="h-5 w-5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h3 lang={locale} className="font-display text-base font-extrabold">
-              {c.chatBannerTitle}
+            <h3 lang={locale} className="font-display flex flex-wrap items-baseline gap-x-2 text-base font-extrabold">
+              {c.chatBannerTitle.includes("·") ? (
+                <>
+                  <span>{c.chatBannerTitle.split("·")[0]?.trim()}</span>
+                  <span className="text-xs font-bold" style={{ color: "var(--jm-primary)" }}>
+                    {c.chatBannerTitle.split("·")[1]?.trim()}
+                  </span>
+                </>
+              ) : (
+                c.chatBannerTitle
+              )}
             </h3>
             <p lang={locale} className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
               {c.chatBannerDesc}

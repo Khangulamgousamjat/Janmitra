@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { apiRequest } from "@/lib/apiClient";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { isStaffRole } from "@/lib/safeRedirect";
 
 interface MainOverview {
   role: string;
@@ -49,6 +51,12 @@ const KPI_ROUTES: Record<string, string> = {
 
 /** SA-01 Developer Main Admin System Overview. */
 export default function MainAdminOverviewPage() {
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const isVerifiedStaff = isStaffRole(sessionPreview?.role);
   const [data, setData] = useState<MainOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,8 +70,9 @@ export default function MainAdminOverviewPage() {
   }, []);
 
   useEffect(() => {
+    if (!isVerifiedStaff) return;
     void load();
-  }, [load]);
+  }, [isVerifiedStaff, load]);
 
   if (error) {
     return (

@@ -15,5 +15,10 @@ describe("AutoPageTranslator text filter", () => {
     expect(shouldAutoTranslateText("42 / 100")).toBe(false);
     expect(shouldAutoTranslateText("नमस्कार नागरिक")).toBe(false);
     expect(shouldAutoTranslateText("C001")).toBe(false);
+    expect(shouldAutoTranslateText("D012")).toBe(false);
+    expect(shouldAutoTranslateText("HI")).toBe(false);
+    expect(shouldAutoTranslateText("MR")).toBe(false);
+    expect(shouldAutoTranslateText("EN")).toBe(false);
+    expect(shouldAutoTranslateText("English")).toBe(false);
   });
 });
