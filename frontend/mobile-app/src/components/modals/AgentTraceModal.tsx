@@ -154,7 +154,14 @@ export function AgentTraceModal({ visible, onClose }: AgentTraceModalProps) {
                         },
                       ]}
                     >
-                      {`Gatekeeper: ${selectedDetail.policy_gate.decision.replace(/_/g, " ")}${
+                      {`Gatekeeper: ${(
+                        selectedDetail.policy_gate.decision ??
+                        (selectedDetail.policy_gate.sensitive
+                          ? "SENSITIVE_NEVER_AUTO_CLOSE"
+                          : selectedDetail.policy_gate.human_review_required
+                            ? "HUMAN_REVIEW_REQUIRED"
+                            : "ELIGIBLE_FOR_SAFE_ROUTING")
+                      ).replace(/_/g, " ")}${
                         selectedDetail.policy_gate.identity_hiding ? " · IDENTITY HIDDEN" : ""
                       }`}
                     </AutoText>

@@ -25,44 +25,44 @@ interface AgentRunStep {
   agent_name: string;
   status: string;
   confidence: number | null;
-  output: {
-    summary: string;
-    uncertainty_flags: string[];
-    references: string[];
+  output?: {
+    summary?: string;
+    uncertainty_flags?: string[];
+    references?: string[];
   };
 }
 
 interface DelayForecast {
-  advisory_priority: string;
-  breach_risk_forecast: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-  breach_probability: number;
-  estimated_delay_days: number;
-  official_sla_days: number;
+  advisory_priority?: string;
+  breach_risk_forecast?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | string;
+  breach_probability?: number;
+  estimated_delay_days?: number;
+  official_sla_days?: number;
   pre_breach_warning_at?: string;
-  open_queue_count: number;
-  active_staff_count: number;
-  avg_resolution_hours: number;
-  historical_breach_rate: number;
+  open_queue_count?: number;
+  active_staff_count?: number;
+  avg_resolution_hours?: number;
+  historical_breach_rate?: number;
   history_avg_resolution_days?: number | null;
   history_sla_breach_rate?: number;
   chronic_recurrence_detected?: boolean;
   recurrence_count?: number;
   live_recurrence_30d?: number;
-  forecast_factors: string[];
+  forecast_factors?: string[];
 }
 
 interface PolicyGateSummary {
-  source_of_truth: string;
-  sensitive: boolean;
-  identity_hiding: boolean;
-  auto_resolution_allowed: boolean;
-  auto_close_blocked: boolean;
-  human_review_required: boolean;
+  source_of_truth?: string;
+  sensitive?: boolean;
+  identity_hiding?: boolean;
+  auto_resolution_allowed?: boolean;
+  auto_close_blocked?: boolean;
+  human_review_required?: boolean;
   classification_confidence?: number;
   confidence_threshold?: number;
   confidence_passed?: boolean;
-  decision: string;
-  rule_ids: string[];
+  decision?: string;
+  rule_ids?: string[];
 }
 
 interface RagContextSummary {
@@ -359,7 +359,7 @@ export default function AgentObservabilityPage() {
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-display inline-flex items-center gap-2 text-lg font-bold">
                     <Cpu className="h-5 w-5" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
-                    <span>Pipeline Execution ({selected.steps.length}/8 nodes)</span>
+                    <span>Pipeline Execution ({(selected.steps ?? []).length}/8 nodes)</span>
                   </h2>
                   <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
                     {selected.autonomous_action_outcome && (
@@ -419,7 +419,15 @@ export default function AgentObservabilityPage() {
                     <span className="inline-flex items-center gap-1.5 font-bold">
                       <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>
-                        Gatekeeper: {selected.policy_gate.decision.replace(/_/g, " ")}
+                        Gatekeeper:{" "}
+                        {(
+                          selected.policy_gate.decision ??
+                          (selected.policy_gate.sensitive
+                            ? "SENSITIVE_NEVER_AUTO_CLOSE"
+                            : selected.policy_gate.human_review_required
+                              ? "HUMAN_REVIEW_REQUIRED"
+                              : "ELIGIBLE_FOR_SAFE_ROUTING")
+                        ).replace(/_/g, " ")}
                         {selected.policy_gate.identity_hiding ? " · IDENTITY HIDDEN" : ""}
                       </span>
                     </span>
@@ -457,8 +465,10 @@ export default function AgentObservabilityPage() {
                         Delay Risk
                       </p>
                       <p className="tabular-nums mt-0.5 text-sm font-extrabold" style={{ color: "var(--jm-primary)" }}>
-                        {selected.delay_forecast.breach_risk_forecast} ·{" "}
-                        {Math.round(selected.delay_forecast.breach_probability * 100)}%
+                        {selected.delay_forecast.breach_risk_forecast ?? "—"}
+                        {typeof selected.delay_forecast.breach_probability === "number"
+                          ? ` · ${Math.round(selected.delay_forecast.breach_probability * 100)}%`
+                          : ""}
                       </p>
                     </div>
                     <div>
@@ -466,7 +476,8 @@ export default function AgentObservabilityPage() {
                         Est. Delay
                       </p>
                       <p className="tabular-nums mt-0.5 text-sm font-extrabold">
-                        +{selected.delay_forecast.estimated_delay_days}d / {selected.delay_forecast.official_sla_days}d SLA
+                        +{selected.delay_forecast.estimated_delay_days ?? 0}d /{" "}
+                        {selected.delay_forecast.official_sla_days ?? "—"}d SLA
                       </p>
                     </div>
                     <div>
@@ -474,7 +485,8 @@ export default function AgentObservabilityPage() {
                         Dept Load
                       </p>
                       <p className="tabular-nums mt-0.5 text-sm font-extrabold">
-                        {selected.delay_forecast.open_queue_count} open · {selected.delay_forecast.active_staff_count} staff
+                        {selected.delay_forecast.open_queue_count ?? "—"} open ·{" "}
+                        {selected.delay_forecast.active_staff_count ?? "—"} staff
                       </p>
                     </div>
                     <div>
@@ -483,24 +495,34 @@ export default function AgentObservabilityPage() {
                       </p>
                       <p className="tabular-nums mt-0.5 text-sm font-extrabold">
                         {selected.delay_forecast.history_avg_resolution_days != null
-                          ? `${selected.delay_forecast.history_avg_resolution_days}d / ${selected.delay_forecast.official_sla_days}d`
-                          : `${selected.delay_forecast.avg_resolution_hours}h`}
+                          ? `${selected.delay_forecast.history_avg_resolution_days}d / ${selected.delay_forecast.official_sla_days ?? "—"}d`
+                          : selected.delay_forecast.avg_resolution_hours != null
+                            ? `${selected.delay_forecast.avg_resolution_hours}h`
+                            : "—"}
                         {selected.delay_forecast.chronic_recurrence_detected
                           ? ` · CHRONIC (${selected.delay_forecast.recurrence_count ?? 0})`
                           : ""}
                       </p>
                     </div>
-                    {selected.delay_forecast.forecast_factors.length > 0 && (
-                      <p className="sm:col-span-4" style={{ color: "var(--jm-text-secondary)" }}>
-                        <strong>Factors:</strong> {selected.delay_forecast.forecast_factors.join(" · ")}
-                      </p>
-                    )}
+                    {Array.isArray(selected.delay_forecast.forecast_factors) &&
+                      selected.delay_forecast.forecast_factors.length > 0 && (
+                        <p className="sm:col-span-4" style={{ color: "var(--jm-text-secondary)" }}>
+                          <strong>Factors:</strong>{" "}
+                          {selected.delay_forecast.forecast_factors.join(" · ")}
+                        </p>
+                      )}
                   </div>
                 )}
 
                 <ol className="space-y-2.5">
-                  {selected.steps.map((step) => {
-                    const isHitl = step.output.uncertainty_flags.includes("human_review_required");
+                  {(selected.steps ?? []).map((step) => {
+                    const flags = Array.isArray(step.output?.uncertainty_flags)
+                      ? step.output.uncertainty_flags
+                      : [];
+                    const refs = Array.isArray(step.output?.references)
+                      ? step.output.references
+                      : [];
+                    const isHitl = flags.includes("human_review_required");
                     return (
                       <li
                         key={step.sequence_no}
@@ -528,12 +550,12 @@ export default function AgentObservabilityPage() {
                           </span>
                         </div>
                         <p className="mt-1 text-xs" style={{ color: "var(--jm-text-secondary)" }}>
-                          {step.output.summary}
+                          {step.output?.summary ?? ""}
                         </p>
-                        {step.output.references.length > 0 && (
+                        {refs.length > 0 && (
                           <p className="mt-1 inline-flex flex-wrap items-center gap-1.5 text-[11px] font-semibold" style={{ color: "var(--jm-primary)" }}>
                             <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{step.output.references.join(" · ")}</span>
+                            <span>{refs.join(" · ")}</span>
                           </p>
                         )}
                       </li>
@@ -609,7 +631,7 @@ export default function AgentObservabilityPage() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-display text-base font-bold">
-                    Case Memory Precedents ({selected.rag_retrievals.length}
+                    Case Memory Precedents ({(selected.rag_retrievals ?? []).length}
                     {selected.rag_context?.top_k ? ` / top-${selected.rag_context.top_k}` : ""})
                   </h3>
                   <span
@@ -637,13 +659,13 @@ export default function AgentObservabilityPage() {
                       : ""}
                   </p>
                 )}
-                {selected.rag_retrievals.length === 0 ? (
+                {(selected.rag_retrievals ?? []).length === 0 ? (
                   <p className="mt-2 text-xs" style={{ color: "var(--jm-text-muted)" }}>
                     No matching historical precedents retrieved for this run.
                   </p>
                 ) : (
                   <ul className="mt-3 space-y-2 text-xs">
-                    {selected.rag_retrievals.map((rag) => (
+                    {(selected.rag_retrievals ?? []).map((rag) => (
                       <li
                         key={`${rag.source_record_id}-${rag.rank}`}
                         className="rounded-xl border p-3"

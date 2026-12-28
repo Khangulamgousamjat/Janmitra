@@ -135,17 +135,17 @@ export interface AgentRunDetail {
     };
   } | null;
   policy_gate?: {
-    source_of_truth: string;
-    sensitive: boolean;
-    identity_hiding: boolean;
-    auto_resolution_allowed: boolean;
-    auto_close_blocked: boolean;
-    human_review_required: boolean;
+    source_of_truth?: string;
+    sensitive?: boolean;
+    identity_hiding?: boolean;
+    auto_resolution_allowed?: boolean;
+    auto_close_blocked?: boolean;
+    human_review_required?: boolean;
     classification_confidence?: number;
     confidence_threshold?: number;
     confidence_passed?: boolean;
-    decision: string;
-    rule_ids: string[];
+    decision?: string;
+    rule_ids?: string[];
   } | null;
   delay_forecast?: {
     advisory_priority: string;
