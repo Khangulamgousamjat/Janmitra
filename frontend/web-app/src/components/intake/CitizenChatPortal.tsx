@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Bot, CheckCircle2, Mic, MicOff, Send, Sparkles, User } from "lucide-react";
 import { isValidEmail, isValidIndianMobile } from "@janmitra/shared";
+import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
-import { getSessionPreview } from "@/lib/csrfStore";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { fetchPublicStatus, type PublicTrackingPayload } from "@/lib/citizenApi";
 import {
   createDraft,
@@ -220,12 +221,19 @@ export function CitizenChatPortal() {
   // Inline confirmation form state (shared cleanly for the active draft card)
   const [guestEmail, setGuestEmail] = useState("");
   const [guestMobile, setGuestMobile] = useState("");
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
   const [decl1, setDecl1] = useState(false);
   const [decl2, setDecl2] = useState(false);
   const [decl3, setDecl3] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftCatId, setDraftCatId] = useState("C001");
-  const isLoggedIn = Boolean(getSessionPreview());
+  const sessionUser = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const isLoggedIn = Boolean(sessionUser);
 
   useEffect(() => {
     setChatLang(locale);
@@ -422,29 +430,39 @@ export function CitizenChatPortal() {
     const draftId = draftRes.data!.id;
     const guestToken = draftRes.data?.guest_draft_token ?? undefined;
 
-    const receipt = await submitGrievanceAtomic({
-      idempotencyKey: `chat-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-      guestDraftToken: guestToken,
-      payload: {
-        draft_id: draftId,
-        title: (draftTitle || analysis.suggested_title || rawText.slice(0, 90)).slice(0, 200),
-        description: (analysis.ai_summary || rawText).slice(0, 4000),
-        language: submitLocale,
-        category_id: draftCatId || analysis.suggested_category_id || "C001",
-        state_code: "IN-MH",
-        district_code: "IN-MH-NANDED",
-        taluka_code: analysis.extracted_location?.taluka_code ?? null,
-        address: analysis.extracted_location?.address ?? "",
-        landmark: analysis.extracted_location?.landmark ?? "",
-        latitude: null,
-        longitude: null,
-        guest_email: isLoggedIn ? undefined : guestEmail.trim().toLowerCase(),
-        guest_mobile: isLoggedIn ? undefined : guestMobile.trim(),
-        accuracy_accepted: true,
-        evidence_relevance_accepted: true,
-        consequences_accepted: true,
-      },
-    });
+    let receipt;
+    try {
+      receipt = await submitGrievanceAtomic({
+        idempotencyKey: `chat-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        guestDraftToken: guestToken,
+        captchaToken: isLoggedIn ? null : captchaToken,
+        payload: {
+          draft_id: draftId,
+          title: (draftTitle || analysis.suggested_title || rawText.slice(0, 90)).slice(0, 200),
+          description: (analysis.ai_summary || rawText).slice(0, 4000),
+          language: submitLocale,
+          category_id: draftCatId || analysis.suggested_category_id || "C001",
+          state_code: "IN-MH",
+          district_code: "IN-MH-NANDED",
+          taluka_code: analysis.extracted_location?.taluka_code ?? null,
+          address: analysis.extracted_location?.address ?? "",
+          landmark: analysis.extracted_location?.landmark ?? "",
+          latitude: null,
+          longitude: null,
+          guest_email: isLoggedIn ? undefined : guestEmail.trim().toLowerCase(),
+          guest_mobile: isLoggedIn ? undefined : guestMobile.trim(),
+          accuracy_accepted: true,
+          evidence_relevance_accepted: true,
+          consequences_accepted: true,
+        },
+      });
+    } catch (err) {
+      if (!isLoggedIn && captchaToken) {
+        setCaptchaReset((v) => v + 1);
+      }
+      showToast("error", err instanceof Error ? err.message : "Could not submit grievance.");
+      throw err;
+    }
     const pubRef = receipt.public_reference;
     setMessages((prev) => [
       ...prev.map((m) => (m.id === msgId && "kind" in m && m.kind === "draft" ? { ...m, submittedRef: pubRef } : m)),
@@ -645,6 +663,13 @@ export function CitizenChatPortal() {
                           <span>{c.decl3}</span>
                         </label>
                       </div>
+                      {!isLoggedIn && (
+                        <TurnstileWidget
+                          action="guest_submit"
+                          onVerify={setCaptchaToken}
+                          resetSignal={captchaReset}
+                        />
+                      )}
                       <ActionButton
                         size="sm"
                         className="w-full"

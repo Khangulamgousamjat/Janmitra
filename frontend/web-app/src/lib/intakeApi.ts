@@ -522,20 +522,32 @@ export async function submitGrievanceAtomic(params: {
     consequences_accepted: boolean;
   };
 }): Promise<ReceiptPayload> {
-  const response = await safeFetch(`${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.grievances}`, {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "Idempotency-Key": params.idempotencyKey,
-      ...(readCsrfCookie() ? { "X-CSRF-Token": readCsrfCookie()! } : {}),
-      ...(params.guestDraftToken ? { "X-Guest-Draft-Token": params.guestDraftToken } : {}),
-      ...(params.captchaToken ? { "X-Captcha-Token": params.captchaToken } : {}),
-    },
-    body: JSON.stringify(params.payload),
-  });
-  const parsed = await response.json().catch(() => null);
+  const sendSubmit = async (csrf?: string) => {
+    const resp = await safeFetch(`${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.grievances}`, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "Idempotency-Key": params.idempotencyKey,
+        ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        ...(params.guestDraftToken ? { "X-Guest-Draft-Token": params.guestDraftToken } : {}),
+        ...(params.captchaToken ? { "X-Captcha-Token": params.captchaToken } : {}),
+      },
+      body: JSON.stringify(params.payload),
+    });
+    const json = await resp.json().catch(() => null);
+    return { resp, parsed: json };
+  };
+
+  let { resp: response, parsed } = await sendSubmit(activeCsrfToken());
+  const rawMsg = typeof parsed?.message === "string" ? parsed.message.toLowerCase() : "";
+  if (response.status === 403 && !params.guestDraftToken && rawMsg.includes("security token")) {
+    const refreshed = await refreshCsrfToken();
+    if (refreshed) {
+      ({ resp: response, parsed } = await sendSubmit(refreshed));
+    }
+  }
   if (!response.ok || !parsed || parsed.status === "error") {
     throw new ApiClientError({
       message: parsed?.message ?? "Could not submit grievance.",

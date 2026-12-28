@@ -11,6 +11,12 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 function renderWithProvider(ui: React.ReactElement) {
   return render(<AppUiProvider>{ui}</AppUiProvider>);
 }

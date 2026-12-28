@@ -4,6 +4,12 @@ import AgentObservabilityPage from "@/app/admin/observability/page";
 import { AppUiProvider } from "@/components/providers/AppUiProvider";
 import { ToastHost } from "@/components/ui/ToastHost";
 
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/admin/observability",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 function renderWithUi(ui: React.ReactElement) {
   return render(
     <AppUiProvider>
@@ -23,6 +29,20 @@ describe("Phase 8 Agent Observability View (ADM-09)", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+        if (url.includes("/auth/me")) {
+          return new Response(
+            JSON.stringify({
+              status: "success",
+              data: {
+                user: { id: "u-adm", display_name: "State Admin", role: "state_admin" },
+                csrf_token: "csrf-test",
+              },
+              message: "ok",
+              metadata: { correlation_id: "c0", schema_version: "v1" },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
         if (url.endsWith("/status")) {
           return new Response(
             JSON.stringify({
@@ -103,6 +123,6 @@ describe("Phase 8 Agent Observability View (ADM-09)", () => {
     expect(await screen.findByText("Observability not configured")).toBeInTheDocument();
     expect(screen.getByText(/policy_gate_node/i)).toBeInTheDocument();
     expect(screen.getByText(/POL-SENSITIVE-C010/i)).toBeInTheDocument();
-    expect(screen.getByText(/Duplicate candidates \(staff-only\): 1/i)).toBeInTheDocument();
+    expect(screen.getByText(/Duplicates \(staff-only\): 1/i)).toBeInTheDocument();
   });
 });

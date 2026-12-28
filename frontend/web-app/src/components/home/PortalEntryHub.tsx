@@ -27,6 +27,9 @@ const ENTRY_COPY = {
     staffBody:
       " One secure login for District / Municipal Admin, State Admin & Developer Main Admin (no public signup · mandatory Email OTP MFA).",
     staffBtn: "Staff / Admin Login",
+    chatBannerTitle: "Citizen Chat Assistant · Voice & Multilingual",
+    chatBannerDesc: "Submit or track complaints in chat — English, हिंदी, मराठी & Hinglish supported.",
+    chatBannerCta: "Open Chat Portal",
   },
   hi: {
     eyebrow: "आगे बढ़ने का तरीका चुनें",
@@ -50,6 +53,9 @@ const ENTRY_COPY = {
     staffBody:
       " जिला/नगर प्रशासन, राज्य एडमिन और डेवलपर मेन एडमिन के लिए एक सुरक्षित लॉगिन (सार्वजनिक साइनअप नहीं · अनिवार्य ईमेल OTP MFA)।",
     staffBtn: "स्टाफ / एडमिन लॉगिन",
+    chatBannerTitle: "नागरिक चैट सहायक · बोलकर व लिखकर",
+    chatBannerDesc: "चैट में शिकायत दर्ज या ट्रैक करें — अंग्रेज़ी, हिंदी, मराठी व Hinglish समर्थित।",
+    chatBannerCta: "चैट पोर्टल खोलें",
   },
   mr: {
     eyebrow: "पुढे जाण्याचा मार्ग निवडा",
@@ -73,6 +79,9 @@ const ENTRY_COPY = {
     staffBody:
       " जिल्हा/महापालिका प्रशासन, राज्य अॅडमिन आणि डेव्हलपर मेन अॅडमिनसाठी एकच सुरक्षित लॉगिन (सार्वजनिक नोंदणी नाही · अनिवार्य ईमेल OTP MFA).",
     staffBtn: "स्टाफ / अॅडमिन लॉगिन",
+    chatBannerTitle: "नागरिक चॅट सहाय्यक · आवाज व मजकूर",
+    chatBannerDesc: "चॅटमध्ये तक्रार नोंदवा किंवा ट्रॅक करा — इंग्रजी, हिंदी, मराठी व Hinglish समर्थित.",
+    chatBannerCta: "चॅट पोर्टल उघडा",
   },
 } as const;
 
@@ -248,20 +257,21 @@ export function PortalEntryHub() {
             <MessageSquare className="h-5 w-5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h3 className="font-display text-base font-extrabold">
-              Citizen Chat Assistant · Voice &amp; Multilingual
+            <h3 lang={locale} className="font-display text-base font-extrabold">
+              {c.chatBannerTitle}
             </h3>
-            <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
-              Submit or track complaints in chat — English, हिंदी, मराठी &amp; Hinglish supported.
+            <p lang={locale} className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
+              {c.chatBannerDesc}
             </p>
           </div>
         </div>
         <Link
           href="/chat"
+          lang={locale}
           className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-5 text-sm font-semibold text-white transition-opacity hover:opacity-95"
           style={{ backgroundColor: "var(--jm-primary)" }}
         >
-          <span>Open Chat Portal</span>
+          <span>{c.chatBannerCta}</span>
           <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
         </Link>
       </div>

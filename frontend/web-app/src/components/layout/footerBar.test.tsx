@@ -1,8 +1,14 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FooterBar } from "@/components/layout/FooterBar";
 import { AppUiProvider } from "@/components/providers/AppUiProvider";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 describe("FooterBar Policy Popup Modal", () => {
   it("shows only clean official footer links and opens Privacy policy popup modal on click", async () => {

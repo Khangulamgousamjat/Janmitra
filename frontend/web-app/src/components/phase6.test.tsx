@@ -7,6 +7,12 @@ import { dedupeAndMergeSpeech, VoiceNoteRecorder } from "@/components/intake/Voi
 import { AppUiProvider } from "@/components/providers/AppUiProvider";
 import { ToastHost } from "@/components/ui/ToastHost";
 
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/submit/guest",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 function renderWithUi(ui: React.ReactElement) {
   return render(
     <AppUiProvider>
