@@ -1,0 +1,385 @@
+"use client";
+
+import { ArrowRight, CheckCircle2, Copy, ExternalLink, ShieldAlert, Sparkles } from "lucide-react";
+
+export interface TracePipelineStage {
+  stage: number;
+  key: string;
+  title: string;
+  status: string;
+  confidence?: number | null;
+  summary: string;
+  details: string[];
+}
+
+export interface TraceHandoffItem {
+  seq: number;
+  from_agent: string;
+  to_agent: string;
+  payload_summary: string;
+  decision_note: string;
+  rule_ids: string[];
+  confidence?: number | null;
+}
+
+export interface TraceRagItem {
+  source_record_id: string;
+  source_dataset?: string;
+  rank: number;
+  similarity_score: number;
+  evidence_summary: string;
+}
+
+export interface TraceActorLog {
+  actor: string;
+  model: string;
+  confidence: number;
+  timestamp: string;
+  reasoning: string;
+}
+
+export interface TracePipelineViewData {
+  id: string;
+  grievance_public_reference: string | null;
+  provider: string;
+  model: string;
+  status: string;
+  trace_id: string | null;
+  trace_url: string | null;
+  observability_configured: boolean;
+  redacted_for_privacy?: boolean;
+  ai_actor_log?: TraceActorLog | null;
+  pipeline_flow?: TracePipelineStage[];
+  handoff_chain?: TraceHandoffItem[];
+  rag_retrievals?: TraceRagItem[];
+}
+
+/**
+ * Shared solid-opaque 5-Stage Agentic Trace Pipeline & Inter-Agent Handoff Viewer.
+ * Renders: Intake Agent (Audio/Text) -> Vector RAG Retrieval -> Policy Agent (Master Gate)
+ *          -> Decision (Auto-Route / Human Queue) -> Webhook / Notification Action.
+ */
+export function AgenticTracePipelineView({
+  trace,
+  onCopyPublicLink,
+  compact = false,
+}: {
+  trace: TracePipelineViewData;
+  onCopyPublicLink?: () => void;
+  compact?: boolean;
+}) {
+  const stages = trace.pipeline_flow ?? [];
+  const handoffs = trace.handoff_chain ?? [];
+  const rags = trace.rag_retrievals ?? [];
+
+  return (
+    <div className="space-y-4">
+      {/* Header action bar: Langfuse link + Copy Public Trace Link + Privacy badge */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {trace.redacted_for_privacy && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-bold"
+              style={{
+                backgroundColor: "var(--jm-status-danger-bg)",
+                borderColor: "var(--jm-status-danger-border)",
+                color: "var(--jm-status-danger)",
+              }}
+            >
+              <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Sensitive Content Redacted</span>
+            </span>
+          )}
+          <span
+            className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-bold"
+            style={{
+              backgroundColor: "var(--jm-bg-almond)",
+              borderColor: "var(--jm-border-subtle)",
+              color: "var(--jm-primary)",
+            }}
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              {trace.provider} · {trace.model}
+            </span>
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {trace.trace_url && (
+            <a
+              href={trace.trace_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition-opacity hover:opacity-90"
+              style={{
+                backgroundColor: "var(--jm-status-ok-bg)",
+                borderColor: "var(--jm-status-ok-border)",
+                color: "var(--jm-status-ok)",
+              }}
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Open Langfuse Trace</span>
+            </a>
+          )}
+          {onCopyPublicLink && (
+            <button
+              type="button"
+              onClick={onCopyPublicLink}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold hover:bg-[#f4e9dc]"
+              style={{
+                backgroundColor: "var(--jm-surface)",
+                borderColor: "var(--jm-border-strong)",
+                color: "var(--jm-text-primary)",
+              }}
+            >
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Copy Public Trace Link</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Exact 5-Stage Agentic Trace Pipeline */}
+      {stages.length > 0 && (
+        <div
+          className="rounded-2xl border p-4 sm:p-5"
+          style={{
+            backgroundColor: "var(--jm-surface)",
+            borderColor: "var(--jm-border-subtle)",
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display text-base font-bold">
+              Agentic Trace Pipeline (5 Stages)
+            </h3>
+            <span
+              className="text-[11px] font-bold uppercase tracking-wider"
+              style={{ color: "var(--jm-text-muted)" }}
+            >
+              Intake ➜ RAG ➜ Policy Gate ➜ Decision ➜ Action
+            </span>
+          </div>
+
+          <ol className="mt-3 grid gap-2.5 lg:grid-cols-5">
+            {stages.map((st, idx) => {
+              const isGateBlocked =
+                st.key === "POLICY_GATE" && st.summary.toUpperCase().includes("REJECTED");
+              return (
+                <li
+                  key={st.key}
+                  className="relative flex flex-col justify-between rounded-xl border p-3 text-xs"
+                  style={{
+                    backgroundColor: "var(--jm-bg-cream)",
+                    borderColor: isGateBlocked
+                      ? "var(--jm-status-danger-border)"
+                      : "var(--jm-border-subtle)",
+                  }}
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className="tabular-nums rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white"
+                        style={{
+                          backgroundColor: isGateBlocked
+                            ? "var(--jm-status-danger)"
+                            : "var(--jm-primary)",
+                        }}
+                      >
+                        {st.stage} · {st.status}
+                      </span>
+                      {idx < stages.length - 1 && (
+                        <ArrowRight
+                          className="hidden h-3.5 w-3.5 lg:inline"
+                          style={{ color: "var(--jm-text-muted)" }}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    <p className="font-bold leading-snug" style={{ color: "var(--jm-text-primary)" }}>
+                      {st.title}
+                    </p>
+                    <p className="leading-relaxed" style={{ color: "var(--jm-text-secondary)" }}>
+                      {st.summary}
+                    </p>
+                  </div>
+                  <ul
+                    className="mt-2 space-y-0.5 border-t pt-2 text-[11px]"
+                    style={{
+                      borderColor: "var(--jm-border-subtle)",
+                      color: "var(--jm-text-muted)",
+                    }}
+                  >
+                    {st.details.slice(0, 4).map((d, dIdx) => (
+                      <li key={dIdx} className="truncate" title={d}>
+                        {d}
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
+
+      {/* Structured Inter-Agent Handoff & Decision Reasoning (CoT-Safe) */}
+      {handoffs.length > 0 && (
+        <div
+          className="rounded-2xl border p-4 sm:p-5"
+          style={{
+            backgroundColor: "var(--jm-surface)",
+            borderColor: "var(--jm-border-subtle)",
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display text-base font-bold">
+              Inter-Agent Handoffs &amp; Decision Reasoning
+            </h3>
+            <span
+              className="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+              style={{
+                backgroundColor: "var(--jm-bg-almond)",
+                color: "var(--jm-primary)",
+              }}
+            >
+              Structured Trace · Zero Hidden Scratchpad
+            </span>
+          </div>
+          <ol className="mt-3 space-y-2 text-xs">
+            {handoffs.map((h) => (
+              <li
+                key={h.seq}
+                className="rounded-xl border p-3"
+                style={{
+                  backgroundColor: "var(--jm-bg-cream)",
+                  borderColor: "var(--jm-border-subtle)",
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex flex-wrap items-center gap-1.5 font-mono font-bold">
+                    <span>{h.seq}.</span>
+                    <span style={{ color: "var(--jm-primary)" }}>{h.from_agent}</span>
+                    <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                    <span style={{ color: "var(--jm-primary)" }}>{h.to_agent}</span>
+                  </span>
+                  {h.confidence != null && (
+                    <span
+                      className="tabular-nums rounded-full px-2 py-0.5 text-[10px] font-bold"
+                      style={{
+                        backgroundColor: "var(--jm-bg-almond)",
+                        color: "var(--jm-primary)",
+                      }}
+                    >
+                      {Math.round(h.confidence * 100)}% conf
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 font-semibold" style={{ color: "var(--jm-text-primary)" }}>
+                  {h.payload_summary}
+                </p>
+                <p className="mt-0.5 leading-relaxed" style={{ color: "var(--jm-text-secondary)" }}>
+                  {h.decision_note}
+                </p>
+                {h.rule_ids.length > 0 && (
+                  <p className="mt-1 font-mono text-[10px] font-bold" style={{ color: "var(--jm-primary)" }}>
+                    Refs: {h.rule_ids.join(", ")}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {/* Optional compact RAG & AI_SYSTEM actor blocks (used by /traces public view) */}
+      {!compact && (
+        <>
+          {trace.ai_actor_log && (
+            <div
+              className="space-y-2 rounded-2xl border p-4 sm:p-5 text-xs"
+              style={{
+                backgroundColor: "var(--jm-surface)",
+                borderColor: "var(--jm-primary)",
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-base font-bold">AI_SYSTEM Audit Actor Log</h3>
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white"
+                  style={{ backgroundColor: "var(--jm-primary)" }}
+                >
+                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                  <span>{trace.ai_actor_log.actor}</span>
+                </span>
+              </div>
+              <pre
+                className="overflow-x-auto rounded-xl border p-3 font-mono text-[11px] leading-relaxed"
+                style={{
+                  backgroundColor: "var(--jm-bg-cream)",
+                  borderColor: "var(--jm-border-subtle)",
+                  color: "var(--jm-text-primary)",
+                }}
+              >
+                {JSON.stringify(trace.ai_actor_log, null, 2)}
+              </pre>
+            </div>
+          )}
+
+          <div
+            className="rounded-2xl border p-4 sm:p-5 text-xs"
+            style={{
+              backgroundColor: "var(--jm-surface)",
+              borderColor: "var(--jm-border-subtle)",
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-base font-bold">
+                Vector RAG Retrieved Precedents ({rags.length})
+              </h3>
+              <span
+                className="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                style={{
+                  backgroundColor: "var(--jm-bg-ginger-cream)",
+                  color: "var(--jm-primary)",
+                }}
+              >
+                Supporting Evidence Only
+              </span>
+            </div>
+            {rags.length === 0 ? (
+              <p className="mt-2" style={{ color: "var(--jm-text-muted)" }}>
+                No matching historical precedents retrieved for this run.
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-2">
+                {rags.map((rag) => (
+                  <li
+                    key={`${rag.source_record_id}-${rag.rank}`}
+                    className="rounded-xl border p-3"
+                    style={{
+                      backgroundColor: "var(--jm-bg-cream)",
+                      borderColor: "var(--jm-border-subtle)",
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2 font-bold">
+                      <span className="tabular-nums">
+                        #{rag.rank} · {rag.source_record_id}
+                      </span>
+                      <span className="tabular-nums" style={{ color: "var(--jm-primary)" }}>
+                        {Math.round(rag.similarity_score * 100)}% match
+                      </span>
+                    </div>
+                    <p className="mt-1" style={{ color: "var(--jm-text-secondary)" }}>
+                      {rag.evidence_summary}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

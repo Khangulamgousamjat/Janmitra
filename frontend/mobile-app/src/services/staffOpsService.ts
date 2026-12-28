@@ -102,6 +102,24 @@ export interface AgentRunDetail {
     timestamp: string;
     reasoning: string;
   } | null;
+  pipeline_flow?: {
+    stage: number;
+    key: string;
+    title: string;
+    status: string;
+    confidence?: number | null;
+    summary: string;
+    details: string[];
+  }[];
+  handoff_chain?: {
+    seq: number;
+    from_agent: string;
+    to_agent: string;
+    payload_summary: string;
+    decision_note: string;
+    rule_ids: string[];
+    confidence?: number | null;
+  }[];
   observability_configured: boolean;
   trace_id: string | null;
   trace_url: string | null;

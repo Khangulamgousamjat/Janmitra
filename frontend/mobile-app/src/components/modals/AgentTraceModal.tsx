@@ -252,6 +252,45 @@ export function AgentTraceModal({ visible, onClose }: AgentTraceModalProps) {
                 )}
               </View>
 
+              {selectedDetail.pipeline_flow && selectedDetail.pipeline_flow.length > 0 && (
+                <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+                  <AutoText style={[styles.cardTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                    Agentic Trace Pipeline (5 Stages)
+                  </AutoText>
+                  {selectedDetail.pipeline_flow.map((st) => (
+                    <View key={st.key} style={[styles.subBox, { backgroundColor: colors.bgCream, borderColor: colors.borderSubtle }]}>
+                      <Text style={[styles.rowTitle, tabularNums, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                        {`${st.stage}. ${st.title} · ${st.status}`}
+                      </Text>
+                      <Text style={[styles.meta, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                        {st.summary}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {selectedDetail.handoff_chain && selectedDetail.handoff_chain.length > 0 && (
+                <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
+                  <AutoText style={[styles.cardTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                    Inter-Agent Handoffs
+                  </AutoText>
+                  {selectedDetail.handoff_chain.map((h) => (
+                    <View key={h.seq} style={[styles.subBox, { backgroundColor: colors.bgCream, borderColor: colors.borderSubtle }]}>
+                      <Text style={[styles.rowTitle, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                        {`${h.seq}. ${h.from_agent} → ${h.to_agent}`}
+                      </Text>
+                      <Text style={[styles.meta, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                        {h.payload_summary}
+                      </Text>
+                      <Text style={[styles.meta, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                        {h.decision_note}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
               {selectedDetail.ai_actor_log && (
                 <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.primary }]}>
                   <AutoText style={[styles.cardTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>

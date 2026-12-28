@@ -1,18 +1,23 @@
+import uuid
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
+from app.agents.pipeline import get_agent_run_detail, redact_trace_for_public
 from app.core.config import get_settings
 from app.core.envelope import make_success_response
 from app.core.errors import AppError, ErrorCode
 from app.db.seed.csv_loader import NANDED_TALUKAS, load_categories_csv, load_departments_csv
-from app.db.session import get_session_factory
+from app.db.session import get_db, get_session_factory
+from app.models.ai import AiRun
 from app.models.governance import PortalAnnouncement, PortalAsset, PortalLeadership
+from app.models.grievance import Grievance
 from app.models.identity import Department, Jurisdiction
 from app.models.reference import Category, CategoryPolicyVersion
 from app.services.captcha_service import get_public_security_config
@@ -415,6 +420,94 @@ async def list_public_jurisdictions(request: Request) -> dict[str, Any]:
     return make_success_response(
         data={"items": items, "total": len(items), "source": source},
         message="Public jurisdictions loaded.",
+        correlation_id=_cid(request),
+        schema_version=settings.schema_version,
+    )
+
+
+@router.get("/traces")
+def list_public_agent_traces(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=30)] = 15,
+) -> dict[str, Any]:
+    """Public, read-only, zero-PII Live Agentic Trace Dashboard feed for evaluation."""
+    settings = get_settings()
+    items: list[dict[str, Any]] = []
+    rows = db.scalars(select(AiRun).order_by(AiRun.started_at.desc()).limit(limit)).all()
+    for r in rows:
+        grv = db.get(Grievance, r.grievance_id) if r.grievance_id else None
+        detail = redact_trace_for_public(get_agent_run_detail(db, r.id))
+        items.append(
+            {
+                "id": detail["id"],
+                "grievance_public_reference": (
+                    grv.public_reference if grv else detail["grievance_public_reference"]
+                ),
+                "workflow_version": detail["workflow_version"],
+                "provider": detail["provider"],
+                "model": detail["model"],
+                "status": detail["status"],
+                "started_at": detail["started_at"],
+                "completed_at": detail["completed_at"],
+                "redacted_for_privacy": detail["redacted_for_privacy"],
+                "policy_decision": (detail.get("policy_gate") or {}).get("decision"),
+                "rag_hits_count": len(detail.get("rag_retrievals") or []),
+                "retrieval_method": detail.get("retrieval_method"),
+                "autonomous_action_outcome": detail.get("autonomous_action_outcome"),
+                "trace_id": detail.get("trace_id"),
+                "trace_url": detail.get("trace_url"),
+                "ai_actor_log": detail.get("ai_actor_log"),
+            }
+        )
+    return make_success_response(
+        data={
+            "items": items,
+            "total": len(items),
+            "observability_configured": settings.observability_configured,
+            "observability_message": (
+                "Langfuse connected — live per-span traces active."
+                if settings.observability_configured
+                else "Observability not configured"
+            ),
+            "privacy_policy": (
+                "Zero citizen PII exposed. Sensitive and identity-hidden case text is redacted."
+            ),
+        },
+        message="Public agent traces loaded (zero PII).",
+        correlation_id=_cid(request),
+        schema_version=settings.schema_version,
+    )
+
+
+@router.get("/traces/{run_id}")
+def get_public_agent_trace(
+    run_id: str,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, Any]:
+    """Public, read-only, zero-PII full 5-stage pipeline & handoff trace detail."""
+    settings = get_settings()
+    try:
+        parsed_id = uuid.UUID(run_id)
+    except ValueError as exc:
+        raise AppError(
+            message="Invalid trace run ID.",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+        ) from exc
+    try:
+        detail = get_agent_run_detail(db, parsed_id)
+    except ValueError as exc:
+        raise AppError(
+            message="Trace run not found.",
+            error_code=ErrorCode.NOT_FOUND,
+            status_code=404,
+        ) from exc
+    safe_detail = redact_trace_for_public(detail)
+    return make_success_response(
+        data=safe_detail,
+        message="Public redacted agent trace loaded.",
         correlation_id=_cid(request),
         schema_version=settings.schema_version,
     )

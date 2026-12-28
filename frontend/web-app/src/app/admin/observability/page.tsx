@@ -5,6 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Activity, AlertTriangle, CheckCircle2, Cpu, Play, ShieldCheck } from "lucide-react";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
+import {
+  AgenticTracePipelineView,
+  type TraceHandoffItem,
+  type TracePipelineStage,
+} from "@/components/observability/AgenticTracePipelineView";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
@@ -108,6 +113,8 @@ interface AgentRunDetail {
   model: string;
   status: string;
   ai_actor_log?: AiActorLog | null;
+  pipeline_flow?: TracePipelineStage[];
+  handoff_chain?: TraceHandoffItem[];
   observability_configured: boolean;
   trace_id: string | null;
   trace_url: string | null;
@@ -607,6 +614,20 @@ export default function AgentObservabilityPage() {
                   })}
                 </ol>
               </div>
+
+              {/* 5-Stage Agentic Trace Pipeline + Inter-Agent Handoffs + Public Trace Link */}
+              <AgenticTracePipelineView
+                trace={selected}
+                compact
+                onCopyPublicLink={() => {
+                  if (typeof window === "undefined") return;
+                  const url = `${window.location.origin}/traces?run=${encodeURIComponent(selected.id)}`;
+                  void navigator.clipboard
+                    ?.writeText(url)
+                    .then(() => showToast("success", "Public trace link copied."))
+                    .catch(() => showToast("info", url));
+                }}
+              />
 
               {/* Canonical AI_SYSTEM Audit Actor Log */}
               {selected.ai_actor_log && (

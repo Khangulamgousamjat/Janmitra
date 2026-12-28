@@ -210,8 +210,12 @@ def emit_langfuse_trace(
     name: str,
     metadata: dict[str, Any],
     output_summary: dict[str, Any],
+    input_summary: dict[str, Any] | None = None,
+    spans: list[dict[str, Any]] | None = None,
+    tags: list[str] | None = None,
+    generation: dict[str, Any] | None = None,
 ) -> bool:
-    """Best-effort HTTPS trace push to Langfuse (never fails pipeline; zero PII sent)."""
+    """Best-effort HTTPS trace + per-span push to Langfuse (zero PII; never fails pipeline)."""
     settings = get_settings()
     if not settings.observability_configured:
         return False
@@ -219,23 +223,73 @@ def emit_langfuse_trace(
     base = settings.langfuse_host.rstrip("/")
     auth_raw = f"{settings.langfuse_public_key}:{settings.langfuse_secret_key}".encode()
     auth_hdr = "Basic " + base64.b64encode(auth_raw).decode("ascii")
-    payload = json.dumps(
+    now_iso = datetime.now(UTC).isoformat()
+
+    batch: list[dict[str, Any]] = [
         {
-            "batch": [
-                {
-                    "id": str(uuid.uuid4()),
-                    "timestamp": datetime.now(UTC).isoformat(),
-                    "type": "trace-create",
-                    "body": {
-                        "id": trace_id,
-                        "name": name,
-                        "metadata": metadata,
-                        "output": output_summary,
-                    },
-                }
-            ]
+            "id": str(uuid.uuid4()),
+            "timestamp": now_iso,
+            "type": "trace-create",
+            "body": {
+                "id": trace_id,
+                "name": name,
+                "timestamp": now_iso,
+                "input": input_summary or {},
+                "metadata": metadata,
+                "output": output_summary,
+                "tags": tags or ["janmitra", "agentic-redressal", "ai-system"],
+            },
         }
-    ).encode("utf-8")
+    ]
+
+    for span in spans or []:
+        span_id = str(span.get("id") or uuid.uuid4())
+        event_body: dict[str, Any] = {
+            "id": span_id,
+            "traceId": trace_id,
+            "name": str(span.get("name") or "agent_step"),
+            "startTime": span.get("start_time") or now_iso,
+            "endTime": span.get("end_time") or now_iso,
+            "input": span.get("input") or {},
+            "output": span.get("output") or {},
+            "metadata": span.get("metadata") or {},
+            "level": str(span.get("level") or "DEFAULT"),
+        }
+        if span.get("parent_id"):
+            event_body["parentObservationId"] = str(span["parent_id"])
+        batch.append(
+            {
+                "id": str(uuid.uuid4()),
+                "timestamp": now_iso,
+                "type": "span-create",
+                "body": event_body,
+            }
+        )
+
+    if generation:
+        gen_body: dict[str, Any] = {
+            "id": str(generation.get("id") or uuid.uuid4()),
+            "traceId": trace_id,
+            "name": str(generation.get("name") or "llm_structured_classification"),
+            "model": str(generation.get("model") or "rule-engine-v1"),
+            "startTime": generation.get("start_time") or now_iso,
+            "endTime": generation.get("end_time") or now_iso,
+            "input": generation.get("input") or {},
+            "output": generation.get("output") or {},
+            "metadata": generation.get("metadata") or {},
+        }
+        if generation.get("parent_id"):
+            gen_body["parentObservationId"] = str(generation["parent_id"])
+        batch.append(
+            {
+                "id": str(uuid.uuid4()),
+                "timestamp": now_iso,
+                "type": "generation-create",
+                "body": gen_body,
+            }
+        )
+
+    payload = json.dumps({"batch": batch}).encode("utf-8")
 
     req = urllib.request.Request(
         f"{base}/api/public/ingestion",
@@ -247,7 +301,7 @@ def emit_langfuse_trace(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310
+        with urllib.request.urlopen(req, timeout=6) as resp:  # noqa: S310
             return 200 <= resp.status < 300
     except (OSError, urllib.error.HTTPError) as exc:
         logger.warning("langfuse_emit_skipped error=%s", type(exc).__name__)

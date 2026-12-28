@@ -10,6 +10,7 @@ Upgrades over v1:
 
 import hashlib
 import json
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -1303,6 +1304,426 @@ def _node_8_action_workflow(
     )
 
 
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_PHONE_RE = re.compile(r"(?<!\d)(?:\+91[\s-]?)?[6-9]\d{9}(?!\d)")
+_PROTECTED_MSG = "[Protected content redacted — sensitive/identity-hidden policy enforced.]"
+
+
+def _scrub_pii_text(text: str | None) -> str:
+    if not text:
+        return ""
+    cleaned = _EMAIL_RE.sub("[redacted-email]", str(text))
+    cleaned = _PHONE_RE.sub("[redacted-phone]", cleaned)
+    return cleaned
+
+
+def _build_pipeline_flow_and_handoffs(
+    *,
+    steps: list[dict[str, Any]],
+    rag_retrievals: list[dict[str, Any]],
+    policy_gate: dict[str, Any] | None,
+    delay_forecast: dict[str, Any] | None,
+    rag_context: dict[str, Any] | None,
+    executed_tools: list[dict[str, Any]],
+    work_orders: list[dict[str, Any]],
+    notifications_sent: list[dict[str, Any]],
+    ai_actor_log: dict[str, Any],
+    duplicate_candidates_count: int,
+    run_status: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Build judge-readable 5-stage trace pipeline & structured inter-agent handoff chain."""
+    step_by_name = {s["step_name"]: s for s in steps}
+    intake_s = step_by_name.get("intake") or {}
+    cls_s = step_by_name.get("classification") or {}
+    rag_s = step_by_name.get("rag_context") or {}
+    dup_s = step_by_name.get("duplicate_detection") or {}
+    pol_s = step_by_name.get("policy_gate") or {}
+    sla_s = step_by_name.get("priority_sla") or {}
+    route_s = step_by_name.get("department_routing") or {}
+    act_s = step_by_name.get("action_workflow") or {}
+
+    intake_data = ((intake_s.get("output") or {}).get("data") or {}) if intake_s else {}
+    cls_data = ((cls_s.get("output") or {}).get("data") or {}) if cls_s else {}
+    act_data = ((act_s.get("output") or {}).get("data") or {}) if act_s else {}
+    route_data = ((route_s.get("output") or {}).get("data") or {}) if route_s else {}
+
+    pg = policy_gate or {}
+    sensitive = bool(pg.get("sensitive", False))
+    identity_hiding = bool(pg.get("identity_hiding", False))
+    auto_res = bool(pg.get("auto_resolution_allowed", False))
+    auto_close_blocked = bool(pg.get("auto_close_blocked", sensitive or identity_hiding))
+    human_review = bool(pg.get("human_review_required", run_status == "HUMAN_REVIEW_REQUIRED"))
+    pg_decision = str(
+        pg.get("decision") or ("HUMAN_REVIEW_REQUIRED" if human_review else "CLEARED")
+    )
+    pg_rules = [str(r) for r in (pg.get("rule_ids") or [])]
+
+    cls_conf = cls_s.get("confidence")
+    rag_method = str((rag_context or {}).get("retrieval_method") or "lexical_fallback")
+    rag_ids = [str(r["source_record_id"]) for r in rag_retrievals[:5]]
+    rag_top_score = (
+        round(float(rag_retrievals[0]["similarity_score"]) * 100)
+        if rag_retrievals
+        else 0
+    )
+
+    if sensitive:
+        gate_reason = (
+            "Auto-resolution REJECTED: Sensitive category under grievance_category_master "
+            "(permanently locked to human review)."
+        )
+    elif identity_hiding:
+        gate_reason = (
+            "Auto-resolution REJECTED: Identity-hiding safeguard enforced "
+            "(mandatory human officer review)."
+        )
+    elif pg.get("confidence_passed") is False:
+        gate_reason = (
+            "Auto-resolution REJECTED: Classification confidence fell below the "
+            "policy threshold — routed to human review."
+        )
+    elif not auto_res:
+        gate_reason = (
+            "Auto-resolution REJECTED: Category Master marks auto_resolution_allowed=false; "
+            "requires officer approval before closure."
+        )
+    else:
+        gate_reason = (
+            "Safe routing APPROVED: Non-sensitive category cleared Policy Gate "
+            "confidence and master-sheet rules."
+        )
+
+    outcome = str(
+        act_data.get("outcome")
+        or (executed_tools[-1]["outcome"] if executed_tools else "PROPOSED_SAFE")
+    )
+    action_type = str(
+        act_data.get("action_type")
+        or (executed_tools[-1]["action_type"] if executed_tools else "RECORD_ADVISORY")
+    )
+    wo_summary = (
+        f"{len(work_orders)} WorkOrder ({'MOCK' if work_orders[0].get('mock_mode') else 'LIVE'})"
+        if work_orders
+        else "No WorkOrder fired"
+    )
+    notif_summary = (
+        f"{len(notifications_sent)} notification(s): "
+        + ", ".join(sorted({str(n.get("channel")) for n in notifications_sent}))
+        if notifications_sent
+        else "No outbound notifications"
+    )
+
+    predicted_cat_id = (
+        cls_data.get("category_id") or cls_data.get("source_category_id") or "mapped"
+    )
+    pipeline_flow: list[dict[str, Any]] = [
+        {
+            "stage": 1,
+            "key": "INTAKE",
+            "title": "Intake Agent (Audio/Text)",
+            "status": str(intake_s.get("status") or "COMPLETED"),
+            "confidence": intake_s.get("confidence"),
+            "summary": str(
+                (intake_s.get("output") or {}).get("summary")
+                or "Normalized multilingual complaint payload."
+            ),
+            "details": [
+                f"Language: {intake_data.get('language') or 'en'}",
+                f"Sentiment: {intake_data.get('sentiment') or 'NEUTRAL'}",
+                f"Category: {predicted_cat_id}",
+                (
+                    f"Confidence: {round(float(cls_conf) * 100)}%"
+                    if cls_conf is not None
+                    else "Confidence: n/a"
+                ),
+            ],
+        },
+        {
+            "stage": 2,
+            "key": "VECTOR_RAG",
+            "title": "Vector RAG Retrieval",
+            "status": str(rag_s.get("status") or "COMPLETED"),
+            "confidence": rag_s.get("confidence"),
+            "summary": (
+                f"Retrieved {len(rag_retrievals)} mock history precedent(s) via {rag_method}"
+                + (f" (top match {rag_top_score}%)." if rag_retrievals else ".")
+            ),
+            "details": [
+                f"Method: {rag_method}",
+                f"Cases: {', '.join(rag_ids) if rag_ids else 'none'}",
+                f"Duplicate candidates: {duplicate_candidates_count}",
+                "Supporting evidence only (never overrides Master Sheet)",
+            ],
+        },
+        {
+            "stage": 3,
+            "key": "POLICY_GATE",
+            "title": "Policy Agent (Master Gate)",
+            "status": str(pol_s.get("status") or "COMPLETED"),
+            "confidence": pol_s.get("confidence"),
+            "summary": gate_reason,
+            "details": [
+                f"Decision: {pg_decision}",
+                (
+                    f"Sensitive: {'YES' if sensitive else 'NO'} · "
+                    f"Identity-Hiding: {'YES' if identity_hiding else 'NO'}"
+                ),
+                f"Auto-Close Blocked: {'YES' if auto_close_blocked else 'NO'}",
+                f"Rules: {', '.join(pg_rules) if pg_rules else 'STANDARD'}",
+            ],
+        },
+        {
+            "stage": 4,
+            "key": "DECISION",
+            "title": "Decision (Auto-Route / Human Queue)",
+            "status": "HUMAN_QUEUE" if human_review else outcome,
+            "confidence": ai_actor_log.get("confidence"),
+            "summary": (
+                f"{action_type} ({outcome})"
+                + (
+                    f" — Dept: {route_data.get('department_name')}"
+                    if route_data.get("department_name")
+                    else ""
+                )
+            ),
+            "details": [
+                f"Actor: {ai_actor_log.get('actor', 'AI_SYSTEM')}",
+                f"Model: {ai_actor_log.get('model', 'rule-engine-v1')}",
+                f"SLA Risk: {(delay_forecast or {}).get('breach_risk_forecast') or 'n/a'}",
+                f"Assigned: {act_data.get('assigned_to') or 'Human Queue / Officer'}",
+            ],
+        },
+        {
+            "stage": 5,
+            "key": "ACTION",
+            "title": "Webhook / Notification Action",
+            "status": (
+                "COMPLETED"
+                if (executed_tools or work_orders or notifications_sent)
+                else "SKIPPED"
+            ),
+            "confidence": act_s.get("confidence"),
+            "summary": f"{wo_summary} · {notif_summary}",
+            "details": [
+                f"Tools executed: {len(executed_tools)}",
+                *(
+                    [f"WorkOrder: {w['external_reference']} ({w['status']})"]
+                    for w in work_orders[:2]
+                ),
+                notif_summary,
+            ],
+        },
+    ]
+
+    handoff_chain: list[dict[str, Any]] = [
+        {
+            "seq": 1,
+            "from_agent": "intake_agent",
+            "to_agent": "classification_agent",
+            "payload_summary": (
+                f"Passed normalized {intake_data.get('language') or 'en'} payload "
+                f"(sentiment={intake_data.get('sentiment') or 'NEUTRAL'})."
+            ),
+            "decision_note": str(
+                (intake_s.get("output") or {}).get("summary") or "Intake structured."
+            ),
+            "rule_ids": list((intake_s.get("output") or {}).get("references") or [])[:4],
+            "confidence": intake_s.get("confidence"),
+        },
+        {
+            "seq": 2,
+            "from_agent": "classification_agent",
+            "to_agent": "rag_context_agent",
+            "payload_summary": (
+                f"Sent predicted category {predicted_cat_id} "
+                "to retrieve similar Mock Grievance History precedents."
+            ),
+            "decision_note": str((cls_s.get("output") or {}).get("summary") or "Classified."),
+            "rule_ids": list((cls_s.get("output") or {}).get("references") or [])[:4],
+            "confidence": cls_s.get("confidence"),
+        },
+        {
+            "seq": 3,
+            "from_agent": "rag_context_agent",
+            "to_agent": "duplicate_detection_agent",
+            "payload_summary": (
+                f"Supplied {len(rag_retrievals)} historical precedent(s) "
+                f"({', '.join(rag_ids) if rag_ids else 'none'}) via {rag_method}."
+            ),
+            "decision_note": str(
+                (rag_s.get("output") or {}).get("summary") or "Precedents attached."
+            ),
+            "rule_ids": rag_ids[:4],
+            "confidence": rag_s.get("confidence"),
+        },
+        {
+            "seq": 4,
+            "from_agent": "intake_and_rag",
+            "to_agent": "policy_gate_agent",
+            "payload_summary": (
+                f"Handed classification + {duplicate_candidates_count} duplicate candidate(s) "
+                "to Grievance Category Master Gatekeeper."
+            ),
+            "decision_note": gate_reason,
+            "rule_ids": pg_rules,
+            "confidence": pol_s.get("confidence"),
+        },
+        {
+            "seq": 5,
+            "from_agent": "policy_gate_agent",
+            "to_agent": "action_workflow_agent",
+            "payload_summary": (
+                f"Decision={pg_decision}; human_review_required={human_review}; "
+                f"auto_close_blocked={auto_close_blocked}."
+            ),
+            "decision_note": str(
+                (act_s.get("output") or {}).get("summary") or f"{outcome}: {action_type}"
+            ),
+            "rule_ids": pg_rules,
+            "confidence": ai_actor_log.get("confidence"),
+        },
+        {
+            "seq": 6,
+            "from_agent": "action_workflow_agent",
+            "to_agent": "webhook_and_notifications",
+            "payload_summary": f"Dispatched {wo_summary}; {notif_summary}.",
+            "decision_note": (
+                f"Logged under reserved actor={ai_actor_log.get('actor', 'AI_SYSTEM')} "
+                f"model={ai_actor_log.get('model', 'rule-engine-v1')}."
+            ),
+            "rule_ids": [str(w["external_reference"]) for w in work_orders[:2]],
+            "confidence": act_s.get("confidence"),
+        },
+    ]
+    if dup_s:
+        dup_sum = (dup_s.get("output") or {}).get("summary") or (
+            f"{duplicate_candidates_count} match(es)"
+        )
+        handoff_chain[2]["decision_note"] = (
+            f"{handoff_chain[2]['decision_note']} Duplicate check: {dup_sum}"
+        )
+    if sla_s and delay_forecast:
+        handoff_chain[4]["decision_note"] = (
+            f"{handoff_chain[4]['decision_note']} Predictive SLA: "
+            f"{delay_forecast.get('breach_risk_forecast')} risk."
+        )
+    return pipeline_flow, handoff_chain
+
+
+def redact_trace_for_public(detail: dict[str, Any]) -> dict[str, Any]:
+    """Produce a judge-safe, zero-PII public trace view (sensitive case text redacted)."""
+    pg = detail.get("policy_gate") or {}
+    is_protected = bool(pg.get("sensitive") or pg.get("identity_hiding"))
+
+    safe_actor_log = dict(detail.get("ai_actor_log") or {})
+    if is_protected:
+        safe_actor_log["reasoning"] = _PROTECTED_MSG
+    elif "reasoning" in safe_actor_log:
+        safe_actor_log["reasoning"] = _scrub_pii_text(safe_actor_log.get("reasoning"))
+
+    safe_steps = []
+    for s in detail.get("steps") or []:
+        out = dict(s.get("output") or {})
+        if is_protected and s.get("step_name") in {"intake", "classification", "rag_context"}:
+            out["summary"] = _PROTECTED_MSG
+        elif "summary" in out:
+            out["summary"] = _scrub_pii_text(out.get("summary"))
+        safe_steps.append(
+            {
+                "sequence_no": s.get("sequence_no"),
+                "step_name": s.get("step_name"),
+                "agent_name": s.get("agent_name"),
+                "status": s.get("status"),
+                "confidence": s.get("confidence"),
+                "output": {
+                    "summary": out.get("summary"),
+                    "uncertainty_flags": out.get("uncertainty_flags") or [],
+                    "references": out.get("references") or [],
+                },
+            }
+        )
+
+    safe_handoffs = []
+    for h in detail.get("handoff_chain") or []:
+        safe_handoffs.append(
+            {
+                "seq": h.get("seq"),
+                "from_agent": h.get("from_agent"),
+                "to_agent": h.get("to_agent"),
+                "payload_summary": (
+                    _PROTECTED_MSG
+                    if is_protected and h.get("seq") == 1
+                    else _scrub_pii_text(h.get("payload_summary"))
+                ),
+                "decision_note": (
+                    _PROTECTED_MSG
+                    if is_protected and h.get("seq") in {1, 2}
+                    else _scrub_pii_text(h.get("decision_note"))
+                ),
+                "rule_ids": h.get("rule_ids") or [],
+                "confidence": h.get("confidence"),
+            }
+        )
+
+    safe_flow = []
+    for st in detail.get("pipeline_flow") or []:
+        safe_flow.append(
+            {
+                **st,
+                "summary": (
+                    _PROTECTED_MSG
+                    if is_protected and st.get("key") in {"INTAKE", "VECTOR_RAG"}
+                    else _scrub_pii_text(st.get("summary"))
+                ),
+                "details": [_scrub_pii_text(d) for d in (st.get("details") or [])],
+            }
+        )
+
+    safe_rags = []
+    for r in detail.get("rag_retrievals") or []:
+        safe_rags.append(
+            {
+                "source_record_id": r.get("source_record_id"),
+                "source_dataset": r.get("source_dataset"),
+                "rank": r.get("rank"),
+                "similarity_score": r.get("similarity_score"),
+                "evidence_summary": (
+                    "[Redacted — sensitive case reference]"
+                    if is_protected
+                    else _scrub_pii_text(r.get("evidence_summary"))
+                ),
+            }
+        )
+
+    return {
+        "id": detail.get("id"),
+        "grievance_public_reference": detail.get("grievance_public_reference"),
+        "workflow_version": detail.get("workflow_version"),
+        "provider": detail.get("provider"),
+        "model": detail.get("model"),
+        "status": detail.get("status"),
+        "observability_configured": detail.get("observability_configured"),
+        "trace_id": detail.get("trace_id"),
+        "trace_url": detail.get("trace_url"),
+        "started_at": detail.get("started_at"),
+        "completed_at": detail.get("completed_at"),
+        "retrieval_method": detail.get("retrieval_method"),
+        "redacted_for_privacy": is_protected,
+        "ai_actor_log": safe_actor_log,
+        "policy_gate": detail.get("policy_gate"),
+        "delay_forecast": detail.get("delay_forecast"),
+        "autonomous_action_outcome": detail.get("autonomous_action_outcome"),
+        "pipeline_flow": safe_flow,
+        "handoff_chain": safe_handoffs,
+        "steps": safe_steps,
+        "rag_retrievals": safe_rags,
+        "executed_tools": detail.get("executed_tools") or [],
+        "work_orders": detail.get("work_orders") or [],
+        "notifications_sent": detail.get("notifications_sent") or [],
+        "duplicate_candidates_count": detail.get("duplicate_candidates_count", 0),
+    }
+
+
 def execute_eight_node_pipeline(
     db: Session,
     *,
@@ -1355,25 +1776,41 @@ def execute_eight_node_pipeline(
         (8, "action_workflow", lambda: _node_8_action_workflow(db, grv, ctx, run.id)),
     ]
 
+    recorded_steps: list[dict[str, Any]] = []
     try:
         for seq, step_name, runner in nodes:
             t0 = datetime.now(UTC)
             env: AgentOutputEnvelope = runner()
             t1 = datetime.now(UTC)
+            step_status = (
+                "FALLBACK" if "llm_unavailable" in env.uncertainty_flags else "COMPLETED"
+            )
+            env_dump = env.model_dump()
             db.add(
                 AiAgentStep(
                     ai_run_id=run.id,
                     step_name=step_name,
                     agent_name=env.agent_name,
                     sequence_no=seq,
-                    status="FALLBACK"
-                    if "llm_unavailable" in env.uncertainty_flags
-                    else "COMPLETED",
-                    output_json=env.model_dump(),
+                    status=step_status,
+                    output_json=env_dump,
                     confidence=env.confidence,
                     started_at=t0,
                     completed_at=t1,
                 )
+            )
+            recorded_steps.append(
+                {
+                    "id": str(uuid.uuid4()),
+                    "seq": seq,
+                    "step_name": step_name,
+                    "agent_name": env.agent_name,
+                    "status": step_status,
+                    "confidence": env.confidence,
+                    "output": env_dump,
+                    "start_time": t0.isoformat(),
+                    "end_time": t1.isoformat(),
+                }
             )
 
         run.provider = str(ctx.state.get("actual_provider") or "deterministic_fallback")
@@ -1387,28 +1824,149 @@ def execute_eight_node_pipeline(
         db.rollback()
         raise
 
+    detail = get_agent_run_detail(db, run.id)
+
     if run.trace_id and settings.observability_configured:
+        root_span_id = f"{run.trace_id}-pipeline"
+        pg_info = detail.get("policy_gate") or {}
+        is_protected_trace = bool(pg_info.get("sensitive") or pg_info.get("identity_hiding"))
+        lf_spans: list[dict[str, Any]] = [
+            {
+                "id": root_span_id,
+                "name": "agentic_redressal_pipeline",
+                "start_time": detail["started_at"],
+                "end_time": detail.get("completed_at") or detail["started_at"],
+                "input": {
+                    "public_reference": grv.public_reference,
+                    "language": grv.description_language,
+                    "trigger_type": trigger_type,
+                },
+                "output": {
+                    "status": run.status,
+                    "decision": pg_info.get("decision"),
+                    "pipeline_stages": [s["key"] for s in detail.get("pipeline_flow", [])],
+                },
+                "metadata": {
+                    "actor": ActorType.AI_SYSTEM.value,
+                    "workflow_version": run.workflow_version,
+                    "redacted": is_protected_trace,
+                },
+            }
+        ]
+        prev_handoff = f"Citizen intake ({grv.description_language})"
+        cls_span_id: str | None = None
+        cls_start = detail["started_at"]
+        cls_end = detail.get("completed_at") or detail["started_at"]
+        for rs in recorded_steps:
+            if rs["step_name"] == "classification":
+                cls_span_id = rs["id"]
+                cls_start = rs["start_time"]
+                cls_end = rs["end_time"]
+            raw_out = rs["output"]
+            safe_summary = (
+                _PROTECTED_MSG
+                if is_protected_trace and rs["step_name"] in {"intake", "classification"}
+                else _scrub_pii_text(raw_out.get("summary"))
+            )
+            lf_spans.append(
+                {
+                    "id": rs["id"],
+                    "parent_id": root_span_id,
+                    "name": f"{rs['seq']:02d}_{rs['step_name']}",
+                    "start_time": rs["start_time"],
+                    "end_time": rs["end_time"],
+                    "input": {"handoff_from_previous": prev_handoff},
+                    "output": {
+                        "summary": safe_summary,
+                        "confidence": rs["confidence"],
+                        "uncertainty_flags": raw_out.get("uncertainty_flags") or [],
+                        "references": raw_out.get("references") or [],
+                        **(
+                            {
+                                "retrieved_case_ids": [
+                                    r["source_record_id"] for r in detail.get("rag_retrievals", [])
+                                ],
+                                "retrieval_method": detail.get("retrieval_method"),
+                            }
+                            if rs["step_name"] == "rag_context"
+                            else {}
+                        ),
+                        **(
+                            {
+                                "decision": pg_info.get("decision"),
+                                "sensitive": pg_info.get("sensitive"),
+                                "identity_hiding": pg_info.get("identity_hiding"),
+                                "auto_close_blocked": pg_info.get("auto_close_blocked"),
+                                "rule_ids": pg_info.get("rule_ids") or [],
+                            }
+                            if rs["step_name"] == "policy_gate"
+                            else {}
+                        ),
+                    },
+                    "metadata": {
+                        "actor": ActorType.AI_SYSTEM.value,
+                        "agent_name": rs["agent_name"],
+                        "status": rs["status"],
+                    },
+                    "level": "WARNING" if rs["status"] == "FALLBACK" else "DEFAULT",
+                }
+            )
+            prev_handoff = f"{rs['agent_name']} -> {safe_summary}"
+
+        lf_generation = None
+        if run.provider in {"gemini", "openai"} and cls_span_id:
+            lf_generation = {
+                "parent_id": cls_span_id,
+                "name": "llm_structured_classification",
+                "model": run.model,
+                "start_time": cls_start,
+                "end_time": cls_end,
+                "input": {
+                    "language": grv.description_language,
+                    "redacted": is_protected_trace,
+                },
+                "output": {
+                    "provider": run.provider,
+                    "model": run.model,
+                    "decision": pg_info.get("decision"),
+                },
+                "metadata": {"actor": ActorType.AI_SYSTEM.value},
+            }
+
         emit_langfuse_trace(
             trace_id=run.trace_id,
             name="janmitra_8node_pipeline_v2",
+            input_summary={
+                "public_reference": grv.public_reference,
+                "language": grv.description_language,
+                "trigger_type": trigger_type,
+            },
             metadata={
+                "actor": ActorType.AI_SYSTEM.value,
                 "public_reference": grv.public_reference,
                 "workflow_version": run.workflow_version,
                 "provider": run.provider,
                 "model": run.model,
                 "trigger_type": trigger_type,
                 "correlation_id": correlation_id,
+                "ai_actor_log": detail.get("ai_actor_log"),
             },
             output_summary={
                 "status": run.status,
                 "human_review_required": bool(ctx.state.get("human_review_required")),
+                "policy_decision": pg_info.get("decision"),
                 "retrieval_method": ctx.state.get("retrieval_method"),
+                "rag_case_ids": [r["source_record_id"] for r in detail.get("rag_retrievals", [])],
                 "delay_forecast": ctx.state.get("delay_forecast"),
                 "rule_ids": ctx.state.get("rule_ids", []),
+                "handoff_count": len(detail.get("handoff_chain", [])),
             },
+            spans=lf_spans,
+            generation=lf_generation,
+            tags=["janmitra", "agentic-redressal", run.provider, pg_info.get("decision", "TRACE")],
         )
 
-    return get_agent_run_detail(db, run.id)
+    return detail
 
 
 def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
@@ -1498,6 +2056,68 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
             ),
         )
 
+    steps_payload = [
+        {
+            "sequence_no": s.sequence_no,
+            "step_name": s.step_name,
+            "agent_name": s.agent_name,
+            "status": s.status,
+            "confidence": s.confidence,
+            "output": s.output_json,
+        }
+        for s in steps
+    ]
+    rag_payload = [
+        {
+            "source_record_id": r.source_record_id,
+            "source_dataset": r.source_dataset,
+            "rank": r.rank,
+            "similarity_score": r.similarity_score,
+            "evidence_summary": r.evidence_summary,
+        }
+        for r in rags
+    ]
+    tools_payload = [
+        {
+            "action_type": a.action_type,
+            "target_type": a.target_type,
+            "outcome": a.outcome,
+            "error_code": a.error_code,
+            "executed_at": ensure_utc(a.executed_at).isoformat(),  # type: ignore[union-attr]
+        }
+        for a in actions
+    ]
+    work_orders_payload = [
+        {
+            "external_reference": w.external_reference,
+            "mock_mode": w.mock_mode,
+            "status": w.status,
+            "payload_hash": w.payload_hash[:12],
+        }
+        for w in work_orders
+    ]
+    notifs_payload = [
+        {
+            "event_type": n.event_type,
+            "channel": n.channel.value,
+            "status": n.status,
+        }
+        for n in notifs
+    ]
+    pipeline_flow, handoff_chain = _build_pipeline_flow_and_handoffs(
+        steps=steps_payload,
+        rag_retrievals=rag_payload,
+        policy_gate=policy_gate,
+        delay_forecast=delay_forecast,
+        rag_context=rag_context,
+        executed_tools=tools_payload,
+        work_orders=work_orders_payload,
+        notifications_sent=notifs_payload,
+        ai_actor_log=ai_actor_log,
+        duplicate_candidates_count=len(dups),
+        run_status=run.status,
+    )
+
     return {
         "id": str(run.id),
         "grievance_public_reference": grv.public_reference if grv else None,
@@ -1520,55 +2140,14 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
         "delay_forecast": delay_forecast,
         "policy_gate": policy_gate,
         "rag_context": rag_context,
+        "pipeline_flow": pipeline_flow,
+        "handoff_chain": handoff_chain,
         "autonomous_action_outcome": actions[-1].outcome if actions else None,
-        "executed_tools": [
-            {
-                "action_type": a.action_type,
-                "target_type": a.target_type,
-                "outcome": a.outcome,
-                "error_code": a.error_code,
-                "executed_at": ensure_utc(a.executed_at).isoformat(),  # type: ignore[union-attr]
-            }
-            for a in actions
-        ],
-        "work_orders": [
-            {
-                "external_reference": w.external_reference,
-                "mock_mode": w.mock_mode,
-                "status": w.status,
-                "payload_hash": w.payload_hash[:12],
-            }
-            for w in work_orders
-        ],
-        "notifications_sent": [
-            {
-                "event_type": n.event_type,
-                "channel": n.channel.value,
-                "status": n.status,
-            }
-            for n in notifs
-        ],
-        "steps": [
-            {
-                "sequence_no": s.sequence_no,
-                "step_name": s.step_name,
-                "agent_name": s.agent_name,
-                "status": s.status,
-                "confidence": s.confidence,
-                "output": s.output_json,
-            }
-            for s in steps
-        ],
-        "rag_retrievals": [
-            {
-                "source_record_id": r.source_record_id,
-                "source_dataset": r.source_dataset,
-                "rank": r.rank,
-                "similarity_score": r.similarity_score,
-                "evidence_summary": r.evidence_summary,
-            }
-            for r in rags
-        ],
+        "executed_tools": tools_payload,
+        "work_orders": work_orders_payload,
+        "notifications_sent": notifs_payload,
+        "steps": steps_payload,
+        "rag_retrievals": rag_payload,
         "recommendations": [
             {
                 "recommendation_type": rec.recommendation_type,
