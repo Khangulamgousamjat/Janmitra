@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { KeyRound, LogOut, ShieldAlert, Trash2 } from "lucide-react";
+import { Home, KeyRound, LogOut, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
+import { JanMitraLogo } from "@/components/brand/JanMitraLogo";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { formatRoleLabel, getNavItemsForRole } from "@/components/admin/roleNav";
 import { ActiveSessionsCard } from "@/components/auth/ActiveSessionsCard";
@@ -122,6 +123,67 @@ export default function AccountSecurityPage() {
         <CitizenWorkspaceShell title={title} subtitle={subtitle}>
           {content}
         </CitizenWorkspaceShell>
+      );
+    }
+    if (loading) {
+      return (
+        <div className="min-h-dvh lg:flex" style={{ backgroundColor: "var(--jm-bg-cream)" }}>
+          <aside
+            className="hidden w-[272px] shrink-0 flex-col justify-between gap-4 border-r p-4 lg:sticky lg:top-0 lg:flex lg:h-dvh"
+            style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+          >
+            <div className="space-y-4">
+              <Link href="/" className="block">
+                <JanMitraLogo compact />
+              </Link>
+              <span
+                className="inline-block rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider"
+                style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}
+              >
+                Account Security
+              </span>
+              <nav aria-label="Security loading navigation" className="space-y-1">
+                <span
+                  className="flex min-h-11 items-center gap-2.5 rounded-xl px-3.5 text-sm font-semibold text-white"
+                  style={{ backgroundColor: "var(--jm-primary)" }}
+                >
+                  <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Security &amp; Password</span>
+                </span>
+              </nav>
+            </div>
+            <Link
+              href="/"
+              className="flex min-h-10 items-center gap-2 rounded-xl border px-3 text-sm font-semibold hover:bg-[#f4e9dc]"
+              style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-text-primary)" }}
+            >
+              <Home className="h-4 w-4" aria-hidden="true" />
+              <span>Home Portal</span>
+            </Link>
+          </aside>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <header
+              className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b px-4 py-3 sm:px-6"
+              style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+            >
+              <div>
+                <h1 className="font-display text-lg font-extrabold sm:text-xl">{title}</h1>
+                <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>{subtitle}</p>
+              </div>
+              <Link
+                href="/"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-bold lg:hidden"
+                style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-primary)" }}
+              >
+                <Home className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Home</span>
+              </Link>
+            </header>
+            <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 space-y-5 p-4 sm:p-6">
+              {content}
+            </main>
+          </div>
+        </div>
       );
     }
     return (

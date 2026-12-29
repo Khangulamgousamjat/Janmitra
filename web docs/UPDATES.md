@@ -382,3 +382,19 @@ Moved live summary KPIs (`Total`, `Pending`, `In Progress`, `Resolved`, `Rejecte
 
 ### Suggested Version-Wise Git Commit Note
 - `fix(auth-routing): stop stale logout bounce-back loop and enforce role-aware redirects for State/District/Main Admin`
+
+
+---
+
+## Persistent Role-Aware Sidebar Across Every Web Page & Pinned Home Portal Button *(Web Completed)*
+
+### Issues Found & Fixed
+1. **Sidebar vanished when signed-in users opened `/track`, `/chat`, `/traces`, `/help`, `/submit`, or info pages:**
+   - Upgraded `PublicPageShell.tsx` to automatically render inside **`AdminWorkspaceShell`** (when signed in as Staff/Admin) or **`CitizenWorkspaceShell`** (when signed in as Citizen), while keeping the clean public layout for guests/signed-out visitors (`forcePublic` prop available if ever needed).
+2. **`/profile/security` flashed `PublicPageShell` (no sidebar) on cold hard refresh:**
+   - Added a solid sticky loading sidebar shell (`Home Portal` + `Security & Password` + mobile `Home` link) while `fetchMe()` hydrates, upgrading immediately into full `AdminWorkspaceShell` or `CitizenWorkspaceShell`.
+3. **`Home Portal` & `Sign Out` could scroll below the fold on `1366×768` laptop screens:**
+   - Split both `AdminWorkspaceShell` and `CitizenWorkspaceShell` sticky `h-dvh` sidebars into fixed top (`logo + role`), scrollable middle (`stats + nav` via `min-h-0 flex-1 overflow-y-auto`), and **permanently pinned bottom (`Home Portal` + `Sign Out`)**.
+
+### Suggested Version-Wise Git Commit Note
+- `feat(web-nav): keep adaptive sticky sidebar on all logged-in routes, eliminate /profile/security refresh flash & pin Home Portal/Sign Out`

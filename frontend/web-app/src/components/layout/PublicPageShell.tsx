@@ -1,33 +1,72 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
+import { formatRoleLabel, getNavItemsForRole } from "@/components/admin/roleNav";
 import { AshokaChakraBackdrop } from "@/components/brand/AshokaChakraBackdrop";
+import { CitizenWorkspaceShell } from "@/components/citizen/CitizenWorkspaceShell";
 import { FooterBar } from "@/components/layout/FooterBar";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { useAppUi } from "@/components/providers/AppUiProvider";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { COMMON_COPY } from "@/lib/i18nCopy";
+import { isStaffRole } from "@/lib/safeRedirect";
 
 interface PublicPageShellProps {
   eyebrow: string;
   title: string;
   subtitle: string;
+  forcePublic?: boolean;
   children: ReactNode;
 }
 
 /**
- * Shared solid, no-glass layout shell for public informational routes
- * (/help, /privacy, /terms, /rti, /accessibility).
+ * Shared solid, no-glass layout shell for informational & hybrid routes
+ * (/track, /chat, /traces, /help, /submit, /privacy, /terms, /rti, /accessibility).
+ *
+ * Automatically preserves the user's sticky workspace sidebar (with pinned Home Portal,
+ * dashboard links & Sign Out) whenever signed in as Citizen or Staff/Admin, while
+ * rendering the clean public layout for guests / signed-out visitors.
  */
 export function PublicPageShell({
   eyebrow,
   title,
   subtitle,
+  forcePublic = false,
   children,
 }: PublicPageShellProps) {
   const { locale } = useAppUi();
   const c = COMMON_COPY[locale];
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+
+  if (!forcePublic && sessionPreview) {
+    if (isStaffRole(sessionPreview.role)) {
+      return (
+        <AdminWorkspaceShell
+          title={title}
+          subtitle={subtitle}
+          permissions={sessionPreview.permissions}
+          roleLabel={formatRoleLabel(sessionPreview.role)}
+          navItems={getNavItemsForRole(sessionPreview.role)}
+        >
+          {children}
+        </AdminWorkspaceShell>
+      );
+    }
+    if (sessionPreview.role === "citizen") {
+      return (
+        <CitizenWorkspaceShell title={title} subtitle={subtitle}>
+          {children}
+        </CitizenWorkspaceShell>
+      );
+    }
+  }
 
   return (
     <div id="top" className="relative flex min-h-dvh flex-col">

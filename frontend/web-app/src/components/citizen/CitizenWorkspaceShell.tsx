@@ -167,12 +167,12 @@ export function CitizenWorkspaceShell({
 
   return (
     <div className="min-h-dvh lg:flex" style={{ backgroundColor: "var(--jm-bg-cream)" }}>
-      {/* Desktop sticky sidebar (272px) */}
+      {/* Desktop sticky sidebar (272px) — logo & Home/Sign Out permanently visible */}
       <aside
-        className="hidden w-[272px] shrink-0 flex-col justify-between gap-4 border-r p-4 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:overflow-y-auto"
+        className="hidden w-[272px] shrink-0 flex-col gap-3 border-r p-4 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:overflow-hidden"
         style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
       >
-        <div className="space-y-4">
+        <div className="shrink-0 space-y-3">
           <Link href="/" className="block">
             <JanMitraLogo compact />
           </Link>
@@ -182,6 +182,9 @@ export function CitizenWorkspaceShell({
           >
             Citizen Portal
           </span>
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-0.5">
           {renderStats()}
           {renderLinks()}
         </div>
