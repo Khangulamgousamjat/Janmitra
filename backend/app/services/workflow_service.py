@@ -433,6 +433,12 @@ def apply_staff_action(
             status_code=422,
         )
 
+    # Extension 03 completion gate: zero impact on single-dept grievances with no linked tasks.
+    if target_status in {GrievanceStatus.RESOLVED, GrievanceStatus.CLOSED}:
+        from app.services.task_coordination_service import assert_all_required_tasks_complete
+
+        assert_all_required_tasks_complete(db, grv.id)
+
     prev_status = grv.status
     grv.status = target_status
     grv.version += 1
