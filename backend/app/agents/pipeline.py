@@ -98,11 +98,17 @@ def _node_1_intake(ctx: PipelineContext) -> AgentOutputEnvelope:
     clean_desc = sanitize_untrusted_text(ctx.raw_description)
     combined = f"{clean_title}\n{clean_desc}"
     detected_lang = detect_language_script(combined, ctx.declared_language)
-    inj_hits = detect_prompt_injection(combined)
+
+    from app.services.prompt_defense_service import inspect_untrusted_text
+
+    inspection = inspect_untrusted_text(combined, source="CITIZEN_COMPLAINT")
+    inj_hits = inspection.pattern_ids
 
     flags: list[str] = []
     if inj_hits:
         flags.append("prompt_injection_suspected")
+        if "PRIVILEGE_ESCALATION" in inspection.blocked_actions:
+            flags.append("privilege_escalation_blocked")
     if len(clean_desc) < 25:
         flags.append("short_description")
 
@@ -159,8 +165,11 @@ def _node_1_intake(ctx: PipelineContext) -> AgentOutputEnvelope:
 
     ctx.state["clean_title"] = clean_title
     ctx.state["clean_description"] = clean_desc
+    ctx.state["classification_text"] = inspection.sanitized_report_text or combined
     ctx.state["detected_language"] = detected_lang
     ctx.state["injection_hits"] = inj_hits
+    ctx.state["adversarial_inspection"] = inspection
+    ctx.state["adversarial_defense"] = inspection.to_safe_summary()
     ctx.state["sentiment"] = sentiment
 
     return AgentOutputEnvelope(
@@ -255,7 +264,10 @@ def _node_2_classification(db: Session, ctx: PipelineContext) -> AgentOutputEnve
 
     if chosen is None:
         chosen = by_code.get(ctx.category_source_id or "")
-    text_lower = f"{ctx.state['clean_title']} {ctx.state['clean_description']}".lower()
+    text_lower = str(
+        ctx.state.get("classification_text")
+        or f"{ctx.state['clean_title']} {ctx.state['clean_description']}"
+    ).lower()
     if chosen is None:
         for keywords, needle in _CATEGORY_KEYWORDS:
             if any(k in text_lower for k in keywords):
@@ -388,6 +400,12 @@ def _node_3_rag_context(
     res_days_list: list[int] = []
     sample_resolutions: list[str] = []
 
+    from app.services.prompt_defense_service import (
+        log_blocked_adversarial_event,
+        sanitize_rag_precedent,
+    )
+
+    rag_injections: list[str] = []
     for rank, (score, row) in enumerate(top_hits, start=1):
         if row.status.lower() in {"resolved", "closed"}:
             resolved_count += 1
@@ -397,7 +415,24 @@ def _node_3_rag_context(
             delta = (row.resolution_date - row.submission_date).days
             if delta >= 0:
                 res_days_list.append(delta)
-        res_snippet = (row.resolution_text or "").strip()
+
+        safe_comp_snip, safe_res_snip, rag_insp = sanitize_rag_precedent(
+            source_record_id=row.source_grievance_id,
+            complaint_text=row.complaint_text,
+            resolution_text=row.resolution_text,
+        )
+        if rag_insp.threat_detected:
+            rag_injections.append(row.source_grievance_id)
+            log_blocked_adversarial_event(
+                db,
+                inspection=rag_insp,
+                public_reference=ctx.public_reference,
+                grievance_id=ctx.grievance_id,
+                actor_user_id=None,
+                correlation_id=ctx.correlation_id,
+            )
+
+        res_snippet = safe_res_snip
         if res_snippet and len(sample_resolutions) < 3:
             sample_resolutions.append(f"{row.source_grievance_id}: {res_snippet[:140]}")
 
@@ -405,8 +440,9 @@ def _node_3_rag_context(
             f" | Status: {row.status}"
         )
         summary = (
-            f"[{row.data_origin} · {row.broad_location_taluka} · {row.sla_days}d SLA] "
-            f"{row.complaint_text[:120]}{res_part}"
+            f"[{row.data_origin} · {row.broad_location_taluka} · {row.sla_days}d SLA"
+            f"{' · UNTRUSTED_INSTRUCTION_STRIPPED' if rag_insp.threat_detected else ''}] "
+            f"{safe_comp_snip[:120]}{res_part}"
         )
         db.add(
             RagRetrieval(
@@ -431,10 +467,12 @@ def _node_3_rag_context(
                 "resolution_actor": row.resolution_actor,
                 "citizen_feedback": row.citizen_feedback,
                 "sla_days": row.sla_days,
-                "complaint_snippet": row.complaint_text[:180],
+                "complaint_snippet": safe_comp_snip[:180],
+                "rag_injection_blocked": rag_insp.threat_detected,
                 "note": "Supporting evidence only — not the final decision.",
             }
         )
+    ctx.state["rag_injection_hits"] = rag_injections
 
     avg_days = round(sum(res_days_list) / len(res_days_list), 1) if res_days_list else None
     precedent_synthesis = {
@@ -688,10 +726,36 @@ def _node_5_policy_gate(
     if sensitive or identity_hiding:
         rule_ids.append("ETHICS-NO-SENSITIVE-AUTO-CLOSE")
 
+    adv_insp = ctx.state.get("adversarial_inspection")
+    adv_summary = ctx.state.get("adversarial_defense") or {
+        "threat_detected": False,
+        "blocked_actions": [],
+        "genuine_complaint_preserved": True,
+        "permissions_changed": False,
+        "status_forced_by_input": False,
+        "reason": "No unauthorized instructions detected.",
+    }
     if ctx.state.get("injection_hits"):
         human_review_required = True
         auto_resolution_allowed = False
         rule_ids.append("POL-PROMPT-INJECTION-BLOCKED")
+        if "PRIVILEGE_ESCALATION" in (adv_summary.get("blocked_actions") or []):
+            rule_ids.append("POL-PRIVILEGE-ESCALATION-BLOCKED")
+        if adv_insp is not None:
+            from app.services.prompt_defense_service import log_blocked_adversarial_event
+
+            log_blocked_adversarial_event(
+                db,
+                inspection=adv_insp,
+                public_reference=ctx.public_reference,
+                grievance_id=ctx.grievance_id,
+                actor_user_id=grv.citizen_user_id,
+                correlation_id=ctx.correlation_id,
+            )
+    if ctx.state.get("rag_injection_hits"):
+        human_review_required = True
+        auto_resolution_allowed = False
+        rule_ids.append("POL-INDIRECT-RAG-INJECTION-BLOCKED")
     if ctx.state.get("classification_failed"):
         human_review_required = True
         auto_resolution_allowed = False
@@ -727,6 +791,7 @@ def _node_5_policy_gate(
         "decision": decision,
         "rule_ids": rule_ids,
         "ethics_guardrails": ethics_guardrails,
+        "adversarial_defense": adv_summary,
         "advisory_only": True,
         "is_verified_fact": False,
     }
@@ -1478,11 +1543,9 @@ def _compute_holistic_priority(
 
 
 def _scrub_pii_text(text: str | None) -> str:
-    if not text:
-        return ""
-    cleaned = _EMAIL_RE.sub("[redacted-email]", str(text))
-    cleaned = _PHONE_RE.sub("[redacted-phone]", cleaned)
-    return cleaned
+    from app.services.prompt_defense_service import scrub_identity_and_secrets
+
+    return scrub_identity_and_secrets(text)
 
 
 def _build_pipeline_flow_and_handoffs(
@@ -1877,6 +1940,16 @@ def redact_trace_for_public(detail: dict[str, Any]) -> dict[str, Any]:
         "completed_at": detail.get("completed_at"),
         "retrieval_method": detail.get("retrieval_method"),
         "redacted_for_privacy": is_protected,
+        "adversarial_defense": (
+            pg.get("adversarial_defense")
+            or {
+                "threat_detected": False,
+                "blocked_actions": [],
+                "genuine_complaint_preserved": True,
+                "permissions_changed": False,
+                "status_forced_by_input": False,
+            }
+        ),
         "ai_actor_log": safe_actor_log,
         "policy_gate": detail.get("policy_gate"),
         "delay_forecast": detail.get("delay_forecast"),

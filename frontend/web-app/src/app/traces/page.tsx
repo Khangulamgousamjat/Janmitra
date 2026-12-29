@@ -21,6 +21,12 @@ interface PublicTraceSummary {
   status: string;
   started_at: string;
   redacted_for_privacy: boolean;
+  adversarial_defense?: {
+    threat_detected: boolean;
+    blocked_actions?: string[];
+    genuine_complaint_preserved?: boolean;
+    permissions_changed?: boolean;
+  } | null;
   policy_decision: string | null;
   rag_hits_count: number;
   retrieval_method: string | null;
@@ -207,6 +213,11 @@ function PublicTracesContent() {
                       {r.provider} · RAG: {r.rag_hits_count}
                       {r.redacted_for_privacy ? " · Redacted" : ""}
                     </p>
+                    {r.adversarial_defense?.threat_detected && (
+                      <p className="mt-1 inline-block rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                        Injection Blocked · Permissions Unchanged
+                      </p>
+                    )}
                     <p className="tabular-nums mt-0.5 text-[10px]" style={{ color: "var(--jm-text-muted)" }}>
                       {new Date(r.started_at).toLocaleString()}
                     </p>

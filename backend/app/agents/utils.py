@@ -96,12 +96,15 @@ def sanitize_untrusted_text(text: str) -> str:
 
 
 def detect_prompt_injection(text: str) -> list[str]:
-    """Return triggered pattern identifiers when untrusted text tries to override policy."""
-    hits: list[str] = []
-    for idx, pat in enumerate(_INJECTION_PATTERNS, start=1):
-        if pat.search(text):
-            hits.append(f"INJ-PAT-{idx:02d}")
-    return hits
+    """Return triggered pattern identifiers when untrusted text tries to override policy.
+
+    Extension 02: delegates to centralized prompt_defense_service covering policy overrides,
+    privilege escalation / admin-access requests, unauthorized actions, exfiltration,
+    delimiter spoofing, zero-width smuggling, and EN/HI/MR/Hinglish variants.
+    """
+    from app.services.prompt_defense_service import detect_injection_pattern_ids
+
+    return detect_injection_pattern_ids(text)
 
 
 def tokenize_text(text: str) -> set[str]:
