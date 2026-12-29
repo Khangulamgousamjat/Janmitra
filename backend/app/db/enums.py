@@ -100,6 +100,7 @@ class FileKind(StrEnum):
     IMAGE = "IMAGE"
     VIDEO = "VIDEO"
     PDF = "PDF"
+    AUDIO = "AUDIO"
 
 
 class EvidenceStage(StrEnum):

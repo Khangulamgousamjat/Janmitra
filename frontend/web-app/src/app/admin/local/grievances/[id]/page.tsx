@@ -86,6 +86,14 @@ interface StaffDetailPayload {
   };
   internal_notes: { id: string; body: string; created_at: string }[];
   clarifications: { id: string; question: string; status: string }[];
+  evidence?: {
+    id: string;
+    original_filename: string;
+    file_kind: string;
+    evidence_stage?: string;
+    scan_status?: string;
+    download_url: string;
+  }[];
   before_after_evidence?: {
     before: { id: string; original_filename: string; download_url: string }[];
     after: { id: string; original_filename: string; download_url: string }[];
@@ -240,6 +248,41 @@ export default function StaffGrievanceDetailPage() {
           </div>
         )}
       </section>
+
+      {/* Citizen Voice Note Audio Attachments (playable directly by officer) */}
+      {(detail.evidence ?? []).some((e) => e.file_kind === "AUDIO") && (
+        <section
+          className="space-y-3 rounded-2xl border p-5"
+          style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-primary)" }}
+        >
+          <h2 className="font-display text-base font-bold">
+            Citizen Voice Note ({(detail.evidence ?? []).filter((e) => e.file_kind === "AUDIO").length})
+          </h2>
+          <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
+            Original audio recording submitted by the citizen (private authenticated stream).
+          </p>
+          <div className="space-y-2">
+            {(detail.evidence ?? [])
+              .filter((e) => e.file_kind === "AUDIO")
+              .map((aud) => (
+                <div
+                  key={aud.id}
+                  className="flex flex-wrap items-center gap-3 rounded-xl border p-3"
+                  style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
+                >
+                  <span className="text-xs font-semibold">{aud.original_filename}</span>
+                  <audio
+                    controls
+                    preload="metadata"
+                    src={`${webEnv.apiBaseUrl}${aud.download_url}`}
+                    className="h-9 flex-1 min-w-[220px]"
+                    aria-label={`Voice note ${aud.original_filename}`}
+                  />
+                </div>
+              ))}
+          </div>
+        </section>
+      )}
 
       {/* Visibly Separate AI Advisory Panel */}
       <section className="rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-bg-ginger-cream)", borderColor: "var(--jm-border-strong)" }}>

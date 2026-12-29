@@ -199,6 +199,38 @@ export default function CitizenGrievanceDetailPage() {
         </div>
       </section>
 
+      {/* Citizen Attached Voice Notes */}
+      {detail.evidence.some((e) => e.file_kind === "AUDIO") && (
+        <section
+          className="space-y-3 rounded-2xl border p-5"
+          style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+        >
+          <h2 className="font-display text-base font-bold">
+            Attached Voice Note ({detail.evidence.filter((e) => e.file_kind === "AUDIO").length})
+          </h2>
+          <div className="space-y-2">
+            {detail.evidence
+              .filter((e) => e.file_kind === "AUDIO")
+              .map((aud) => (
+                <div
+                  key={aud.id}
+                  className="flex flex-wrap items-center gap-3 rounded-xl border p-3"
+                  style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
+                >
+                  <span className="text-xs font-semibold">{aud.original_filename}</span>
+                  <audio
+                    controls
+                    preload="metadata"
+                    src={`${webEnv.apiBaseUrl}${aud.download_url ?? ""}`}
+                    className="h-9 min-w-[220px] flex-1"
+                    aria-label={`Voice note ${aud.original_filename}`}
+                  />
+                </div>
+              ))}
+          </div>
+        </section>
+      )}
+
       {/* Side-by-Side Before / After Photo Verification */}
       {detail.before_after_evidence &&
         (detail.before_after_evidence.before.length > 0 ||

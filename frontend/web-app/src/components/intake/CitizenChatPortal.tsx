@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Bot, CheckCircle2, Mic, MicOff, Send, Sparkles, User } from "lucide-react";
+import { Bot, CheckCircle2, Send, Sparkles, User, Volume2 } from "lucide-react";
 import { isValidEmail, isValidIndianMobile } from "@janmitra/shared";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
+import { VoiceNoteRecorder } from "@/components/intake/VoiceNoteRecorder";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
@@ -14,6 +15,7 @@ import {
   createDraft,
   structureComplaintText,
   submitGrievanceAtomic,
+  uploadEvidenceFile,
   type AdvisoryAnalysis,
 } from "@/lib/intakeApi";
 
@@ -213,9 +215,6 @@ export function CitizenChatPortal() {
   ]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [listening, setListening] = useState(false);
-  const recognitionRef = useRef<{ stop: () => void } | null>(null);
-  const finalTranscriptRef = useRef("");
   const endRef = useRef<HTMLDivElement>(null);
 
   // Inline confirmation form state (shared cleanly for the active draft card)
@@ -228,6 +227,7 @@ export function CitizenChatPortal() {
   const [decl3, setDecl3] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftCatId, setDraftCatId] = useState("C001");
+  const [pendingAudios, setPendingAudios] = useState<{ blob: Blob; filename: string }[]>([]);
   const sessionUser = useSyncExternalStore(
     subscribeSessionPreview,
     getSessionPreview,
@@ -249,87 +249,9 @@ export function CitizenChatPortal() {
     endRef.current?.scrollIntoView?.({ behavior: "smooth" });
   }, [messages]);
 
-  const stopListening = () => {
-    try {
-      recognitionRef.current?.stop();
-    } catch {
-      // Ignore stop race.
-    }
-    recognitionRef.current = null;
-    setListening(false);
-  };
-
-  const toggleVoice = () => {
-    if (listening) {
-      stopListening();
-      return;
-    }
-    const win = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        continuous: boolean;
-        onresult: ((ev: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-        stop: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        continuous: boolean;
-        onresult: ((ev: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-        stop: () => void;
-      };
-    };
-    const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!Rec) {
-      showToast("warning", "Voice typing is not supported in this browser. Type your message instead.");
-      return;
-    }
-    const rec = new Rec();
-    const langMeta = CHAT_LANG_OPTIONS.find((l) => l.code === chatLang) ?? CHAT_LANG_OPTIONS[0]!;
-    rec.lang = langMeta.speechLang;
-    rec.continuous = false;
-    rec.interimResults = true;
-    finalTranscriptRef.current = input ? `${input.trim()} ` : "";
-    rec.onresult = (ev) => {
-      let interim = "";
-      let finals = finalTranscriptRef.current;
-      for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
-        const resultItem = ev.results[i];
-        if (!resultItem) continue;
-        const chunk = resultItem[0].transcript.trim();
-        if (resultItem.isFinal) {
-          if (chunk && !finals.toLowerCase().endsWith(chunk.toLowerCase())) {
-            finals = `${finals}${chunk} `;
-          }
-        } else {
-          interim = chunk;
-        }
-      }
-      finalTranscriptRef.current = finals;
-      setInput(`${finals}${interim}`.trim());
-    };
-    rec.onerror = () => stopListening();
-    rec.onend = () => stopListening();
-    recognitionRef.current = rec;
-    setListening(true);
-    try {
-      rec.start();
-    } catch {
-      stopListening();
-    }
-  };
-
   const handleSend = async (rawOverride?: string) => {
     const text = (rawOverride ?? input).trim();
     if (!text || busy) return;
-    stopListening();
     setInput("");
     setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text }]);
     setBusy(true);
@@ -429,6 +351,21 @@ export function CitizenChatPortal() {
     });
     const draftId = draftRes.data!.id;
     const guestToken = draftRes.data?.guest_draft_token ?? undefined;
+
+    // Attach any recorded citizen voice notes so the officer receives the actual audio!
+    if (pendingAudios.length > 0) {
+      for (const rec of pendingAudios.slice(0, 3)) {
+        try {
+          const audioFile = new File([rec.blob], rec.filename, {
+            type: rec.blob.type || "audio/webm",
+          });
+          await uploadEvidenceFile(draftId, audioFile, guestToken);
+        } catch {
+          // Non-fatal: still submit structured text grievance
+        }
+      }
+      setPendingAudios([]);
+    }
 
     let receipt;
     try {
@@ -722,6 +659,25 @@ export function CitizenChatPortal() {
       </div>
 
       {/* Composer */}
+      {pendingAudios.length > 0 && (
+        <div
+          className="flex items-center justify-between gap-2 border-t px-4 py-1.5 text-[11px] font-semibold"
+          style={{ backgroundColor: "var(--jm-bg-ginger-cream)", borderColor: "var(--jm-border-subtle)", color: "var(--jm-primary)" }}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+            {pendingAudios.length} voice note(s) attached — will be sent to the officer on submit
+          </span>
+          <button
+            type="button"
+            onClick={() => setPendingAudios([])}
+            className="underline"
+            style={{ color: "var(--jm-text-muted)" }}
+          >
+            Clear
+          </button>
+        </div>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -730,20 +686,14 @@ export function CitizenChatPortal() {
         className="flex items-center gap-2 border-t p-3 sm:p-4"
         style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
       >
-        <button
-          type="button"
-          onClick={toggleVoice}
-          aria-label={listening ? c.micStop : c.micStart}
-          className="inline-flex h-11 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-bold"
-          style={{
-            backgroundColor: listening ? "var(--jm-status-danger)" : "var(--jm-surface)",
-            borderColor: listening ? "var(--jm-status-danger)" : "var(--jm-border-strong)",
-            color: listening ? "#fff" : "var(--jm-text-primary)",
+        <VoiceNoteRecorder
+          compact
+          language={chatLang === "hinglish" ? "hi" : chatLang}
+          onTranscript={(txt) => setInput((prev) => (prev ? `${prev} ${txt}` : txt))}
+          onAudioRecorded={(blob, filename) => {
+            setPendingAudios((prev) => [...prev, { blob, filename }].slice(-3));
           }}
-        >
-          {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-          <span className="hidden sm:inline">{listening ? c.micStop : c.micStart}</span>
-        </button>
+        />
 
         <input
           id="chat-composer-input"

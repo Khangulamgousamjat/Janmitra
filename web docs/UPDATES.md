@@ -208,3 +208,21 @@ Submit as a registered citizen:
 
 ### Suggested Version-Wise Git Commit Note
 - `feat(mobile-citizen): sync citizen-only Ext 01/03/04/05/07 flows and record unified Ext 01-07 verification`
+
+
+---
+
+## Voice Echo Fix & End-to-End Voice Note Audio Attachments *(Web + Backend Completed; Mobile Pending User Approval)*
+
+- **Backend (`enums.py`, `storage_service.py`):**
+  - Added `FileKind.AUDIO` (`MAX_AUDIOS = 3`, `15 MB` each; locked `10/3/3` photo/video/PDF limits untouched).
+  - Added magic-byte verification for `.webm`, `.ogg`, `.wav`, `.m4a`, `.mp3`, `.aac` in private storage (zero Alembic migration needed — `native_enum=False`).
+  - Existing authenticated `/api/v1/grievances/{ref}/evidence/{id}/content` stream serves audio privately to owning citizen & officers.
+- **Web (`VoiceNoteRecorder.tsx`, `GrievanceIntakeWizard.tsx`, `CitizenChatPortal.tsx`):**
+  - Fixed echoing & duplicate transcripts: enabled `echoCancellation`, `noiseSuppression`, `autoGainControl`, `channelCount: 1`; defaulted to `MediaRecorder` + Whisper (removed raw `SpeechRecognition` `onerror` double-start race and Chat Portal `interimResults` duplication); removed duplicate Step 2 recorder and double-appending between `rawInput` and `description`.
+  - Added muted local `<audio controls>` preview player + Remove button; auto-uploads recorded voice notes into the draft in both the Full Intake Wizard and Chat Portal.
+- **Web Playback (`admin/local/grievances/[id]/page.tsx`, `citizen/grievances/[id]/page.tsx`):**
+  - Added **Citizen Voice Note `<audio controls>` player** cards on both Officer Case Review and Citizen Grievance Detail views.
+
+### Suggested Version-Wise Git Commit Note
+- `feat(voice-web): fix voice echo/duplication and save/play citizen AUDIO voice notes on web + backend`

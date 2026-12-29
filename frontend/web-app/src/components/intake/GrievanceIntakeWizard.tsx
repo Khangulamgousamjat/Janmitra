@@ -623,7 +623,16 @@ export function GrievanceIntakeWizard({
                 onDetectedLanguage={(lang) => setIssueLanguage(lang)}
                 onTranscript={(text) => {
                   setRawInput((prev) => (prev ? `${prev}\n${text}` : text));
-                  setDescription((prev) => (prev ? `${prev}\n${text}` : text));
+                }}
+                onAudioRecorded={async (blob, filename) => {
+                  try {
+                    const d = await ensureDraft();
+                    const file = new File([blob], filename, { type: blob.type || "audio/webm" });
+                    const uploaded = await uploadEvidenceFile(d.id, file, d.token);
+                    setUploads((prev) => [...prev, uploaded]);
+                  } catch {
+                    // Non-fatal: transcript still preserved even if audio upload fails
+                  }
                 }}
               />
               <button
@@ -685,13 +694,6 @@ export function GrievanceIntakeWizard({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={i.descPlaceholder}
-            />
-            <VoiceNoteRecorder
-              language={issueLanguage}
-              onDetectedLanguage={(lang) => setIssueLanguage(lang)}
-              onTranscript={(text) =>
-                setDescription((prev) => (prev ? `${prev}\n${text}` : text))
-              }
             />
           </div>
 

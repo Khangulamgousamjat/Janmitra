@@ -21,11 +21,14 @@ logger = logging.getLogger("janmitra.storage")
 MAX_IMAGES = 10
 MAX_VIDEOS = 3
 MAX_PDFS = 3
+# Separate citizen voice-note audio limit (never reduces 10/3/3 photo/video/PDF limits)
+MAX_AUDIOS = 3
 
 # Conservative reference per-file byte caps for safe processing
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_VIDEO_BYTES = 50 * 1024 * 1024  # 50 MB
 MAX_PDF_BYTES = 10 * 1024 * 1024  # 10 MB
+MAX_AUDIO_BYTES = 15 * 1024 * 1024  # 15 MB
 
 # Standard EICAR antivirus test signature (safe verification marker)
 _EICAR_SIGNATURE = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
@@ -59,12 +62,26 @@ def detect_file_kind_from_bytes(filename: str, head: bytes) -> DetectedFileInfo:
         or stripped_head.startswith(b"\xef\xbb\xbf%PDF-")
     ) and ext == "pdf":
         return DetectedFileInfo(FileKind.PDF, "application/pdf", MAX_PDF_BYTES, MAX_PDFS)
+    # Voice note AUDIO formats (WebM/EBML, Ogg, WAV, M4A, MP3) — verified via magic bytes
+    if head.startswith(b"\x1a\x45\xdf\xa3") and ext == "webm":
+        return DetectedFileInfo(FileKind.AUDIO, "audio/webm", MAX_AUDIO_BYTES, MAX_AUDIOS)
+    if head.startswith(b"OggS") and ext in {"ogg", "oga", "opus", "webm"}:
+        return DetectedFileInfo(FileKind.AUDIO, "audio/ogg", MAX_AUDIO_BYTES, MAX_AUDIOS)
+    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WAVE" and ext == "wav":
+        return DetectedFileInfo(FileKind.AUDIO, "audio/wav", MAX_AUDIO_BYTES, MAX_AUDIOS)
+    if len(head) >= 12 and head[4:8] == b"ftyp" and ext in {"m4a", "aac"}:
+        return DetectedFileInfo(FileKind.AUDIO, "audio/mp4", MAX_AUDIO_BYTES, MAX_AUDIOS)
+    if (
+        head.startswith(b"ID3")
+        or (len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0)
+    ) and ext in {"mp3", "aac"}:
+        return DetectedFileInfo(FileKind.AUDIO, "audio/mpeg", MAX_AUDIO_BYTES, MAX_AUDIOS)
 
     raise AppError(
         message=(
             f"Unsupported or mismatched file format ({ext or 'unknown'}). "
             "Allowed: JPG/PNG photos (max 10, 10 MB), MP4 videos (max 3, 50 MB), "
-            "and PDF documents (max 3, 10 MB)."
+            "PDF documents (max 3, 10 MB), and voice notes (WEBM/M4A/WAV/OGG/MP3, max 3, 15 MB)."
         ),
         error_code=ErrorCode.UNSUPPORTED_MEDIA,
         status_code=415,
@@ -116,7 +133,10 @@ def store_private_evidence_bytes(content: bytes, suffix: str) -> tuple[str, str]
     """Store bytes in private Neon/AWS S3 object storage or safe local disk root."""
     settings = get_settings()
     safe_suffix = (
-        suffix.lower() if suffix.lower() in {".jpg", ".jpeg", ".png", ".mp4", ".pdf"} else ""
+        suffix.lower()
+        if suffix.lower()
+        in {".jpg", ".jpeg", ".png", ".mp4", ".pdf", ".webm", ".m4a", ".wav", ".ogg", ".mp3", ".aac"}
+        else ""
     )
     object_key = f"evidence/{uuid.uuid4().hex}{safe_suffix}"
     sha256 = hashlib.sha256(content).hexdigest()
