@@ -187,7 +187,7 @@ function PublicTracesContent() {
           No pipeline traces have been recorded yet. Submit a grievance to generate a live trace.
         </div>
       ) : (
-        <div className="grid gap-5 lg:grid-cols-[290px_1fr]">
+        <div className="grid gap-5 lg:grid-cols-[290px_minmax(0,1fr)]">
           {/* Recent Runs List */}
           <ul className="space-y-2">
             {items.map((r) => {
@@ -229,7 +229,7 @@ function PublicTracesContent() {
 
           {/* Selected Trace Detail */}
           {selected && (
-            <div className="space-y-4">
+            <div className="min-w-0 space-y-4">
               <AgenticTracePipelineView
                 trace={selected}
                 onCopyPublicLink={() => handleCopyPublicLink(selected.id)}

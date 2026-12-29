@@ -402,7 +402,7 @@ export default function AgentObservabilityPage() {
           </aside>
 
           {selected && (
-            <div className="space-y-4">
+            <div className="min-w-0 space-y-4">
               <div
                 className="rounded-2xl border p-5"
                 style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
@@ -604,9 +604,9 @@ export default function AgentObservabilityPage() {
                           {step.output?.summary ?? ""}
                         </p>
                         {refs.length > 0 && (
-                          <p className="mt-1 inline-flex flex-wrap items-center gap-1.5 text-[11px] font-semibold" style={{ color: "var(--jm-primary)" }}>
-                            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{refs.join(" · ")}</span>
+                          <p className="mt-1 flex min-w-0 items-start gap-1.5 text-[11px] font-semibold" style={{ color: "var(--jm-primary)" }}>
+                            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span className="min-w-0 break-all">{refs.join(" · ")}</span>
                           </p>
                         )}
                       </li>

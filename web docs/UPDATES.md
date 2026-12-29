@@ -289,3 +289,20 @@ Moved live summary KPIs (`Total`, `Pending`, `In Progress`, `Resolved`, `Rejecte
 
 ### Suggested Version-Wise Git Commit Note
 - `feat(web-ui): add unified sticky sidebar with live KPI counts across Citizen, Local, State & Main Admin logins`
+
+
+---
+
+## Turnstile CAPTCHA Visibility Fix & Observability 5-Stage Pipeline Overflow Fix *(Web Completed)*
+
+### Bugs Found & Fixed
+1. **Invisible Cloudflare Turnstile CAPTCHA in Reset Password & Auth (`TurnstileWidget.tsx`):**
+   - `appearance: "interaction-only"` hid the widget inside modals while the backend required a verified token (`"Please complete the CAPTCHA security check and try again."`).
+   - Failed fetches to `/api/v1/public/security-config` were permanently cached as `enabled: false`, disabling Turnstile across the entire session even when backend enforcement was active.
+   - **Fix:** Switched to `appearance: "always"`, stopped caching failed config fetches (with `webEnv.turnstileSiteKey` fallback), reserved `min-h-[65px]`, and added a clear `"Complete the Cloudflare security check above before continuing."` hint.
+2. **5-Stage Agentic Trace Pipeline Overflow (`AgenticTracePipelineView.tsx`, `admin/observability/page.tsx`, `traces/page.tsx`):**
+   - Replaced squeezed `lg:grid-cols-5` inside the `260px`-sidebar detail pane with responsive `grid-cols-1 sm:grid-cols-2 xl:grid-cols-3` (`compact`) / `lg:grid-cols-3 2xl:grid-cols-5` (full-width), added `min-w-0 overflow-hidden break-words`/`break-all`, separated stage number & status pills cleanly, and aligned the shield icon beside reference IDs.
+- **Note on Citizen Login & `is3107462@gmail.com`:** Password Login intentionally does not show CAPTCHA (protected by WAF, rate limiting & lockout; Turnstile protects Register, Forgot Password & Guest Submit). Also, from your `admin/main/users` screenshot, `is3107462@gmail.com` is a **`citizen`** account — reset its password via `/login` (**Citizen Login → Forgot Password?**) rather than `/staff/login`.
+
+### Suggested Version-Wise Git Commit Note
+- `fix(web-ui,captcha): make Turnstile CAPTCHA always visible (no failed-config caching) and fix 5-stage observability pipeline overflow`

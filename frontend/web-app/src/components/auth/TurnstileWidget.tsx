@@ -53,14 +53,13 @@ async function fetchPublicSecurityConfig(): Promise<SecurityConfigState> {
       return resolved;
     })
     .catch(() => {
+      // Do NOT permanently cache failed fetches — retry on next modal/page mount.
       const fallbackSiteKey = webEnv.turnstileSiteKey.trim();
-      const resolved = {
+      return {
         loaded: true,
-        enabled: false,
+        enabled: fallbackSiteKey.length > 0,
         siteKey: fallbackSiteKey,
       };
-      cachedSecurityConfig = resolved;
-      return resolved;
     })
     .finally(() => {
       inflightConfigPromise = null;
@@ -125,6 +124,7 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
     cachedSecurityConfig ?? { loaded: false, enabled: false, siteKey: "" },
   );
   const [loadFailed, setLoadFailed] = useState(false);
+  const [verified, setVerified] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
 
@@ -165,16 +165,22 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
         widgetIdRef.current = window.turnstile.render(containerRef.current, {
           sitekey: cfg.siteKey,
           theme: "light",
-          appearance: "interaction-only",
+          // Always show the verification widget visibly (fixes invisible CAPTCHA in modals!).
+          appearance: "always",
           action,
           callback: (token) => {
             setLoadFailed(false);
+            setVerified(true);
             setErrorMessage(null);
             onVerifyRef.current(token);
           },
-          "expired-callback": () => onVerifyRef.current(null),
+          "expired-callback": () => {
+            setVerified(false);
+            onVerifyRef.current(null);
+          },
           "error-callback": () => {
             setLoadFailed(true);
+            setVerified(false);
             setErrorMessage(
               "Security verification failed to load (domain or network issue). Please retry.",
             );
@@ -205,6 +211,7 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
     if (resetSignal > 0 && widgetIdRef.current && window.turnstile) {
       try {
         window.turnstile.reset(widgetIdRef.current);
+        setVerified(false);
         onVerifyRef.current(null);
       } catch {
         // Ignore reset failure.
@@ -218,7 +225,14 @@ export function TurnstileWidget({ action, onVerify, resetSignal = 0 }: Turnstile
 
   return (
     <div className="space-y-2 py-1" aria-label="Security verification">
-      <div ref={containerRef} />
+      <div className="min-h-[65px] overflow-x-auto">
+        <div ref={containerRef} />
+      </div>
+      {!verified && !loadFailed && (
+        <p className="text-[11px] font-medium" style={{ color: "var(--jm-text-muted)" }}>
+          Complete the Cloudflare security check above before continuing.
+        </p>
+      )}
       {loadFailed && errorMessage && (
         <div
           role="alert"
