@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Clock, Printer, Star } from "lucide-react";
-import { PublicPageShell } from "@/components/layout/PublicPageShell";
+import { CitizenWorkspaceShell } from "@/components/citizen/CitizenWorkspaceShell";
 import { DynamicFollowUpCard } from "@/components/policy/DynamicFollowUpCard";
 import { TaskCoordinationPanel } from "@/components/workflow/TaskCoordinationPanel";
 import { useAppUi } from "@/components/providers/AppUiProvider";
@@ -96,35 +96,32 @@ export default function CitizenGrievanceDetailPage() {
 
   if (loading) {
     return (
-      <PublicPageShell
-        eyebrow="Grievance Detail"
+      <CitizenWorkspaceShell
         title="Loading grievance…"
         subtitle={publicRef}
       >
         <SkeletonCard />
-      </PublicPageShell>
+      </CitizenWorkspaceShell>
     );
   }
 
   if (error || !detail) {
     return (
-      <PublicPageShell
-        eyebrow="Grievance Detail"
+      <CitizenWorkspaceShell
         title="Unable to load grievance"
         subtitle={publicRef}
       >
         <p role="alert" className="text-sm font-semibold" style={{ color: "var(--jm-status-danger)" }}>
           {error ?? "Grievance not found."}
         </p>
-      </PublicPageShell>
+      </CitizenWorkspaceShell>
     );
   }
 
   const windowActive = detail.can_edit_or_withdraw && countdown !== "00:00";
 
   return (
-    <PublicPageShell
-      eyebrow="Grievance Detail"
+    <CitizenWorkspaceShell
       title={detail.title}
       subtitle={`${detail.department_name} · ${detail.category_name}`}
     >
@@ -601,6 +598,6 @@ export default function CitizenGrievanceDetailPage() {
           </div>
         </div>
       </ModalPortal>
-    </PublicPageShell>
+    </CitizenWorkspaceShell>
   );
 }

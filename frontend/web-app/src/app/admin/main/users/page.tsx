@@ -7,7 +7,7 @@ import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { PasswordInput } from "@/components/ui/PasswordInput";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { isStaffRole } from "@/lib/safeRedirect";
@@ -36,9 +36,13 @@ export default function MainUsersPage() {
     () => null,
   );
   const isVerifiedStaff = isStaffRole(sessionPreview?.role);
-  const [users, setUsers] = useState<ManagedUser[]>([]);
-  const [perms, setPerms] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [users, setUsers] = useState<ManagedUser[]>(
+    () => peekApiCache<{ items: ManagedUser[] }>("/api/v1/admin/main/users?")?.data?.items ?? [],
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => !peekApiCache<{ items: ManagedUser[] }>("/api/v1/admin/main/users?"),
+  );
+  const perms = sessionPreview?.permissions ?? [];
   const [error, setError] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState("all");
 
@@ -81,11 +85,13 @@ export default function MainUsersPage() {
       const qs = new URLSearchParams();
       if (roleFilter !== "all") qs.set("role", roleFilter);
       if (debouncedSearch) qs.set("q", debouncedSearch);
-      const [ov, list] = await Promise.all([
-        apiRequest<{ permissions: string[] }>("/api/v1/admin/main/overview"),
-        apiRequest<{ items: ManagedUser[] }>(`/api/v1/admin/main/users?${qs.toString()}`),
-      ]);
-      setPerms(ov.data?.permissions ?? []);
+      const url = `/api/v1/admin/main/users?${qs.toString()}`;
+      const cached = peekApiCache<{ items: ManagedUser[] }>(url)?.data;
+      if (cached) {
+        setUsers(cached.items ?? []);
+        setLoading(false);
+      }
+      const list = await apiRequest<{ items: ManagedUser[] }>(url, { cacheTtlMs: 15_000 });
       setUsers(list.data?.items ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Developer Main Admin access required.");

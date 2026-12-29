@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { isStaffRole } from "@/lib/safeRedirect";
 
@@ -23,12 +23,14 @@ export default function LocalAdminDashboardPage() {
     () => null,
   );
   const isVerifiedStaff = isStaffRole(sessionPreview?.role);
-  const [data, setData] = useState<DashboardResponse | null>(null);
+  const [data, setData] = useState<DashboardResponse | null>(
+    () => peekApiCache<DashboardResponse>("/api/v1/officer/dashboard")?.data ?? null,
+  );
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isVerifiedStaff) return;
-    apiRequest<DashboardResponse>("/api/v1/officer/dashboard")
+    apiRequest<DashboardResponse>("/api/v1/officer/dashboard", { cacheTtlMs: 20_000 })
       .then((res) => setData(res.data ?? null))
       .catch((err) => setError(err instanceof Error ? err.message : "Sign in required."));
   }, [isVerifiedStaff]);

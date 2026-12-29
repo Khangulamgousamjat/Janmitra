@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -75,11 +76,12 @@ def create_app() -> FastAPI:
     )
 
     # Starlette executes middleware in LIFO order:
-    # CORSMiddleware (1st, wraps 403/429!) -> CorrelationAndSecurityMiddleware (2nd)
-    # -> WafMiddleware (3rd) -> RateLimitMiddleware (4th) -> Route handler
+    # CORSMiddleware (1st, wraps 403/429!) -> GZipMiddleware (2nd, shrinks JSON ~75-85%!)
+    # -> CorrelationAndSecurityMiddleware (3rd) -> WafMiddleware (4th) -> RateLimitMiddleware (5th) -> Route handler
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(WafMiddleware)
     app.add_middleware(CorrelationAndSecurityMiddleware)
+    app.add_middleware(GZipMiddleware, minimum_size=500)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,

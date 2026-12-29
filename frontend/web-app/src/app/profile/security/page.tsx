@@ -1,12 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { KeyRound, LogOut, ShieldAlert, Trash2 } from "lucide-react";
+import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
+import { formatRoleLabel, getNavItemsForRole } from "@/components/admin/roleNav";
 import { ActiveSessionsCard } from "@/components/auth/ActiveSessionsCard";
 import { ChangePasswordModal } from "@/components/auth/ChangePasswordModal";
 import { OtpCodeInput } from "@/components/auth/OtpCodeInput";
+import { CitizenWorkspaceShell } from "@/components/citizen/CitizenWorkspaceShell";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
@@ -23,7 +26,9 @@ import {
   type ActiveSessionItem,
   type AuthUserProfile,
 } from "@/lib/authApi";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { broadcastLogout } from "@/lib/logoutChannel";
+import { isStaffRole } from "@/lib/safeRedirect";
 
 /**
  * CIT-16 Account Security Page (shared for Citizen & Staff/Admin):
@@ -34,6 +39,11 @@ import { broadcastLogout } from "@/lib/logoutChannel";
 export default function AccountSecurityPage() {
   const router = useRouter();
   const { showToast, lastLogoutEventAt, lastLogoutDoor } = useAppUi();
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
 
   const [user, setUser] = useState<AuthUserProfile | null>(null);
   const [sessions, setSessions] = useState<ActiveSessionItem[]>([]);
@@ -91,16 +101,43 @@ export default function AccountSecurityPage() {
     }
   };
 
-  if (loading) {
+  const activeRole = user?.role ?? sessionPreview?.role ?? null;
+  const renderShell = (title: string, subtitle: string, content: ReactNode) => {
+    if (isStaffRole(activeRole)) {
+      return (
+        <AdminWorkspaceShell
+          title={title}
+          subtitle={subtitle}
+          permissions={user?.permissions ?? sessionPreview?.permissions}
+          roleLabel={formatRoleLabel(activeRole)}
+          navItems={getNavItemsForRole(activeRole)}
+        >
+          {content}
+        </AdminWorkspaceShell>
+      );
+    }
+    if (activeRole === "citizen") {
+      return (
+        <CitizenWorkspaceShell title={title} subtitle={subtitle}>
+          {content}
+        </CitizenWorkspaceShell>
+      );
+    }
     return (
-      <PublicPageShell
-        eyebrow="Account Security"
-        title="Security & Active Devices"
-        subtitle="Manage your password, active sessions, and privacy controls."
-      >
-        <SkeletonCard />
-        <SkeletonCard />
+      <PublicPageShell eyebrow="Account Security" title={title} subtitle={subtitle}>
+        {content}
       </PublicPageShell>
+    );
+  };
+
+  if (loading) {
+    return renderShell(
+      "Security & Active Devices",
+      "Manage your password, active sessions, and privacy controls.",
+      <>
+        <SkeletonCard />
+        <SkeletonCard />
+      </>,
     );
   }
 
@@ -132,12 +169,10 @@ export default function AccountSecurityPage() {
     );
   }
 
-  return (
-    <PublicPageShell
-      eyebrow="Account Security"
-      title={`Security — ${user.display_name}`}
-      subtitle={`Role: ${user.role} · Email: ${user.email_masked}`}
-    >
+  return renderShell(
+    `Security — ${user.display_name}`,
+    `Role: ${user.role} · Email: ${user.email_masked}`,
+    <>
       {/* Password & Sign Out */}
       <section
         className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-6"
@@ -285,6 +320,6 @@ export default function AccountSecurityPage() {
           />
         )}
       </ModalPortal>
-    </PublicPageShell>
+    </>,
   );
 }

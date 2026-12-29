@@ -116,7 +116,7 @@ export async function fetchMyGrievances(params?: {
     total: number;
     page: number;
     page_size: number;
-  }>(`/api/v1/me/grievances${suffix}`);
+  }>(`/api/v1/me/grievances${suffix}`, { cacheTtlMs: 20_000 });
 }
 
 export async function fetchMyGrievanceDetail(publicRef: string) {

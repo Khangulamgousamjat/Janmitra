@@ -7,6 +7,7 @@ import {
   FilePlus2,
   FileText,
   FolderKanban,
+  Home,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -19,6 +20,7 @@ import { JanMitraLogo } from "@/components/brand/JanMitraLogo";
 import { LanguageShutterDropdown } from "@/components/brand/LanguageShutterDropdown";
 import { ThemeSwatchPicker } from "@/components/brand/ThemeSwatchPicker";
 import { useAppUi } from "@/components/providers/AppUiProvider";
+import { peekApiCache } from "@/lib/apiClient";
 import { logoutAccount } from "@/lib/authApi";
 import { fetchMyGrievances, type CitizenGrievanceSummary } from "@/lib/citizenApi";
 import { broadcastLogout } from "@/lib/logoutChannel";
@@ -53,7 +55,12 @@ export function CitizenWorkspaceShell({
   const router = useRouter();
   const { showToast } = useAppUi();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [autoSummary, setAutoSummary] = useState<CitizenGrievanceSummary | null>(null);
+  const [autoSummary, setAutoSummary] = useState<CitizenGrievanceSummary | null>(() => {
+    const cached = peekApiCache<{ summary?: CitizenGrievanceSummary }>(
+      "/api/v1/me/grievances?page=1&page_size=1",
+    );
+    return cached?.data?.summary ?? null;
+  });
   const effectiveSummary = summary ?? autoSummary;
 
   useEffect(() => {
@@ -179,15 +186,25 @@ export function CitizenWorkspaceShell({
           {renderLinks()}
         </div>
 
-        <button
-          type="button"
-          onClick={() => void handleSignOut()}
-          className="flex min-h-10 shrink-0 items-center gap-2 rounded-xl border px-3 text-sm font-bold hover:bg-[#f4e9dc]"
-          style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-status-danger)" }}
-        >
-          <LogOut className="h-4 w-4" aria-hidden="true" />
-          <span>Sign Out</span>
-        </button>
+        <div className="shrink-0 space-y-2 border-t pt-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
+          <Link
+            href="/"
+            className="flex min-h-10 items-center gap-2 rounded-xl border px-3 text-sm font-semibold hover:bg-[#f4e9dc]"
+            style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-text-primary)" }}
+          >
+            <Home className="h-4 w-4" aria-hidden="true" />
+            <span>Home Portal</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            className="flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-bold hover:bg-[#f4e9dc]"
+            style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-status-danger)" }}
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            <span>Sign Out</span>
+          </button>
+        </div>
       </aside>
 
       {/* Mobile slide drawer */}
@@ -211,15 +228,26 @@ export function CitizenWorkspaceShell({
             </span>
             {renderStats()}
             {renderLinks()}
-            <button
-              type="button"
-              onClick={() => void handleSignOut()}
-              className="flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-bold"
-              style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-status-danger)" }}
-            >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-              <span>Sign Out</span>
-            </button>
+            <div className="space-y-2 border-t pt-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
+              <Link
+                href="/"
+                onClick={() => setDrawerOpen(false)}
+                className="flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-semibold"
+                style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-text-primary)" }}
+              >
+                <Home className="h-4 w-4" aria-hidden="true" />
+                <span>Home Portal</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-bold"
+                style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-status-danger)" }}
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                <span>Sign Out</span>
+              </button>
+            </div>
           </div>
           <button
             type="button"

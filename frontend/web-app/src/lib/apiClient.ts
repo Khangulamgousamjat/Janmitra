@@ -4,8 +4,17 @@ import {
   type ApiEnvelope,
   type HealthPayload,
 } from "@janmitra/shared";
-import { getCsrfToken, setCsrfToken } from "./csrfStore";
+import { clearCsrfToken, getCsrfToken, setCsrfToken } from "./csrfStore";
 import { webEnv } from "./env";
+import { clearStaffActivity } from "./safeRedirect";
+import {
+  clearSwrCache,
+  getInFlight,
+  isSwrFresh,
+  peekSwrCache,
+  setInFlight,
+  setSwrCache,
+} from "./swrCache";
 
 export class ApiClientError extends Error {
   readonly statusCode: number;
@@ -42,6 +51,39 @@ export interface ApiRequestOptions {
   skipIdleRefresh?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Optional in-memory GET cache TTL in ms (0 disables reading from cache). */
+  cacheTtlMs?: number;
+}
+
+const NO_LOGOUT_401_PATHS = [
+  "/api/v1/auth/login",
+  "/api/v1/auth/register",
+  "/api/v1/auth/verify-otp",
+  "/api/v1/auth/google",
+  "/api/v1/auth/forgot-password",
+  "/api/v1/auth/reset-password",
+  "/api/v1/auth/change-password",
+];
+
+const NO_CACHE_GET_PREFIXES = [
+  "/api/v1/auth/",
+  "/api/v1/public/security-config",
+  "/api/v1/health",
+];
+
+const NO_INVALIDATE_MUTATION_PREFIXES = [
+  "/api/v1/intake/",
+  "/api/v1/public/translate",
+  "/api/v1/defense/",
+];
+
+function isCacheableGet(path: string): boolean {
+  return !NO_CACHE_GET_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
+/** Synchronously read a previously cached GET response for instant 0ms tab painting. */
+export function peekApiCache<T>(path: string): ApiEnvelope<T> | undefined {
+  return peekSwrCache<ApiEnvelope<T>>(path);
 }
 
 function generateUuid(): string {
@@ -71,8 +113,22 @@ export async function apiRequest<T>(
     skipIdleRefresh = false,
     signal,
     timeoutMs = 45_000,
+    cacheTtlMs = 0,
   } = options;
 
+  const canCacheGet = method === "GET" && !signal && isCacheableGet(path);
+  if (canCacheGet) {
+    if (cacheTtlMs > 0 && isSwrFresh(path, cacheTtlMs)) {
+      const cached = peekSwrCache<ApiEnvelope<T>>(path);
+      if (cached) return cached;
+    }
+    const existing = getInFlight<ApiEnvelope<T>>(path);
+    if (existing) {
+      return existing;
+    }
+  }
+
+  const execute = async (): Promise<ApiEnvelope<T>> => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   if (signal) {
@@ -153,6 +209,13 @@ export async function apiRequest<T>(
           // Fall through to original 403 error below.
         }
       }
+      if (
+        response.status === 401 &&
+        !NO_LOGOUT_401_PATHS.some((p) => path.startsWith(p))
+      ) {
+        clearCsrfToken();
+        clearStaffActivity();
+      }
       const retryHeader = response.headers.get("Retry-After");
       const retryAfterSeconds =
         retryHeader && /^\d+$/.test(retryHeader.trim()) ? Number(retryHeader.trim()) : null;
@@ -164,6 +227,15 @@ export async function apiRequest<T>(
         retryAfterSeconds,
         data: parsed?.data ?? null,
       });
+    }
+
+    if (canCacheGet) {
+      setSwrCache(path, parsed);
+    } else if (
+      method !== "GET" &&
+      !NO_INVALIDATE_MUTATION_PREFIXES.some((p) => path.startsWith(p))
+    ) {
+      clearSwrCache();
     }
 
     return parsed;
@@ -183,6 +255,13 @@ export async function apiRequest<T>(
   } finally {
     clearTimeout(timer);
   }
+  };
+
+  const promise = execute();
+  if (canCacheGet) {
+    setInFlight(path, promise);
+  }
+  return promise;
 }
 
 export async function fetchBackendHealth(): Promise<ApiEnvelope<HealthPayload>> {

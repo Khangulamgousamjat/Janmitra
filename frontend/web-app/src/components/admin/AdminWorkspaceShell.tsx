@@ -4,15 +4,12 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Activity,
-  BarChart3,
-  Inbox,
-  LayoutDashboard,
+  Home,
   LogOut,
   Menu,
-  ShieldCheck,
   X,
 } from "lucide-react";
+import { formatRoleLabel, getNavItemsForRole, type AdminNavItem } from "@/components/admin/roleNav";
 import { JanMitraLogo } from "@/components/brand/JanMitraLogo";
 import { LanguageShutterDropdown } from "@/components/brand/LanguageShutterDropdown";
 import { ThemeSwatchPicker } from "@/components/brand/ThemeSwatchPicker";
@@ -23,13 +20,6 @@ import { fetchMe, logoutAccount } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { broadcastLogout } from "@/lib/logoutChannel";
 import { buildStaffLoginRedirect, isStaffRole } from "@/lib/safeRedirect";
-
-interface NavLinkItem {
-  href: string;
-  label: string;
-  icon: typeof LayoutDashboard;
-  requiredPerm?: string;
-}
 
 export interface SidebarStatItem {
   label: string;
@@ -46,14 +36,6 @@ function statToneColor(tone?: SidebarStatItem["tone"]): string {
   return "var(--jm-primary)";
 }
 
-const LOCAL_NAV_ITEMS: NavLinkItem[] = [
-  { href: "/admin/local", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/admin/local/queue", label: "Queue", icon: Inbox },
-  { href: "/admin/local/insights", label: "Area & Duplicates", icon: BarChart3, requiredPerm: "stats.scope.read" },
-  { href: "/admin/observability", label: "AI Trace (ADM-09)", icon: Activity, requiredPerm: "agent.traces.read" },
-  { href: "/profile/security", label: "Security & Password", icon: ShieldCheck },
-];
-
 /**
  * Shared solid opaque Admin Workspace shell (zero glassmorphism / blur!).
  * Sidebar dynamically filters links strictly by user permissions[].
@@ -61,9 +43,9 @@ const LOCAL_NAV_ITEMS: NavLinkItem[] = [
 export function AdminWorkspaceShell({
   title,
   subtitle,
-  permissions = [],
-  roleLabel = "Staff",
-  navItems = LOCAL_NAV_ITEMS,
+  permissions,
+  roleLabel,
+  navItems,
   sidebarStats,
   children,
 }: {
@@ -71,7 +53,7 @@ export function AdminWorkspaceShell({
   subtitle: string;
   permissions?: string[];
   roleLabel?: string;
-  navItems?: NavLinkItem[];
+  navItems?: AdminNavItem[];
   sidebarStats?: SidebarStatItem[];
   children: ReactNode;
 }) {
@@ -89,8 +71,18 @@ export function AdminWorkspaceShell({
     isStaffRole(getSessionPreview()?.role) ? "verified" : "checking",
   );
 
-  const permSet = new Set(permissions);
-  const visibleItems = navItems.filter(
+  // Use cached session permissions/role immediately so sidebars NEVER collapse while page API loads!
+  const effectiveNavItems = navItems ?? getNavItemsForRole(sessionPreview?.role);
+  const effectivePermissions =
+    permissions && permissions.length > 0
+      ? permissions
+      : (sessionPreview?.permissions ?? []);
+  const effectiveRoleLabel =
+    roleLabel && roleLabel !== "Staff"
+      ? roleLabel
+      : formatRoleLabel(sessionPreview?.role);
+  const permSet = new Set(effectivePermissions);
+  const visibleItems = effectiveNavItems.filter(
     (item) => !item.requiredPerm || permSet.has(item.requiredPerm),
   );
 
@@ -256,21 +248,31 @@ export function AdminWorkspaceShell({
             className="inline-block rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider"
             style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}
           >
-            {roleLabel}
+            {effectiveRoleLabel}
           </span>
           {renderStats()}
           {renderLinks()}
         </div>
 
-        <button
-          type="button"
-          onClick={() => void handleSignOut()}
-          className="flex min-h-10 shrink-0 items-center gap-2 rounded-xl border px-3 text-sm font-bold hover:bg-[#f4e9dc]"
-          style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-status-danger)" }}
-        >
-          <LogOut className="h-4 w-4" aria-hidden="true" />
-          <span>Sign Out</span>
-        </button>
+        <div className="shrink-0 space-y-2 border-t pt-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
+          <Link
+            href="/"
+            className="flex min-h-10 items-center gap-2 rounded-xl border px-3 text-sm font-semibold hover:bg-[#f4e9dc]"
+            style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-text-primary)" }}
+          >
+            <Home className="h-4 w-4" aria-hidden="true" />
+            <span>Home Portal</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            className="flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-bold hover:bg-[#f4e9dc]"
+            style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-status-danger)" }}
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            <span>Sign Out</span>
+          </button>
+        </div>
       </aside>
 
       {/* Mobile drawer */}
@@ -287,19 +289,30 @@ export function AdminWorkspaceShell({
               className="inline-block rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider"
               style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}
             >
-              {roleLabel}
+              {effectiveRoleLabel}
             </span>
             {renderStats()}
             {renderLinks()}
-            <button
-              type="button"
-              onClick={() => void handleSignOut()}
-              className="flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-bold"
-              style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-status-danger)" }}
-            >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-              <span>Sign Out</span>
-            </button>
+            <div className="space-y-2 border-t pt-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
+              <Link
+                href="/"
+                onClick={() => setDrawerOpen(false)}
+                className="flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-semibold"
+                style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-text-primary)" }}
+              >
+                <Home className="h-4 w-4" aria-hidden="true" />
+                <span>Home Portal</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-bold"
+                style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-status-danger)" }}
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                <span>Sign Out</span>
+              </button>
+            </div>
           </div>
           <button
             type="button"

@@ -88,6 +88,7 @@ export async function loginWithPassword(
   });
   setCsrfToken(res.data?.csrf_token);
   if (res.data?.user) {
+    invalidateMeCache();
     setSessionPreview(res.data.user);
     if (isStaffRole(res.data.user.role)) {
       touchStaffActivity();
@@ -113,6 +114,7 @@ export async function verifyOtp(payload: {
   });
   setCsrfToken(res.data?.csrf_token);
   if (payload.purpose === "STAFF_LOGIN_MFA" && res.data?.user) {
+    invalidateMeCache();
     setSessionPreview(res.data.user);
     touchStaffActivity();
   }
@@ -144,6 +146,7 @@ export async function loginWithGoogle(idToken: string) {
   });
   setCsrfToken(res.data?.csrf_token);
   if (res.data?.user) {
+    invalidateMeCache();
     setSessionPreview(res.data.user);
     if (isStaffRole(res.data.user.role)) {
       touchStaffActivity();
@@ -204,6 +207,14 @@ export async function changePassword(payload: {
 }
 
 let pendingSilentMe: ReturnType<typeof runFetchMe> | null = null;
+let cachedMeResult: Awaited<ReturnType<typeof runFetchMe>> | null = null;
+let cachedMeAt = 0;
+const ME_CACHE_TTL_MS = 30_000;
+
+export function invalidateMeCache(): void {
+  cachedMeResult = null;
+  cachedMeAt = 0;
+}
 
 async function runFetchMe(options?: { skipIdleRefresh?: boolean }) {
   try {
@@ -217,9 +228,12 @@ async function runFetchMe(options?: { skipIdleRefresh?: boolean }) {
     if (user && isStaffRole(user.role) && readStaffLastActivity() === null) {
       touchStaffActivity();
     }
+    cachedMeResult = res;
+    cachedMeAt = Date.now();
     return res;
   } catch (err) {
     if (err instanceof ApiClientError && err.statusCode === 401) {
+      invalidateMeCache();
       clearCsrfToken();
       clearStaffActivity();
     }
@@ -227,16 +241,20 @@ async function runFetchMe(options?: { skipIdleRefresh?: boolean }) {
   }
 }
 
-export async function fetchMe(options?: { skipIdleRefresh?: boolean }) {
-  if (options?.skipIdleRefresh) {
-    if (!pendingSilentMe) {
-      pendingSilentMe = runFetchMe(options).finally(() => {
-        pendingSilentMe = null;
-      });
-    }
-    return pendingSilentMe;
+export async function fetchMe(options?: { skipIdleRefresh?: boolean; force?: boolean }) {
+  if (
+    !options?.force &&
+    cachedMeResult &&
+    Date.now() - cachedMeAt < ME_CACHE_TTL_MS
+  ) {
+    return cachedMeResult;
   }
-  return runFetchMe(options);
+  if (!pendingSilentMe) {
+    pendingSilentMe = runFetchMe(options).finally(() => {
+      pendingSilentMe = null;
+    });
+  }
+  return pendingSilentMe;
 }
 
 export async function listActiveSessions() {
@@ -269,6 +287,7 @@ export async function logoutAccount() {
       csrfToken: readCsrfCookie(),
     });
   } finally {
+    invalidateMeCache();
     clearCsrfToken();
     clearStaffActivity();
   }

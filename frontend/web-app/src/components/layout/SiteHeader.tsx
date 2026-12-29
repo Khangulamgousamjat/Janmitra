@@ -28,8 +28,9 @@ export function SiteHeader() {
     getSessionPreview,
     () => null,
   );
-  const authHref = sessionUser?.workspace_path ?? "/login";
-  const authLabel = sessionUser ? "Dashboard" : t.signIn;
+  const isAuthPage = pathname === "/login" || pathname === "/staff/login" || pathname === "/register";
+  const authHref = sessionUser && !isAuthPage ? sessionUser.workspace_path : "/login";
+  const authLabel = sessionUser && !isAuthPage ? "Dashboard" : t.signIn;
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);

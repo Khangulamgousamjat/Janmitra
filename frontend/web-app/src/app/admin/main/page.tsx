@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { isStaffRole } from "@/lib/safeRedirect";
 
@@ -57,12 +57,16 @@ export default function MainAdminOverviewPage() {
     () => null,
   );
   const isVerifiedStaff = isStaffRole(sessionPreview?.role);
-  const [data, setData] = useState<MainOverview | null>(null);
+  const [data, setData] = useState<MainOverview | null>(
+    () => peekApiCache<MainOverview>("/api/v1/admin/main/overview")?.data ?? null,
+  );
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const res = await apiRequest<MainOverview>("/api/v1/admin/main/overview");
+      const res = await apiRequest<MainOverview>("/api/v1/admin/main/overview", {
+        cacheTtlMs: 20_000,
+      });
       setData(res.data ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Developer Main Admin access required.");

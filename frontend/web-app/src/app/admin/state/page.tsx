@@ -7,7 +7,7 @@ import { STATE_NAV_ITEMS } from "@/components/admin/stateNav";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { isStaffRole } from "@/lib/safeRedirect";
@@ -79,17 +79,23 @@ export default function StateAdminOverviewPage() {
     () => null,
   );
   const isVerifiedStaff = isStaffRole(sessionPreview?.role);
-  const [data, setData] = useState<StateOverview | null>(null);
-  const [escalations, setEscalations] = useState<EscalationRow[]>([]);
-  const [bottlenecks, setBottlenecks] = useState<BottlenecksPayload | null>(null);
+  const [data, setData] = useState<StateOverview | null>(
+    () => peekApiCache<StateOverview>("/api/v1/admin/state/overview")?.data ?? null,
+  );
+  const [escalations, setEscalations] = useState<EscalationRow[]>(
+    () => peekApiCache<{ items: EscalationRow[] }>("/api/v1/admin/state/escalations")?.data?.items ?? [],
+  );
+  const [bottlenecks, setBottlenecks] = useState<BottlenecksPayload | null>(
+    () => peekApiCache<BottlenecksPayload>("/api/v1/admin/state/bottlenecks")?.data ?? null,
+  );
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const [ov, esc, bn] = await Promise.all([
-        apiRequest<StateOverview>("/api/v1/admin/state/overview"),
-        apiRequest<{ items: EscalationRow[] }>("/api/v1/admin/state/escalations"),
-        apiRequest<BottlenecksPayload>("/api/v1/admin/state/bottlenecks").catch(() => ({
+        apiRequest<StateOverview>("/api/v1/admin/state/overview", { cacheTtlMs: 20_000 }),
+        apiRequest<{ items: EscalationRow[] }>("/api/v1/admin/state/escalations", { cacheTtlMs: 20_000 }),
+        apiRequest<BottlenecksPayload>("/api/v1/admin/state/bottlenecks", { cacheTtlMs: 30_000 }).catch(() => ({
           data: null,
         })),
       ]);

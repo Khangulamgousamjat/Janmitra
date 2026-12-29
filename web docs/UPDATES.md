@@ -306,3 +306,29 @@ Moved live summary KPIs (`Total`, `Pending`, `In Progress`, `Resolved`, `Rejecte
 
 ### Suggested Version-Wise Git Commit Note
 - `fix(web-ui,captcha): make Turnstile CAPTCHA always visible (no failed-config caching) and fix 5-stage observability pipeline overflow`
+
+
+---
+
+## Unified Sidebar Navigation, Home Link, Speed Optimization & Stale Header Fix *(Web + Backend Completed)*
+
+### Bugs Found & Fixed
+1. **Missing sidebar / trapped navigation on `/admin/observability` (ADM-09), `/profile/security`, and `/citizen/grievances/[id]`:**
+   - Converted `/admin/observability` from `PublicPageShell` → **`AdminWorkspaceShell`** using a new role-aware helper (`src/components/admin/roleNav.ts`: `MAIN_NAV_ITEMS`, `STATE_NAV_ITEMS`, or `LOCAL_NAV_ITEMS`).
+   - Updated `/profile/security` to render inside `AdminWorkspaceShell` (for staff) or `CitizenWorkspaceShell` (for citizens), keeping `PublicPageShell` only when signed out.
+   - Converted `/citizen/grievances/[id]` from `PublicPageShell` → `CitizenWorkspaceShell`.
+   - Added an explicit **`Home Portal` (`/`)** button inside both `AdminWorkspaceShell` and `CitizenWorkspaceShell` sidebars (desktop sticky sidebar + mobile slide drawer).
+2. **2-link `STAFF` sidebar collapse while loading (`/admin/main` and all admin pages):**
+   - Added `permissions?: string[]` to in-memory `SessionPreview` (`csrfStore.ts`) so `AdminWorkspaceShell` renders the full role-appropriate sidebar immediately without waiting for overview API calls.
+3. **Slow web navigation & redundant API waterfalls:**
+   - Added lightweight in-memory SWR GET cache & in-flight deduplicator (`src/lib/swrCache.ts`) + `peekApiCache()` in `apiClient.ts` (strictly JS module memory, auto-cleared on login/logout/401/mutations).
+   - Added `30s` TTL cache to `fetchMe()` in `authApi.ts` (cleared immediately on login/logout/401/cross-tab logout broadcast).
+   - Eliminated duplicate `/api/v1/admin/main/overview` fetches on `/admin/main/users` and duplicate `fetchMe()` waterfall on `/admin/observability`.
+   - Enabled instant cached hydration on `/admin/main`, `/admin/main/users`, `/admin/state`, `/admin/local`, `/admin/observability`, and `CitizenWorkspaceShell` (fixed summary cache key to `/api/v1/me/grievances?page=1&page_size=1`).
+   - Added **`GZipMiddleware(minimum_size=500)`** to `backend/app/main.py` and PostgreSQL connection pool tuning (`pool_size=5, max_overflow=10, pool_recycle=300, pool_timeout=15`) in `backend/app/db/session.py`.
+4. **Stale `Dashboard` button on `/staff/login` after session expiry (401):**
+   - `apiClient.ts` now clears `csrfStore` (`sessionPreview`), staff activity timestamp, and SWR cache on any authenticated `401` response.
+   - `SiteHeader.tsx` keeps auth pages (`/login`, `/staff/login`, `/register`) honest by showing `Sign In` instead of a stale `Dashboard` CTA.
+
+### Suggested Version-Wise Git Commit Note
+- `perf(web,backend): add unified role-aware sidebars with Home Portal link, SWR/auth caching, gzip & stale-session fixes`

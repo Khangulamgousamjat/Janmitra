@@ -9,10 +9,13 @@
  *   makes every authenticated mutation work seamlessly across both same-origin and cross-origin.
  */
 
+import { clearSwrCache } from "./swrCache";
+
 export interface SessionPreview {
   display_name: string;
   role: string;
   workspace_path: string;
+  permissions?: string[];
 }
 
 let inMemoryCsrfToken: string | undefined;
@@ -31,6 +34,7 @@ export function setCsrfToken(token: string | null | undefined): void {
 
 export function clearCsrfToken(): void {
   inMemoryCsrfToken = undefined;
+  clearSwrCache();
   if (inMemorySessionPreview !== null) {
     inMemorySessionPreview = null;
     notifySessionListeners();
@@ -38,13 +42,20 @@ export function clearCsrfToken(): void {
 }
 
 export function setSessionPreview(user: SessionPreview | null | undefined): void {
-  inMemorySessionPreview = user
+  const prevRole = inMemorySessionPreview?.role;
+  const prevName = inMemorySessionPreview?.display_name;
+  const next = user
     ? {
         display_name: user.display_name,
         role: user.role,
         workspace_path: user.workspace_path,
+        permissions: Array.isArray(user.permissions) ? user.permissions : undefined,
       }
     : null;
+  if (!next || prevRole !== next.role || prevName !== next.display_name) {
+    clearSwrCache();
+  }
+  inMemorySessionPreview = next;
   notifySessionListeners();
 }
 

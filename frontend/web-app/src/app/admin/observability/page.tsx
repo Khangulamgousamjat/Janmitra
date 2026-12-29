@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Activity, AlertTriangle, CheckCircle2, Cpu, Play, ShieldCheck } from "lucide-react";
-import { PublicPageShell } from "@/components/layout/PublicPageShell";
+import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
+import { formatRoleLabel, getNavItemsForRole } from "@/components/admin/roleNav";
 import {
   AgenticTracePipelineView,
   type TraceHandoffItem,
@@ -13,8 +14,9 @@ import {
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
-import { ApiClientError, apiRequest } from "@/lib/apiClient";
-import { fetchMe, readCsrfCookie } from "@/lib/authApi";
+import { ApiClientError, apiRequest, peekApiCache } from "@/lib/apiClient";
+import { readCsrfCookie } from "@/lib/authApi";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { buildStaffLoginRedirect, isStaffRole } from "@/lib/safeRedirect";
 
 interface AgentRunSummary {
@@ -160,18 +162,48 @@ interface AgentRunDetail {
 export default function AgentObservabilityPage() {
   const router = useRouter();
   const { showToast, lastLogoutEventAt, lastLogoutDoor } = useAppUi();
-  const [runs, setRuns] = useState<AgentRunSummary[]>([]);
-  const [selected, setSelected] = useState<AgentRunDetail | null>(null);
-  const [obsConfigured, setObsConfigured] = useState<boolean>(false);
-  const [obsMessage, setObsMessage] = useState<string>("Observability not configured");
-  const [activeEngine, setActiveEngine] = useState<string>("");
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+  const isVerifiedStaff = isStaffRole(sessionPreview?.role);
+  const cachedStatus = peekApiCache<{
+    llm_provider?: string;
+    llm_model?: string;
+    observability_configured: boolean;
+    observability_message: string;
+  }>("/api/v1/agents/status")?.data;
+  const cachedRuns = peekApiCache<{ items: AgentRunSummary[] }>("/api/v1/agents/runs")?.data?.items;
+
+  const [runs, setRuns] = useState<AgentRunSummary[]>(() => cachedRuns ?? []);
+  const [selected, setSelected] = useState<AgentRunDetail | null>(() => {
+    const firstId = cachedRuns?.[0]?.id;
+    return firstId
+      ? (peekApiCache<AgentRunDetail>(`/api/v1/agents/runs/${encodeURIComponent(firstId)}`)?.data ?? null)
+      : null;
+  });
+  const [obsConfigured, setObsConfigured] = useState<boolean>(
+    () => Boolean(cachedStatus?.observability_configured),
+  );
+  const [obsMessage, setObsMessage] = useState<string>(
+    () => cachedStatus?.observability_message ?? "Observability not configured",
+  );
+  const [activeEngine, setActiveEngine] = useState<string>(() =>
+    cachedStatus?.llm_provider
+      ? cachedStatus.llm_model
+        ? `${cachedStatus.llm_provider} · ${cachedStatus.llm_model}`
+        : cachedStatus.llm_provider
+      : "",
+  );
   const [runRefInput, setRunRefInput] = useState<string>("");
-  const [loading, setLoading] = useState(true);
-  const [redirecting, setRedirecting] = useState(false);
+  const [loading, setLoading] = useState<boolean>(() => !cachedRuns);
   const [error, setError] = useState<string | null>(null);
 
+  const navItems = getNavItemsForRole(sessionPreview?.role);
+  const roleLabel = formatRoleLabel(sessionPreview?.role);
+
   const redirectToStaffLogin = useCallback(() => {
-    setRedirecting(true);
     const nextPath =
       typeof window !== "undefined"
         ? `${window.location.pathname}${window.location.search}`
@@ -180,11 +212,16 @@ export default function AgentObservabilityPage() {
   }, [router]);
 
   const loadRun = useCallback(async (id: string) => {
+    const runPath = `/api/v1/agents/runs/${encodeURIComponent(id)}`;
+    const cached = peekApiCache<AgentRunDetail>(runPath)?.data;
+    if (cached) {
+      setSelected(cached);
+    }
     try {
-      const res = await apiRequest<AgentRunDetail>(
-        `/api/v1/agents/runs/${encodeURIComponent(id)}`,
-        { csrfToken: readCsrfCookie() },
-      );
+      const res = await apiRequest<AgentRunDetail>(runPath, {
+        csrfToken: readCsrfCookie(),
+        cacheTtlMs: 30_000,
+      });
       setSelected(res.data ?? null);
     } catch (err) {
       if (err instanceof ApiClientError && (err.statusCode === 401 || err.statusCode === 403)) {
@@ -196,19 +233,14 @@ export default function AgentObservabilityPage() {
   }, [redirectToStaffLogin]);
 
   const loadAll = useCallback(async () => {
-    const me = await fetchMe({ skipIdleRefresh: true });
-    if (!me.data?.user || !isStaffRole(me.data.user.role)) {
-      redirectToStaffLogin();
-      return;
-    }
     const [st, list] = await Promise.all([
       apiRequest<{
         llm_provider?: string;
         llm_model?: string;
         observability_configured: boolean;
         observability_message: string;
-      }>("/api/v1/agents/status"),
-      apiRequest<{ items: AgentRunSummary[] }>("/api/v1/agents/runs"),
+      }>("/api/v1/agents/status", { cacheTtlMs: 30_000 }),
+      apiRequest<{ items: AgentRunSummary[] }>("/api/v1/agents/runs", { cacheTtlMs: 15_000 }),
     ]);
     setObsConfigured(Boolean(st.data?.observability_configured));
     setObsMessage(st.data?.observability_message ?? "Observability not configured");
@@ -220,7 +252,7 @@ export default function AgentObservabilityPage() {
     const items = list.data?.items ?? [];
     setRuns(items);
     if (items.length > 0) await loadRun(items[0]!.id);
-  }, [loadRun, redirectToStaffLogin]);
+  }, [loadRun]);
 
   useEffect(() => {
     if (lastLogoutEventAt === null || lastLogoutDoor !== "staff") return;
@@ -228,8 +260,11 @@ export default function AgentObservabilityPage() {
   }, [lastLogoutEventAt, lastLogoutDoor, redirectToStaffLogin]);
 
   useEffect(() => {
+    if (!isVerifiedStaff) return;
+    let cancelled = false;
     loadAll()
       .catch((err) => {
+        if (cancelled) return;
         if (err instanceof ApiClientError && (err.statusCode === 401 || err.statusCode === 403)) {
           redirectToStaffLogin();
           return;
@@ -240,31 +275,36 @@ export default function AgentObservabilityPage() {
             : "Could not load agent observability right now.",
         );
       })
-      .finally(() => setLoading(false));
-  }, [loadAll, redirectToStaffLogin]);
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isVerifiedStaff, loadAll, redirectToStaffLogin]);
 
-  if (loading || redirecting) {
+  if (loading) {
     return (
-      <PublicPageShell
-        eyebrow="Agent Observability"
-        title="8-Node AI Pipeline Inspector"
-        subtitle={
-          redirecting
-            ? "Redirecting to official sign-in…"
-            : "Verifying official session…"
-        }
+      <AdminWorkspaceShell
+        title="8-Node AI Pipeline Trace"
+        subtitle="Loading latest pipeline runs…"
+        permissions={sessionPreview?.permissions}
+        roleLabel={roleLabel}
+        navItems={navItems}
       >
         <SkeletonCard />
-      </PublicPageShell>
+      </AdminWorkspaceShell>
     );
   }
 
   if (error) {
     return (
-      <PublicPageShell
-        eyebrow="Agent Observability"
+      <AdminWorkspaceShell
         title="Restricted Staff Workspace"
         subtitle="Only authorised government officials can inspect AI pipeline runs."
+        permissions={sessionPreview?.permissions}
+        roleLabel={roleLabel}
+        navItems={navItems}
       >
         <div
           className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-6"
@@ -281,15 +321,21 @@ export default function AgentObservabilityPage() {
             Staff / Admin Login
           </Link>
         </div>
-      </PublicPageShell>
+      </AdminWorkspaceShell>
     );
   }
 
   return (
-    <PublicPageShell
-      eyebrow="Agent Observability · ADM-09"
+    <AdminWorkspaceShell
       title="8-Node AI Pipeline Trace"
-      subtitle="Zero hidden chain-of-thought — concise structured summaries, rule IDs, and RAG citations only."
+      subtitle="ADM-09 · Zero hidden chain-of-thought — structured summaries, rule IDs, and RAG citations."
+      permissions={sessionPreview?.permissions}
+      roleLabel={roleLabel}
+      navItems={navItems}
+      sidebarStats={[
+        { label: "Total Runs", value: runs.length, tone: "primary" },
+        { label: "Langfuse", value: obsConfigured ? "LIVE" : "OFF", tone: obsConfigured ? "ok" : "warning" },
+      ]}
     >
       <div
         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold"
@@ -789,6 +835,6 @@ export default function AgentObservabilityPage() {
           )}
         </div>
       )}
-    </PublicPageShell>
+    </AdminWorkspaceShell>
   );
 }

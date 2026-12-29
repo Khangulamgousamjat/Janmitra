@@ -15,8 +15,24 @@ def build_engine(database_url: str | None = None) -> Engine:
             "DATABASE_URL is not configured. Set DATABASE_URL in backend/.env "
             "(Supabase PostgreSQL or local PostgreSQL + pgvector)."
         )
-    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
-    return create_engine(url, pool_pre_ping=True, future=True, connect_args=connect_args)
+    is_sqlite = url.startswith("sqlite")
+    connect_args = {"check_same_thread": False} if is_sqlite else {}
+    engine_kwargs: dict[str, object] = {
+        "pool_pre_ping": True,
+        "future": True,
+        "connect_args": connect_args,
+    }
+    if not is_sqlite:
+        # Keep warm Postgres connections ready and recycle before idle SSL drops
+        engine_kwargs.update(
+            {
+                "pool_size": 5,
+                "max_overflow": 10,
+                "pool_recycle": 300,
+                "pool_timeout": 15,
+            }
+        )
+    return create_engine(url, **engine_kwargs)
 
 
 @lru_cache

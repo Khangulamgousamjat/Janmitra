@@ -18,7 +18,7 @@ import {
 } from "@/lib/i18n";
 import { AutoPageTranslator } from "@/components/providers/AutoPageTranslator";
 import { StaffIdleGuard } from "@/components/auth/StaffIdleGuard";
-import { fetchMe } from "@/lib/authApi";
+import { fetchMe, invalidateMeCache } from "@/lib/authApi";
 import { clearCsrfToken } from "@/lib/csrfStore";
 import { subscribeLogoutBroadcast, type LogoutDoor } from "@/lib/logoutChannel";
 import { clearStaffActivity } from "@/lib/safeRedirect";
@@ -69,6 +69,7 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
     window.addEventListener("offline", handleOffline);
 
     const unsubLogout = subscribeLogoutBroadcast((door) => {
+      invalidateMeCache();
       clearCsrfToken();
       if (door === "staff") {
         clearStaffActivity();
