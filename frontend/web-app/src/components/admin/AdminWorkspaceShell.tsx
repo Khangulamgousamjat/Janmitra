@@ -19,7 +19,12 @@ import { ApiClientError } from "@/lib/apiClient";
 import { fetchMe, logoutAccount } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { broadcastLogout } from "@/lib/logoutChannel";
-import { buildStaffLoginRedirect, isStaffRole } from "@/lib/safeRedirect";
+import {
+  buildStaffLoginRedirect,
+  isStaffPathAllowedForRole,
+  isStaffRole,
+  resolvePostStaffLoginTarget,
+} from "@/lib/safeRedirect";
 
 export interface SidebarStatItem {
   label: string;
@@ -59,9 +64,11 @@ export function AdminWorkspaceShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { showToast, lastLogoutEventAt } = useAppUi();
+  const { showToast, lastLogoutEventAt, lastLogoutDoor } = useAppUi();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const manualSignOutRef = useRef(false);
+  // Snapshot logout event timestamp at mount so a PREVIOUS logout never bounces a newly signed-in user!
+  const mountLogoutAtRef = useRef<number | null>(lastLogoutEventAt);
   const sessionPreview = useSyncExternalStore(
     subscribeSessionPreview,
     getSessionPreview,
@@ -96,6 +103,15 @@ export function AdminWorkspaceShell({
 
   useEffect(() => {
     if (isStaffRole(sessionPreview?.role)) {
+      if (!isStaffPathAllowedForRole(pathname, sessionPreview?.role)) {
+        const homeTarget = resolvePostStaffLoginTarget(
+          sessionPreview?.role,
+          sessionPreview?.workspace_path,
+          null,
+        );
+        router.replace(homeTarget);
+        return;
+      }
       setAuthState("verified");
       return;
     }
@@ -110,14 +126,28 @@ export function AdminWorkspaceShell({
           router.replace(buildStaffLoginRedirect(currentNextPath()));
           return;
         }
+        if (!isStaffPathAllowedForRole(pathname, user.role)) {
+          router.replace(
+            resolvePostStaffLoginTarget(user.role, user.workspace_path, null),
+          );
+          return;
+        }
         setAuthState("verified");
       })
       .catch((err) => {
         if (cancelled) return;
-        if (
-          err instanceof ApiClientError &&
-          (err.statusCode === 401 || err.statusCode === 403)
-        ) {
+        if (err instanceof ApiClientError && err.statusCode === 401) {
+          router.replace(buildStaffLoginRedirect(currentNextPath()));
+          return;
+        }
+        if (err instanceof ApiClientError && err.statusCode === 403) {
+          const preview = getSessionPreview();
+          if (preview && isStaffRole(preview.role)) {
+            router.replace(
+              resolvePostStaffLoginTarget(preview.role, preview.workspace_path, null),
+            );
+            return;
+          }
           router.replace(buildStaffLoginRedirect(currentNextPath()));
           return;
         }
@@ -128,16 +158,17 @@ export function AdminWorkspaceShell({
     return () => {
       cancelled = true;
     };
-  }, [sessionPreview?.role, pathname, router, currentNextPath]);
+  }, [sessionPreview?.role, sessionPreview?.workspace_path, pathname, router, currentNextPath]);
 
   useEffect(() => {
-    if (lastLogoutEventAt === null) return;
+    if (lastLogoutEventAt === null || lastLogoutEventAt === mountLogoutAtRef.current) return;
+    if (lastLogoutDoor === "citizen") return;
     if (manualSignOutRef.current) {
       router.replace("/staff/login");
       return;
     }
     router.replace(buildStaffLoginRedirect(currentNextPath()));
-  }, [lastLogoutEventAt, pathname, router, currentNextPath]);
+  }, [lastLogoutEventAt, lastLogoutDoor, pathname, router, currentNextPath]);
 
   const handleSignOut = async () => {
     manualSignOutRef.current = true;

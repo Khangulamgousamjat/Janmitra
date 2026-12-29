@@ -19,7 +19,7 @@ import {
 import { AutoPageTranslator } from "@/components/providers/AutoPageTranslator";
 import { StaffIdleGuard } from "@/components/auth/StaffIdleGuard";
 import { fetchMe, invalidateMeCache } from "@/lib/authApi";
-import { clearCsrfToken } from "@/lib/csrfStore";
+import { clearCsrfToken, getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { subscribeLogoutBroadcast, type LogoutDoor } from "@/lib/logoutChannel";
 import { clearStaffActivity } from "@/lib/safeRedirect";
 import { applyTheme, DEFAULT_THEME_ID, readStoredTheme } from "@/lib/theme";
@@ -44,6 +44,7 @@ interface AppUiContextValue {
   dismissToast: (id: string) => void;
   lastLogoutEventAt: number | null;
   lastLogoutDoor: LogoutDoor | null;
+  clearLogoutEvent: () => void;
 }
 
 const AppUiContext = createContext<AppUiContextValue | null>(null);
@@ -78,6 +79,15 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
       setLastLogoutEventAt(Date.now());
     });
 
+    // Whenever a user signs back in within the same tab, clear stale logout markers immediately
+    // so newly mounted dashboards never bounce the freshly authenticated user back to login.
+    const unsubSession = subscribeSessionPreview(() => {
+      if (getSessionPreview() !== null) {
+        setLastLogoutEventAt(null);
+        setLastLogoutDoor(null);
+      }
+    });
+
     // Silently hydrate SiteHeader session preview (Dashboard vs Sign In) without resetting staff idle clock.
     void fetchMe({ skipIdleRefresh: true }).catch(() => {
       // Unauthenticated visitors and offline sessions stay cleanly signed out.
@@ -87,7 +97,13 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       unsubLogout();
+      unsubSession();
     };
+  }, []);
+
+  const clearLogoutEvent = useCallback(() => {
+    setLastLogoutEventAt(null);
+    setLastLogoutDoor(null);
   }, []);
 
   const setTheme = useCallback((next: UiThemeId) => {
@@ -127,6 +143,7 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
       dismissToast,
       lastLogoutEventAt,
       lastLogoutDoor,
+      clearLogoutEvent,
     }),
     [
       theme,
@@ -139,6 +156,7 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
       dismissToast,
       lastLogoutEventAt,
       lastLogoutDoor,
+      clearLogoutEvent,
     ],
   );
 

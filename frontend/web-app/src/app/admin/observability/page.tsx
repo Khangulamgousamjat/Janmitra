@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Activity, AlertTriangle, CheckCircle2, Cpu, Play, ShieldCheck } from "lucide-react";
@@ -17,7 +17,11 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { ApiClientError, apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
-import { buildStaffLoginRedirect, isStaffRole } from "@/lib/safeRedirect";
+import {
+  buildStaffLoginRedirect,
+  isStaffRole,
+  resolvePostStaffLoginTarget,
+} from "@/lib/safeRedirect";
 
 interface AgentRunSummary {
   id: string;
@@ -162,6 +166,7 @@ interface AgentRunDetail {
 export default function AgentObservabilityPage() {
   const router = useRouter();
   const { showToast, lastLogoutEventAt, lastLogoutDoor } = useAppUi();
+  const mountLogoutAtRef = useRef<number | null>(lastLogoutEventAt);
   const sessionPreview = useSyncExternalStore(
     subscribeSessionPreview,
     getSessionPreview,
@@ -224,8 +229,15 @@ export default function AgentObservabilityPage() {
       });
       setSelected(res.data ?? null);
     } catch (err) {
-      if (err instanceof ApiClientError && (err.statusCode === 401 || err.statusCode === 403)) {
+      if (err instanceof ApiClientError && err.statusCode === 401) {
         redirectToStaffLogin();
+        return;
+      }
+      if (err instanceof ApiClientError && err.statusCode === 403) {
+        const preview = getSessionPreview();
+        router.replace(
+          resolvePostStaffLoginTarget(preview?.role, preview?.workspace_path, null),
+        );
         return;
       }
       setError(err instanceof Error ? err.message : "Could not load agent run trace.");
@@ -255,7 +267,8 @@ export default function AgentObservabilityPage() {
   }, [loadRun]);
 
   useEffect(() => {
-    if (lastLogoutEventAt === null || lastLogoutDoor !== "staff") return;
+    if (lastLogoutEventAt === null || lastLogoutEventAt === mountLogoutAtRef.current) return;
+    if (lastLogoutDoor !== "staff") return;
     redirectToStaffLogin();
   }, [lastLogoutEventAt, lastLogoutDoor, redirectToStaffLogin]);
 
@@ -265,8 +278,15 @@ export default function AgentObservabilityPage() {
     loadAll()
       .catch((err) => {
         if (cancelled) return;
-        if (err instanceof ApiClientError && (err.statusCode === 401 || err.statusCode === 403)) {
+        if (err instanceof ApiClientError && err.statusCode === 401) {
           redirectToStaffLogin();
+          return;
+        }
+        if (err instanceof ApiClientError && err.statusCode === 403) {
+          const preview = getSessionPreview();
+          router.replace(
+            resolvePostStaffLoginTarget(preview?.role, preview?.workspace_path, null),
+          );
           return;
         }
         setError(
@@ -281,7 +301,7 @@ export default function AgentObservabilityPage() {
     return () => {
       cancelled = true;
     };
-  }, [isVerifiedStaff, loadAll, redirectToStaffLogin]);
+  }, [isVerifiedStaff, loadAll, redirectToStaffLogin, router]);
 
   if (loading) {
     return (

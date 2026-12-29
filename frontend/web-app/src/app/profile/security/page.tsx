@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { KeyRound, LogOut, ShieldAlert, Trash2 } from "lucide-react";
@@ -39,6 +39,7 @@ import { isStaffRole } from "@/lib/safeRedirect";
 export default function AccountSecurityPage() {
   const router = useRouter();
   const { showToast, lastLogoutEventAt, lastLogoutDoor } = useAppUi();
+  const mountLogoutAtRef = useRef<number | null>(lastLogoutEventAt);
   const sessionPreview = useSyncExternalStore(
     subscribeSessionPreview,
     getSessionPreview,
@@ -78,7 +79,7 @@ export default function AccountSecurityPage() {
 
   // Cross-tab logout sync (BroadcastChannel 'jm-auth-logout' / UX-013)
   useEffect(() => {
-    if (lastLogoutEventAt === null) return;
+    if (lastLogoutEventAt === null || lastLogoutEventAt === mountLogoutAtRef.current) return;
     const targetLogin =
       lastLogoutDoor === "staff" || (user !== null && user.role !== "citizen")
         ? "/staff/login"

@@ -39,6 +39,67 @@ export function buildStaffLoginRedirect(nextPath: string | null | undefined, rea
   return qs ? `/staff/login?${qs}` : "/staff/login";
 }
 
+/**
+ * Enforce strict role-boundary check on post-login redirects so a stale
+ * ?next=/admin/main/users URL NEVER sends a State Admin or District Admin
+ * into a 403 page or infinite login loop.
+ */
+export function resolvePostStaffLoginTarget(
+  role: string | null | undefined,
+  workspacePath: string | null | undefined,
+  nextPath: string | null | undefined,
+): string {
+  const fallback =
+    workspacePath && workspacePath.startsWith("/")
+      ? workspacePath
+      : role === "developer_main_admin"
+        ? "/admin/main"
+        : role === "state_admin"
+          ? "/admin/state"
+          : role === "district_municipal_admin"
+            ? "/admin/local"
+            : "/profile/security";
+
+  const safeNext = sanitizeNextPath(nextPath);
+  if (!safeNext) return fallback;
+  if (
+    safeNext.startsWith("/staff/login") ||
+    safeNext.startsWith("/login") ||
+    safeNext.startsWith("/register")
+  ) {
+    return fallback;
+  }
+  if (safeNext.startsWith("/admin/main") && role !== "developer_main_admin") {
+    return fallback;
+  }
+  if (
+    safeNext.startsWith("/admin/state") &&
+    role !== "state_admin" &&
+    role !== "developer_main_admin"
+  ) {
+    return fallback;
+  }
+  if (safeNext.startsWith("/admin/local") && !isStaffRole(role)) {
+    return fallback;
+  }
+  return safeNext;
+}
+
+/** Returns true if the signed-in staff role is allowed to stay on `pathname`. */
+export function isStaffPathAllowedForRole(
+  pathname: string | null | undefined,
+  role: string | null | undefined,
+): boolean {
+  if (!pathname || !isStaffRole(role)) return false;
+  if (pathname.startsWith("/admin/main")) {
+    return role === "developer_main_admin";
+  }
+  if (pathname.startsWith("/admin/state")) {
+    return role === "state_admin" || role === "developer_main_admin";
+  }
+  return true;
+}
+
 export function touchStaffActivity(now: number = Date.now()): void {
   if (typeof window === "undefined") return;
   try {

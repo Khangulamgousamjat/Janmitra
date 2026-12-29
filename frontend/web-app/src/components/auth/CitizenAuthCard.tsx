@@ -70,7 +70,7 @@ export function CitizenAuthCard({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { locale, showToast } = useAppUi();
+  const { locale, showToast, clearLogoutEvent } = useAppUi();
 
   const [tab, setTab] = useState<"login" | "register">(initialTab);
   const [step, setStep] = useState<"form" | "otp" | "onboarding">("form");
@@ -121,6 +121,7 @@ export function CitizenAuthCard({
   const safeRedirect = sanitizeInternalRedirect(searchParams?.get("redirect"), "/citizen");
 
   const handleSignedIn = (user: AuthUserProfile) => {
+    clearLogoutEvent();
     if (user.must_complete_profile) {
       setOnboardName(user.display_name || "");
       setStep("onboarding");

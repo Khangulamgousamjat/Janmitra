@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { isValidEmail } from "@janmitra/shared";
@@ -23,8 +23,13 @@ import {
   resetPassword,
   verifyOtp,
 } from "@/lib/authApi";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { STAFF_LOGIN_COPY } from "@/lib/i18nCopy";
-import { sanitizeNextPath } from "@/lib/safeRedirect";
+import {
+  isStaffRole,
+  resolvePostStaffLoginTarget,
+  sanitizeNextPath,
+} from "@/lib/safeRedirect";
 
 function formatMmSs(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60);
@@ -42,10 +47,30 @@ function formatMmSs(totalSeconds: number): string {
 function StaffLoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { locale, showToast } = useAppUi();
+  const { locale, showToast, clearLogoutEvent } = useAppUi();
   const c = STAFF_LOGIN_COPY[locale];
   const nextPath = sanitizeNextPath(searchParams.get("next"));
   const isIdleLogout = searchParams.get("reason") === "idle";
+  const sessionUser = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
+  );
+
+  // If a staff/admin user is already signed in (e.g. opened /staff/login directly),
+  // take them straight to their authorized dashboard instead of showing a blank login form.
+  useEffect(() => {
+    if (isIdleLogout) return;
+    if (sessionUser && isStaffRole(sessionUser.role)) {
+      clearLogoutEvent();
+      const target = resolvePostStaffLoginTarget(
+        sessionUser.role,
+        sessionUser.workspace_path,
+        nextPath,
+      );
+      router.replace(target);
+    }
+  }, [isIdleLogout, sessionUser, nextPath, router, clearLogoutEvent]);
 
   const [step, setStep] = useState<"credentials" | "mfa">("credentials");
   const [officialEmail, setOfficialEmail] = useState("");
@@ -127,7 +152,13 @@ function StaffLoginContent() {
         purpose: "STAFF_LOGIN_MFA",
         otp,
       });
-      const target = nextPath ?? res.data?.user?.workspace_path ?? "/profile/security";
+      clearLogoutEvent();
+      const loggedInUser = res.data?.user;
+      const target = resolvePostStaffLoginTarget(
+        loggedInUser?.role,
+        loggedInUser?.workspace_path,
+        nextPath,
+      );
       showToast("success", "Official session verified.");
       router.replace(target);
     } catch (err) {

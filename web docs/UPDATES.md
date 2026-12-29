@@ -356,3 +356,29 @@ Moved live summary KPIs (`Total`, `Pending`, `In Progress`, `Resolved`, `Rejecte
 
 ### Suggested Version-Wise Git Commit Note
 - `fix(auth-lockout): enforce 120s account lockout across password, OTP verify, and resend with live UI countdown`
+
+
+---
+
+## State & District Admin Post-Login Bounce-Back Loop Fix *(Web Completed)*
+
+### Root Causes Found
+1. **Stale `lastLogoutEventAt` kicked freshly logged-in users back to `/staff/login` (and `/login`):**
+   - `AppUiProvider` never cleared `lastLogoutEventAt` after a logout/idle expiry in the same tab.
+   - When the user signed back in as **State Admin** or **District Admin**, `AdminWorkspaceShell` (and `admin/observability`, `profile/security`, `citizen/page.tsx`) immediately saw the old non-null `lastLogoutEventAt` on mount and bounced them right back to `/staff/login` — while keeping the session alive so the header still showed **`Dashboard`**.
+2. **Blind `?next=` redirect ignored user role:**
+   - Logging in as **State Admin** or **District Admin** while on `/staff/login?next=%2Fadmin%2Fmain%2Fusers` sent them to Main Admin's `/admin/main/users` (`403`) instead of `/admin/state` or `/admin/local`.
+3. **`AdminWorkspaceShell` and `admin/observability` treated `403` like `401`:**
+   - Redirecting an authenticated user's `403` back to `/staff/login?next=...` created an infinite login loop.
+4. **Already-signed-in staff visiting `/staff/login`:**
+   - Displayed the blank login form instead of automatically navigating to their authorized dashboard.
+
+### What Was Fixed
+- **Role-aware redirect helpers (`safeRedirect.ts`):** Added `resolvePostStaffLoginTarget(role, workspacePath, nextPath)` and `isStaffPathAllowedForRole(pathname, role)`.
+- **Cleared stale logout markers (`AppUiProvider.tsx`, `staff/login/page.tsx`, `CitizenAuthCard.tsx`):** Added `clearLogoutEvent()` and auto-clear on any active `sessionPreview` transition.
+- **Snapshot mount guard (`AdminWorkspaceShell.tsx`, `admin/observability/page.tsx`, `citizen/page.tsx`, `profile/security/page.tsx`):** Each screen snapshots `mountLogoutAtRef` at mount so only a **new** logout event triggers sign-out.
+- **Clean `403` & wrong-role handling (`AdminWorkspaceShell.tsx`, `admin/observability/page.tsx`):** Authenticated `403` / unauthorized `/admin/main*` or `/admin/state*` routes redirect smoothly to the user's own dashboard (`/admin/state` or `/admin/local`) instead of `/staff/login`.
+- **Auto-redirect on `/staff/login`:** Already-signed-in staff (without `?reason=idle`) go straight to their authorized dashboard.
+
+### Suggested Version-Wise Git Commit Note
+- `fix(auth-routing): stop stale logout bounce-back loop and enforce role-aware redirects for State/District/Main Admin`

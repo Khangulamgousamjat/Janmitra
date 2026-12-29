@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, FilePlus2, FolderKanban } from "lucide-react";
@@ -18,6 +18,7 @@ import {
 export default function CitizenDashboardPage() {
   const router = useRouter();
   const { lastLogoutEventAt } = useAppUi();
+  const mountLogoutAtRef = useRef<number | null>(lastLogoutEventAt);
   const [summary, setSummary] = useState<CitizenGrievanceSummary | null>(null);
   const [recent, setRecent] = useState<CitizenGrievanceRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -34,7 +35,7 @@ export default function CitizenDashboardPage() {
   }, []);
 
   useEffect(() => {
-    if (lastLogoutEventAt === null) return;
+    if (lastLogoutEventAt === null || lastLogoutEventAt === mountLogoutAtRef.current) return;
     setSummary(null);
     setRecent([]);
     setUnauth(true);
