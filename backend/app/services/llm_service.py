@@ -381,6 +381,7 @@ def emit_langfuse_trace(
         headers={
             "Content-Type": "application/json",
             "Authorization": auth_hdr,
+            "User-Agent": "JanMitra-API/1.0",
         },
         method="POST",
     )

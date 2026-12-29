@@ -762,7 +762,11 @@ def _verify_google_id_token_via_tokeninfo(id_token: str) -> dict[str, Any]:
     url = "https://oauth2.googleapis.com/tokeninfo?" + urllib.parse.urlencode(
         {"id_token": id_token}
     )
-    req = urllib.request.Request(url, headers={"Accept": "application/json"}, method="GET")
+    req = urllib.request.Request(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "JanMitra-API/1.0"},
+        method="GET",
+    )
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
             claims = json.loads(resp.read().decode("utf-8"))

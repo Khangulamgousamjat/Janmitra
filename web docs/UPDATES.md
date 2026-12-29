@@ -252,3 +252,25 @@ Submit as a registered citizen:
 
 ### Suggested Version-Wise Git Commit Note
 - `fix(transcribe,llm): add User-Agent header (Cloudflare 403 fix) and Groq->Gemini->OpenAI audio transcription fallback for HI/MR/EN`
+
+
+---
+
+## Full-Repo Deep Bug Audit, RAG Embedding Upgrade, Email Failover & Live API Check *(Completed)*
+
+### Bugs Found & Fixed
+1. **Retired Gemini embedding model (`embedding_service.py`):** `text-embedding-004` was shut down on Jan 14, 2026 (`404`), silently disabling dense vector RAG. Upgraded to **`gemini-embedding-001`** with `outputDimensionality: 768` (compatible with existing 768-dim stored vectors) and safe migration override if env still specifies `text-embedding-004`.
+2. **Missing `User-Agent` headers (`embedding_service.py`, `auth_service.py`, `llm_service.py`):** Added `User-Agent: JanMitra-API/1.0` on Gemini/OpenAI embeddings, Google OAuth `tokeninfo`, and Langfuse ingestion to avoid Cloudflare Error 1010 (`403`) blocks.
+3. **No email failover (`email_service.py`):** Added automatic **`Brevo → Resend → SMTP`** fallback chain so OTPs and receipts keep flowing if primary provider hits its daily free cap (e.g. Brevo 300/day) or suffers an outage.
+4. **Whisper prompt-leak hallucination (`intake.py`):** Removed instruction-style `prompt` strings (`"लिखें।"`, `"लिहा"`) that caused Whisper to echo words like `'लिखें।'` / `'लिए'` on quiet audio clips. Explicit `language` directs `whisper-large-v3-turbo` to Devanagari cleanly.
+
+### Live Production API Verification (`https://janmitra-gzz8.onrender.com`)
+- **16/16 public, AI, translation, defense & voice endpoints returned `200 OK`:**
+  - `health`, `categories` (30), `jurisdictions` (18), `announcements` (1), `portal-config`, `traces` (`obs=True`), `policy/active` (`V1`), `submissions/status`
+  - `translate` (`mr` → `'पाणीपुरवठा समस्या'`, `hi` → `'जल आपूर्ति समस्या'`, `provider=groq`)
+  - `security/defense/inspect` (`threat_detected=True`)
+  - `intake/structure` (`en` & `mr` → `groq_advisory`, `C003`)
+  - `intake/transcribe` (`mr`, `hi`, `en` → `groq_whisper`)
+
+### Suggested Version-Wise Git Commit Note
+- `fix(audit): upgrade retired text-embedding-004->gemini-embedding-001, add Brevo->Resend->SMTP failover, User-Agent headers & fix Whisper prompt leak`

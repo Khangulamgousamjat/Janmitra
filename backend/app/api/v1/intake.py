@@ -164,10 +164,9 @@ def _build_whisper_multipart(
     _add_field("model", model_name)
     if language in {"en", "hi", "mr"}:
         _add_field("language", language)
-    if language == "mr":
-        _add_field("prompt", "कृपया अचूक मराठी देवनागरी लिपीत लिहा.")
-    elif language == "hi":
-        _add_field("prompt", "कृपया सटीक हिंदी देवनागरी लिपि में लिखें।")
+    # Note: Do NOT pass instruction sentences in Whisper `prompt` — Whisper treats `prompt`
+    # as prior audio context and hallucinates words like "लिखें।" / "लिए" on quiet clips.
+    # Explicit `language` already directs whisper-large-v3-turbo to Devanagari for hi/mr.
 
     safe_name = (filename or "voice-note.webm").replace('"', "").replace("\r", "").replace("\n", "")
     safe_ct = (content_type or "audio/webm").replace("\r", "").replace("\n", "")

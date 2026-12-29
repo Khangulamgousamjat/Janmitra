@@ -130,38 +130,8 @@ def _send_via_brevo(*, to_email: str, subject: str, body_text: str) -> None:
         ) from exc
 
 
-def send_email(
-    *,
-    to_email: str,
-    subject: str,
-    body_text: str,
-    template_kind: str,
-) -> None:
+def _send_via_smtp(*, to_email: str, subject: str, body_text: str) -> None:
     settings = get_settings()
-    if settings.email_provider == "mock_outbox" or (
-        settings.app_env in {"development", "test"}
-        and settings.email_provider == "smtp"
-        and not settings.smtp_configured
-    ):
-        _MOCK_OUTBOX.append(
-            OutboxEmail(
-                to_email=to_email,
-                subject=subject,
-                body_text=body_text,
-                template_kind=template_kind,
-                sent_at=datetime.now(UTC).isoformat(),
-            )
-        )
-        return
-
-    if settings.email_provider == "resend":
-        _send_via_resend(to_email=to_email, subject=subject, body_text=body_text)
-        return
-
-    if settings.email_provider == "brevo":
-        _send_via_brevo(to_email=to_email, subject=subject, body_text=body_text)
-        return
-
     if not settings.smtp_configured:
         raise AppError(
             message="Email service is not configured on this server.",
@@ -209,3 +179,82 @@ def send_email(
             error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
             status_code=503,
         ) from exc
+
+
+def send_email(
+    *,
+    to_email: str,
+    subject: str,
+    body_text: str,
+    template_kind: str,
+) -> None:
+    """Send email with automatic fallback across configured providers (Brevo -> Resend -> SMTP).
+
+    If primary provider hits its daily free cap (e.g. Brevo 300/day) or has a transient outage,
+    automatically fails over to any other configured provider so OTPs & receipts keep flowing!
+    """
+    settings = get_settings()
+    if settings.email_provider == "mock_outbox" or (
+        settings.app_env in {"development", "test"}
+        and settings.email_provider == "smtp"
+        and not settings.smtp_configured
+    ):
+        _MOCK_OUTBOX.append(
+            OutboxEmail(
+                to_email=to_email,
+                subject=subject,
+                body_text=body_text,
+                template_kind=template_kind,
+                sent_at=datetime.now(UTC).isoformat(),
+            )
+        )
+        return
+
+    candidates: list[str] = []
+    if settings.email_provider in {"brevo", "resend", "smtp"}:
+        candidates.append(settings.email_provider)
+    if (
+        "brevo" not in candidates
+        and settings.brevo_api_key
+        and settings.email_from_address
+    ):
+        candidates.append("brevo")
+    if (
+        "resend" not in candidates
+        and settings.resend_api_key
+        and settings.email_from_address
+    ):
+        candidates.append("resend")
+    if "smtp" not in candidates and settings.smtp_configured:
+        candidates.append("smtp")
+
+    if not candidates:
+        raise AppError(
+            message="Email service is not configured on this server.",
+            error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
+            status_code=503,
+        )
+
+    last_err: AppError | None = None
+    for provider in candidates:
+        try:
+            if provider == "brevo":
+                _send_via_brevo(to_email=to_email, subject=subject, body_text=body_text)
+            elif provider == "resend":
+                _send_via_resend(to_email=to_email, subject=subject, body_text=body_text)
+            else:
+                _send_via_smtp(to_email=to_email, subject=subject, body_text=body_text)
+            if provider != settings.email_provider:
+                logger.info("email_delivered_via_fallback provider=%s", provider)
+            return
+        except AppError as exc:
+            last_err = exc
+            logger.warning(
+                "email_provider_attempt_failed provider=%s remaining=%d",
+                provider,
+                len(candidates) - candidates.index(provider) - 1,
+            )
+            continue
+
+    assert last_err is not None
+    raise last_err

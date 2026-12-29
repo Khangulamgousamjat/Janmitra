@@ -1,7 +1,8 @@
 """Cross-language semantic embedding, cosine similarity & GPS Haversine helpers.
 
-Supports Gemini `text-embedding-004` (primary) and OpenAI `text-embedding-3-small` (fallback)
-using Python stdlib HTTPS only, with SHA-256 caching and graceful degradation to lexical fallback.
+Supports Gemini `gemini-embedding-001` (primary, 768-dim MRL) and OpenAI
+`text-embedding-3-small` (fallback) using Python stdlib HTTPS only, with SHA-256
+caching and graceful degradation to lexical fallback.
 """
 
 from __future__ import annotations
@@ -74,11 +75,19 @@ def haversine_meters(
 
 def _call_gemini_embedding(*, api_key: str, model: str, text: str, timeout: int = 6) -> list[float]:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:embedContent"
-    body = json.dumps({"content": {"parts": [{"text": text[:2000]}]}}).encode("utf-8")
+    payload_dict: dict[str, Any] = {"content": {"parts": [{"text": text[:2000]}]}}
+    if model.startswith("gemini-embedding"):
+        # Matryoshka scaling keeps 768 dims compatible with existing stored vectors
+        payload_dict["outputDimensionality"] = 768
+    body = json.dumps(payload_dict).encode("utf-8")
     req = urllib.request.Request(
         url,
         data=body,
-        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+            "User-Agent": "JanMitra-API/1.0",
+        },
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
@@ -95,7 +104,11 @@ def _call_openai_embedding(*, api_key: str, model: str, text: str, timeout: int 
     req = urllib.request.Request(
         url,
         data=body,
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+            "User-Agent": "JanMitra-API/1.0",
+        },
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
@@ -124,12 +137,11 @@ def generate_embedding(text: str, *, timeout: int = 6) -> tuple[list[float] | No
             return cached
 
     preferred = (settings.embedding_provider or "").strip().lower()
-    gemini_model = (settings.embedding_model or "").strip() or "text-embedding-004"
-    openai_model = (
-        (settings.embedding_model or "").strip()
-        if preferred == "openai"
-        else ""
-    ) or "text-embedding-3-small"
+    raw_emb_model = (settings.embedding_model or "").strip()
+    if raw_emb_model == "text-embedding-004":
+        raw_emb_model = ""
+    gemini_model = (raw_emb_model if preferred != "openai" else "") or "gemini-embedding-001"
+    openai_model = (raw_emb_model if preferred == "openai" else "") or "text-embedding-3-small"
 
     providers: list[tuple[str, str]] = []
     if preferred == "openai":
