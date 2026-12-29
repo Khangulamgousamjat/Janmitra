@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { FileText, Trash2 } from "lucide-react";
+import { CitizenWorkspaceShell } from "@/components/citizen/CitizenWorkspaceShell";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { EmptyState, SkeletonCard } from "@/components/state/DefensiveStates";
@@ -85,8 +86,7 @@ export default function CitizenDraftsPage() {
   }
 
   return (
-    <PublicPageShell
-      eyebrow="Saved Drafts"
+    <CitizenWorkspaceShell
       title={`Your Drafts (${items.length})`}
       subtitle="No Grievance ID or SLA starts until you accept all declarations and submit."
     >
@@ -148,6 +148,6 @@ export default function CitizenDraftsPage() {
           ))}
         </ul>
       )}
-    </PublicPageShell>
+    </CitizenWorkspaceShell>
   );
 }

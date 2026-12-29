@@ -68,51 +68,65 @@ export default function LocalAdminDashboardPage() {
     );
   }
 
+  const sidebarStats = Object.entries(data.kpis).map(([key, value]) => ({
+    label: key.replace(/_/g, " "),
+    value,
+    href: "/admin/local/queue",
+    tone: key.includes("breach") || key.includes("overdue") || key.includes("reject")
+      ? ("danger" as const)
+      : key.includes("pending") || key.includes("open")
+        ? ("warning" as const)
+        : key.includes("resolved") || key.includes("closed")
+          ? ("ok" as const)
+          : ("primary" as const),
+  }));
+
   return (
     <AdminWorkspaceShell
       title="Local Operations Dashboard"
       subtitle={
         data.scope_mode === "PERSONAL_ONLY"
-          ? "Field Worker Mode — Personal KPIs Only"
-          : "Scoped Lead / Admin Overview"
+          ? "Field Worker Mode — Personal KPIs in sidebar"
+          : "Scoped Lead / Admin Overview — Live KPIs in sidebar"
       }
       permissions={data.permissions}
       roleLabel={data.role}
+      sidebarStats={sidebarStats}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span
-          className="rounded-full px-3 py-1 text-xs font-bold"
-          style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}
-        >
-          {data.scope_mode === "PERSONAL_ONLY"
-            ? "Personal KPIs Only (Field Worker Mode)"
-            : "Scoped Aggregate Overview (Lead / Admin)"}
-        </span>
-        <Link
-          href="/admin/local/queue"
-          className="text-sm font-bold underline"
-          style={{ color: "var(--jm-primary)" }}
-        >
-          Open Grievance Queue →
-        </Link>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {Object.entries(data.kpis).map(([key, value]) => (
-          <div
-            key={key}
-            className="rounded-2xl border p-5 text-center"
-            style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+      <section
+        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-5"
+        style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+      >
+        <div>
+          <span
+            className="inline-block rounded-full px-3 py-1 text-xs font-bold"
+            style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}
           >
-            <p className="tabular-nums font-display text-3xl font-extrabold" style={{ color: "var(--jm-primary)" }}>
-              {value}
-            </p>
-            <p className="mt-1 text-xs font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>
-              {key.replace(/_/g, " ")}
-            </p>
-          </div>
-        ))}
-      </div>
+            {data.scope_mode === "PERSONAL_ONLY"
+              ? "Personal KPIs Only (Field Worker Mode)"
+              : "Scoped Aggregate Overview (Lead / Admin)"}
+          </span>
+          <p className="mt-2 text-xs" style={{ color: "var(--jm-text-muted)" }}>
+            All live counts are pinned inside the left sidebar for quick access while you work through cases.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/admin/local/queue"
+            className="inline-flex min-h-10 items-center rounded-full px-5 text-xs font-bold text-white"
+            style={{ backgroundColor: "var(--jm-primary)" }}
+          >
+            Open Grievance Queue →
+          </Link>
+          <Link
+            href="/admin/local/hotspots"
+            className="inline-flex min-h-10 items-center rounded-full border px-4 text-xs font-bold hover:bg-[#f4e9dc]"
+            style={{ borderColor: "var(--jm-border-strong)" }}
+          >
+            Recurring Hotspots
+          </Link>
+        </div>
+      </section>
     </AdminWorkspaceShell>
   );
 }

@@ -95,31 +95,26 @@ export default function MainAdminOverviewPage() {
     );
   }
 
+  const sidebarStats = Object.entries(data.kpis).map(([k, v]) => ({
+    label: k.replace(/_/g, " "),
+    value: v,
+    href: KPI_ROUTES[k] ?? "/admin/main",
+    tone: k.includes("breach") || k.includes("security")
+      ? ("danger" as const)
+      : k.includes("escalation")
+        ? ("warning" as const)
+        : ("primary" as const),
+  }));
+
   return (
     <AdminWorkspaceShell
       title="Developer Main Admin Overview"
-      subtitle={`System Governance & Ops · v${data.app_version}`}
+      subtitle={`System Governance & Ops · v${data.app_version} · Live KPIs in sidebar`}
       permissions={data.permissions}
       roleLabel={data.role}
       navItems={MAIN_NAV_ITEMS}
+      sidebarStats={sidebarStats}
     >
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-        {Object.entries(data.kpis).map(([k, v]) => {
-          const href = KPI_ROUTES[k] ?? "/admin/main";
-          return (
-            <Link
-              key={k}
-              href={href}
-              className="group block rounded-2xl border p-3.5 text-center transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc] focus-visible:outline-none focus-visible:ring-2"
-              style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
-            >
-              <p className="tabular-nums font-display text-xl font-extrabold" style={{ color: "var(--jm-primary)" }}>{v}</p>
-              <p className="mt-1 text-[10px] font-bold uppercase tracking-wider group-hover:underline" style={{ color: "var(--jm-text-muted)" }}>{k.replace(/_/g, " ")}</p>
-            </Link>
-          );
-        })}
-      </div>
-
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-primary)" }}>
         <div className="text-sm">
           <p className="font-bold">Observability Status</p>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Printer, Search } from "lucide-react";
+import { CitizenWorkspaceShell } from "@/components/citizen/CitizenWorkspaceShell";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { EmptyState, SkeletonCard } from "@/components/state/DefensiveStates";
@@ -70,8 +71,7 @@ export default function MyGrievancesPage() {
   }
 
   return (
-    <PublicPageShell
-      eyebrow="My Grievances"
+    <CitizenWorkspaceShell
       title={`Submitted Complaints (${items.length})`}
       subtitle="Filter, inspect progress, or export a combined privacy-safe PDF summary report."
     >
@@ -226,6 +226,6 @@ export default function MyGrievancesPage() {
           </div>
         )}
       </ModalPortal>
-    </PublicPageShell>
+    </CitizenWorkspaceShell>
   );
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Link2, ShieldCheck } from "lucide-react";
+import { CitizenWorkspaceShell } from "@/components/citizen/CitizenWorkspaceShell";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
@@ -134,7 +135,7 @@ export default function CitizenProfilePage() {
   }
 
   return (
-    <PublicPageShell eyebrow={c.eyebrow} title={c.title} subtitle={c.subtitle}>
+    <CitizenWorkspaceShell title={c.title} subtitle={c.subtitle}>
       <section
         className="space-y-4 rounded-2xl border p-6"
         style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
@@ -243,6 +244,6 @@ export default function CitizenProfilePage() {
           </ActionButton>
         </div>
       </section>
-    </PublicPageShell>
+    </CitizenWorkspaceShell>
   );
 }

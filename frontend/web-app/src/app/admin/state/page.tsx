@@ -127,31 +127,26 @@ export default function StateAdminOverviewPage() {
     );
   }
 
+  const sidebarStats = Object.entries(data.kpis).map(([k, v]) => ({
+    label: k.replace(/_/g, " "),
+    value: v,
+    href: STATE_KPI_ROUTES[k] ?? "/admin/state",
+    tone: k.includes("breach")
+      ? ("danger" as const)
+      : k.includes("escalation")
+        ? ("warning" as const)
+        : ("primary" as const),
+  }));
+
   return (
     <AdminWorkspaceShell
       title="Statewide Oversight Dashboard"
-      subtitle="Aggregated district/department comparisons & escalated cases."
+      subtitle="Live KPIs in sidebar · District/department comparisons & escalated cases."
       permissions={data.permissions}
       roleLabel={data.role}
       navItems={STATE_NAV_ITEMS}
+      sidebarStats={sidebarStats}
     >
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {Object.entries(data.kpis).map(([k, v]) => {
-          const href = STATE_KPI_ROUTES[k] ?? "/admin/state";
-          return (
-            <Link
-              key={k}
-              href={href}
-              className="group block rounded-2xl border p-4 text-center transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]"
-              style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
-            >
-              <p className="tabular-nums font-display text-2xl font-extrabold" style={{ color: "var(--jm-primary)" }}>{v}</p>
-              <p className="mt-1 text-[11px] font-bold uppercase tracking-wider group-hover:underline" style={{ color: "var(--jm-text-muted)" }}>{k.replace(/_/g, " ")}</p>
-            </Link>
-          );
-        })}
-      </div>
-
       <div className="grid gap-4 md:grid-cols-2">
         <section className="rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
           <h2 className="font-display text-base font-bold">Area Comparison (Aggregated)</h2>

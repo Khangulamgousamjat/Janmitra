@@ -274,3 +274,18 @@ Submit as a registered citizen:
 
 ### Suggested Version-Wise Git Commit Note
 - `fix(audit): upgrade retired text-embedding-004->gemini-embedding-001, add Brevo->Resend->SMTP failover, User-Agent headers & fix Whisper prompt leak`
+
+
+---
+
+## Unified Sidebar KPI Layout Across All 4 Logins *(Web Completed)*
+
+Moved live summary KPIs (`Total`, `Pending`, `In Progress`, `Resolved`, `Rejected`, escalations, SLA breaches, etc.) out of the cluttered center area and directly into a **sticky left sidebar** (desktop) + **slide drawer** (mobile) across **every login portal**:
+- **Citizen Portal (`CitizenWorkspaceShell.tsx`):** New shared sidebar shell displaying live `Total / Pending / In Progress / Resolved / Rejected` counts + nav links (`Dashboard`, `File Grievance`, `My Grievances`, `Saved Drafts`, `Track by ID`, `Profile & Link`, `Security & Password`) + `Sign Out` across `/citizen`, `/citizen/grievances`, `/citizen/drafts`, and `/citizen/profile`.
+- **Admin Portals (`AdminWorkspaceShell.tsx`):** Added reusable optional `sidebarStats?: SidebarStatItem[]` slot + sticky `h-dvh` scrollable sidebar, and moved all center KPIs into the sidebar on:
+  - **Local / District Admin** (`/admin/local`)
+  - **State Admin** (`/admin/state`)
+  - **Developer Main Admin** (`/admin/main`)
+
+### Suggested Version-Wise Git Commit Note
+- `feat(web-ui): add unified sticky sidebar with live KPI counts across Citizen, Local, State & Main Admin logins`
