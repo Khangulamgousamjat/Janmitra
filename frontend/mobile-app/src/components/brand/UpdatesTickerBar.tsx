@@ -30,20 +30,21 @@ export function UpdatesTickerBar({ items }: { items: TickerAnnouncement[] }) {
   const translateX = useRef(new Animated.Value(0)).current;
 
   const joined = items.map((i) => i.text.trim()).filter(Boolean).join("   •   ");
-  const canScroll = !paused && !reduceMotion && items.length > 0 && trackWidth > 0 && textWidth > 0;
+  const needsScroll = !paused && !reduceMotion && trackWidth > 0 && textWidth > trackWidth;
 
   useEffect(() => {
-    if (!canScroll) {
+    if (!needsScroll) {
       translateX.stopAnimation();
       translateX.setValue(0);
       return;
     }
-    const distance = textWidth + 32;
-    const duration = Math.max(8000, Math.round(distance * 24));
-    translateX.setValue(trackWidth * 0.2);
+    const distance = textWidth + 48;
+    const duration = Math.max(9000, Math.round(distance * 26));
+    translateX.setValue(0);
 
     const loop = Animated.loop(
       Animated.sequence([
+        Animated.delay(1200),
         Animated.timing(translateX, {
           toValue: -distance,
           duration,
@@ -55,11 +56,17 @@ export function UpdatesTickerBar({ items }: { items: TickerAnnouncement[] }) {
           duration: 0,
           useNativeDriver: true,
         }),
+        Animated.timing(translateX, {
+          toValue: 0,
+          duration: Math.max(3000, Math.round(trackWidth * 26)),
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
       ]),
     );
     loop.start();
     return () => loop.stop();
-  }, [canScroll, trackWidth, textWidth, joined, translateX]);
+  }, [needsScroll, trackWidth, textWidth, joined, translateX]);
 
   if (!joined) return null;
 
@@ -117,6 +124,7 @@ export function UpdatesTickerBar({ items }: { items: TickerAnnouncement[] }) {
             ]}
           >
             <Text
+              numberOfLines={1}
               onLayout={(e) => setTextWidth(e.nativeEvent.layout.width)}
               style={[
                 styles.tickerText,
@@ -174,12 +182,15 @@ const styles = StyleSheet.create({
   },
   trackWrap: {
     flex: 1,
+    minHeight: 24,
     overflow: "hidden",
     justifyContent: "center",
   },
   marqueeRow: {
     flexDirection: "row",
+    alignItems: "center",
     alignSelf: "flex-start",
+    width: 9999,
   },
   tickerText: {
     fontSize: 12.5,

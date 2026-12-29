@@ -50,6 +50,9 @@ export function CitizenAuthScreen({
   const { showToast } = useToast();
   const idPlaceholder = useAutoTranslate("you@example.com or 9876543210");
   const fullNamePh = useAutoTranslate("Full Name");
+  const googleSoonMsg = useAutoTranslate(
+    "Google Sign-In is coming soon on mobile. Please sign in with email or mobile and password.",
+  );
 
   const [tab, setTab] = useState<"login" | "register">(initialTab);
   const [step, setStep] = useState<"form" | "otp" | "onboarding">("form");
@@ -379,12 +382,7 @@ export function CitizenAuthScreen({
 
                 <ActionButton
                   variant="outline"
-                  onPress={() =>
-                    showToast(
-                      "info",
-                      "Native Google Sign-In activates once Android/iOS OAuth SHA-1 credentials are linked.",
-                    )
-                  }
+                  onPress={() => showToast("info", googleSoonMsg)}
                 >
                   Continue with Google
                 </ActionButton>
@@ -399,6 +397,8 @@ export function CitizenAuthScreen({
                     value={fullName}
                     onChangeText={setFullName}
                     textContentType="name"
+                    placeholder={fullNamePh}
+                    placeholderTextColor={colors.textMuted}
                     style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}
                   />
                 </View>

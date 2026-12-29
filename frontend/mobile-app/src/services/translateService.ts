@@ -10,6 +10,117 @@ const LATIN_WORD_RE = /[A-Za-z]{2,}/;
 const PURE_CODE_OR_ID_RE =
   /^(?:GRV-\d{4}-[A-Z0-9-]+|C\d{3}|v\d+\.\d+(?:\.\d+)?|https?:\/\/\S+|[^\s@]+@[^\s@]+\.[^\s@]+|[\d\s.,:/+\-–—·()[\]%₹]+)$/i;
 
+/**
+ * Instant 0ms offline dictionary for core mobile UI labels (works even before
+ * the backend wakes up or when the user is offline!).
+ */
+const INSTANT_UI_DICT: Record<Exclude<LocaleCode, "en">, Record<string, string>> = {
+  hi: {
+    "Citizen Login": "नागरिक लॉगिन",
+    "CITIZEN PORTAL": "नागरिक पोर्टल",
+    "Sign In": "साइन इन करें",
+    "Create Account": "खाता बनाएँ",
+    "Verify Your Email": "अपना ईमेल सत्यापित करें",
+    "Complete Your Profile": "अपनी प्रोफ़ाइल पूरी करें",
+    "Login": "लॉगिन",
+    "Register": "पंजीकरण",
+    "Email or 10-digit Mobile": "ईमेल या 10 अंकों का मोबाइल",
+    "you@example.com or 9876543210": "ईमेल या 10 अंकों का मोबाइल नंबर",
+    "Password": "पासवर्ड",
+    "Confirm Password": "पासवर्ड की पुष्टि करें",
+    "Full Name": "पूरा नाम",
+    "Mobile Number (10 digits)": "मोबाइल नंबर (10 अंक)",
+    "Email Address (OTP verification)": "ईमेल पता (OTP सत्यापन)",
+    "Forgot Password?": "पासवर्ड भूल गए?",
+    "Continue with Google": "Google से जारी रखें",
+    "Register & Send Email OTP": "पंजीकरण करें और OTP भेजें",
+    "8+ characters with uppercase, lowercase, and a number.": "कम से कम 8 अक्षर, बड़ा/छोटा अक्षर और संख्या।",
+    "Google Sign-In is coming soon on mobile. Please sign in with email or mobile and password.":
+      "मोबाइल पर Google साइन-इन जल्द उपलब्ध होगा। कृपया ईमेल/मोबाइल व पासवर्ड से लॉगिन करें।",
+    "Citizen mobile app · Complaints sync securely with department officers on the web portal.":
+      "नागरिक मोबाइल ऐप · आपकी शिकायतें सुरक्षित रूप से वेब पोर्टल पर विभाग अधिकारियों तक पहुँचती हैं।",
+    "Sync Active": "सिंक सक्रिय",
+    "Offline": "ऑफ़लाइन",
+    "Voice Note (optional)": "वॉइस नोट (वैकल्पिक)",
+    "Transcribing…": "आवाज़ को लिखा जा रहा है…",
+    "Transcribing voice note…": "वॉइस नोट लिखा जा रहा है…",
+    "Play": "चलाएँ",
+    "Voice note transcribed — review or edit text below.": "वॉइस नोट लिख दिया गया है — नीचे जाँचें या बदलें।",
+    "Microphone permission denied — please type your complaint below.": "माइक की अनुमति नहीं मिली — कृपया नीचे टाइप करें।",
+    "Live AI Traces": "लाइव AI ट्रेस",
+    "Redacted Trace Detail": "गोपनीयता-सुरक्षित ट्रेस विवरण",
+    "Observability not configured": "लाइव ट्रेस मॉनिटरिंग अभी कॉन्फ़िगर नहीं है",
+    "Zero citizen PII exposed. Sensitive and identity-hidden case text is redacted.":
+      "नागरिकों की कोई निजी जानकारी साझा नहीं की जाती। संवेदनशील विवरण छुपाए जाते हैं।",
+    "Loading live AI traces…": "लाइव AI ट्रेस लोड हो रहे हैं…",
+    "Connecting securely to server. First request may take a few seconds while the server wakes up.":
+      "सर्वर से सुरक्षित रूप से जुड़ रहा है। पहली बार कुछ सेकंड लग सकते हैं।",
+    "No AI traces recorded yet.": "अभी कोई AI ट्रेस रिकॉर्ड नहीं हुआ है।",
+    "Submit a complaint via Chat or Form to see live redacted pipeline decisions here.":
+      "लाइव AI निर्णय देखने के लिए चैट या फ़ॉर्म से शिकायत दर्ज करें।",
+    "Refresh Traces": "ट्रेस रिफ्रेश करें",
+    "Close Policy Viewer": "नीति दर्शक बंद करें",
+    "Retry": "पुनः प्रयास करें",
+    "Send": "भेजें",
+    "Cancel": "रद्द करें",
+    "Back": "पीछे",
+    "Continue": "आगे बढ़ें",
+    "Done": "हो गया",
+  },
+  mr: {
+    "Citizen Login": "नागरिक लॉगिन",
+    "CITIZEN PORTAL": "नागरिक पोर्टल",
+    "Sign In": "साइन इन करा",
+    "Create Account": "खाते तयार करा",
+    "Verify Your Email": "तुमचा ईमेल पडताळा",
+    "Complete Your Profile": "तुमची प्रोफाइल पूर्ण करा",
+    "Login": "लॉगिन",
+    "Register": "नोंदणी",
+    "Email or 10-digit Mobile": "ईमेल किंवा 10 अंकी मोबाईल",
+    "you@example.com or 9876543210": "ईमेल किंवा 10 अंकी मोबाईल नंबर",
+    "Password": "पासवर्ड",
+    "Confirm Password": "पासवर्डची खात्री करा",
+    "Full Name": "पूर्ण नाव",
+    "Mobile Number (10 digits)": "मोबाईल नंबर (10 अंक)",
+    "Email Address (OTP verification)": "ईमेल पत्ता (OTP पडताळणी)",
+    "Forgot Password?": "पासवर्ड विसरलात?",
+    "Continue with Google": "Google ने सुरू ठेवा",
+    "Register & Send Email OTP": "नोंदणी करा व OTP पाठवा",
+    "8+ characters with uppercase, lowercase, and a number.": "किमान 8 अक्षरे, मोठे/लहान अक्षर व संख्या आवश्यक.",
+    "Google Sign-In is coming soon on mobile. Please sign in with email or mobile and password.":
+      "मोबाईलवर Google साइन-इन लवकरच उपलब्ध होईल. कृपया ईमेल/मोबाईल व पासवर्डने लॉगिन करा.",
+    "Citizen mobile app · Complaints sync securely with department officers on the web portal.":
+      "नागरिक मोबाईल अ‍ॅप · तुमच्या तक्रारी सुरक्षितपणे वेब पोर्टलवरील अधिकाऱ्यांपर्यंत पोहोचतात.",
+    "Sync Active": "सिंक सुरू",
+    "Offline": "ऑफलाइन",
+    "Voice Note (optional)": "व्हॉइस नोट (ऐच्छिक)",
+    "Transcribing…": "आवाज मजकुरात लिहीत आहे…",
+    "Transcribing voice note…": "व्हॉइस नोट मजकुरात रूपांतरित होत आहे…",
+    "Play": "ऐका",
+    "Voice note transcribed — review or edit text below.": "व्हॉइस नोट लिहिले गेले आहे — खाली तपासा किंवा बदला.",
+    "Microphone permission denied — please type your complaint below.": "मायक्रोफोन परवानगी नाही — कृपया खाली टाइप करा.",
+    "Live AI Traces": "लाइव्ह AI ट्रेस",
+    "Redacted Trace Detail": "गोपनीयता-सुरक्षित ट्रेस तपशील",
+    "Observability not configured": "लाइव्ह ट्रेस मॉनिटरिंग सध्या कॉन्फिगर केलेले नाही",
+    "Zero citizen PII exposed. Sensitive and identity-hidden case text is redacted.":
+      "नागरिकांची कोणतीही वैयक्तिक माहिती उघड केली जात नाही. संवेदनशील मजकूर लपवला जातो.",
+    "Loading live AI traces…": "लाइव्ह AI ट्रेस लोड होत आहेत…",
+    "Connecting securely to server. First request may take a few seconds while the server wakes up.":
+      "सर्व्हरशी सुरक्षितपणे जोडत आहे. पहिल्या वेळी काही सेकंद लागू शकतात.",
+    "No AI traces recorded yet.": "अद्याप कोणतेही AI ट्रेस नोंदवलेले नाहीत.",
+    "Submit a complaint via Chat or Form to see live redacted pipeline decisions here.":
+      "लाइव्ह AI निर्णय पाहण्यासाठी चॅट किंवा फॉर्मद्वारे तक्रार नोंदवा.",
+    "Refresh Traces": "ट्रेस रिफ्रेश करा",
+    "Close Policy Viewer": "धोरण दर्शक बंद करा",
+    "Retry": "पुन्हा प्रयत्न करा",
+    "Send": "पाठवा",
+    "Cancel": "रद्द करा",
+    "Back": "मागे",
+    "Continue": "पुढे जा",
+    "Done": "झाले",
+  },
+};
+
 const memoryCache = new Map<string, string>();
 let hydrated = false;
 let hydratePromise: Promise<void> | null = null;
@@ -78,6 +189,8 @@ function schedulePersist(): void {
 export function getCachedMobileTranslation(text: string, targetLang: LocaleCode): string | undefined {
   if (targetLang === "en") return text;
   const trimmed = text.trim();
+  const instant = INSTANT_UI_DICT[targetLang]?.[trimmed];
+  if (instant !== undefined) return instant;
   return memoryCache.get(`${targetLang}::${trimmed}`);
 }
 
@@ -145,6 +258,10 @@ export function requestMobileTranslation(text: string, targetLang: LocaleCode): 
     return Promise.resolve(text);
   }
   const trimmed = text.trim();
+  const instant = INSTANT_UI_DICT[targetLang]?.[trimmed];
+  if (instant !== undefined) {
+    return Promise.resolve(instant);
+  }
   const cached = memoryCache.get(`${targetLang}::${trimmed}`);
   if (cached !== undefined) {
     return Promise.resolve(cached);

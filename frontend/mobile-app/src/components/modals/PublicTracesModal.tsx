@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Linking,
   Modal,
   Pressable,
@@ -12,7 +13,7 @@ import {
 import { Feather } from "@expo/vector-icons";
 import { ActionButton } from "@/components/inputs/ActionButton";
 import { CopyableIdPill } from "@/components/inputs/CopyableIdPill";
-import { EmptyState, ErrorState, FeedbackNotice, SkeletonCard } from "@/components/state/DefensiveStates";
+import { EmptyState, ErrorState, FeedbackNotice } from "@/components/state/DefensiveStates";
 import { AutoText } from "@/components/ui/AutoText";
 import {
   publicService,
@@ -135,7 +136,7 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
               size={14}
               color={obsConfigured ? colors.statusSuccess : colors.statusWarning}
             />
-            <Text
+            <AutoText
               style={[
                 styles.bannerText,
                 {
@@ -145,7 +146,7 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
               ]}
             >
               {obsMessage}
-            </Text>
+            </AutoText>
           </View>
 
           <View
@@ -155,18 +156,50 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
             ]}
           >
             <Feather name="shield" size={14} color={colors.primary} />
-            <Text
+            <AutoText
               style={[
                 styles.bannerText,
                 { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
               ]}
             >
               {privacyPolicy}
-            </Text>
+            </AutoText>
           </View>
 
           {loading || detailLoading ? (
-            <SkeletonCard height={110} />
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.borderSubtle,
+                  alignItems: "center",
+                  paddingVertical: 28,
+                },
+              ]}
+            >
+              <ActivityIndicator size="small" color={colors.primary} />
+              <AutoText
+                style={[
+                  styles.metaBold,
+                  { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") },
+                ]}
+              >
+                Loading live AI traces…
+              </AutoText>
+              <AutoText
+                style={[
+                  styles.meta,
+                  {
+                    color: colors.textMuted,
+                    textAlign: "center",
+                    fontFamily: resolveFont(fontsLoaded, "latoRegular"),
+                  },
+                ]}
+              >
+                Connecting securely to server. First request may take a few seconds while the server wakes up.
+              </AutoText>
+            </View>
           ) : error ? (
             <ErrorState
               message={error}
@@ -613,10 +646,15 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
               </ActionButton>
             </View>
           ) : items.length === 0 ? (
-            <EmptyState
-              title="No AI traces recorded yet."
-              description="Submit a complaint via Chat or Form to see live redacted pipeline decisions here."
-            />
+            <View style={{ gap: 10 }}>
+              <EmptyState
+                title="No AI traces recorded yet."
+                description="Submit a complaint via Chat or Form to see live redacted pipeline decisions here."
+              />
+              <ActionButton variant="outline" size="sm" onPress={() => void loadFeed()}>
+                Refresh Traces
+              </ActionButton>
+            </View>
           ) : (
             <View style={styles.listWrap}>
               {items.map((item) => (

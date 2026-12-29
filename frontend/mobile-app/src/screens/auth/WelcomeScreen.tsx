@@ -207,7 +207,12 @@ export function WelcomeScreen({
           imageStyle={styles.heroImage}
           style={[styles.heroCard, Elevations.sm, { borderColor: colors.borderSubtle }]}
         >
-          <View style={styles.heroWash}>
+            <View
+              style={[
+                styles.heroWash,
+                { backgroundColor: "rgba(252, 248, 243, 0.90)" },
+              ]}
+            >
             <Text
               style={[
                 styles.heroEyebrow,
@@ -648,8 +653,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   emblem: {
-    width: 24,
-    height: 28,
+    width: 30,
+    height: 34,
   },
   divider: {
     width: 1,

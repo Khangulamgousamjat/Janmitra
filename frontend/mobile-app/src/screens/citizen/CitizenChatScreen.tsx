@@ -201,8 +201,10 @@ export function CitizenChatScreen({
   const scrollRef = useRef<ScrollView>(null);
 
   useEffect(() => {
-    setChatLang(locale);
-  }, [locale]);
+    if (visible) {
+      setChatLang(locale);
+    }
+  }, [visible, locale]);
 
   useEffect(() => {
     setEntries((prev) =>

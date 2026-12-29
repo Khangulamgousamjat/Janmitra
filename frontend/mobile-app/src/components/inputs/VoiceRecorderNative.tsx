@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { Audio } from "expo-av";
 import { Feather } from "@expo/vector-icons";
 import type { LocaleCode } from "@janmitra/shared";
@@ -130,14 +130,31 @@ export function VoiceRecorderNative({
       ]}
     >
       <View style={styles.row}>
-        <ActionButton
-          variant={recording ? "destructive" : "outline"}
-          size="sm"
-          isLoading={transcribing}
-          onAction={recording ? stopAndTranscribe : startRecording}
+        <Pressable
+          disabled={transcribing}
+          onPress={() => void (recording ? stopAndTranscribe() : startRecording())}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: transcribing, busy: transcribing }}
+          style={({ pressed }) => [
+            styles.voiceBtn,
+            {
+              backgroundColor: recording ? colors.statusDanger : colors.surface,
+              borderColor: recording ? colors.statusDanger : colors.borderStrong,
+              opacity: transcribing ? 0.85 : pressed ? 0.88 : 1,
+            },
+          ]}
         >
-          <Feather name={recording ? "square" : "mic"} size={14} color={recording ? "#FFFFFF" : colors.primary} />
+          {transcribing ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Feather
+              name={recording ? "square" : "mic"}
+              size={14}
+              color={recording ? "#FFFFFF" : colors.primary}
+            />
+          )}
           <AutoText
+            numberOfLines={1}
             style={[
               styles.btnLabel,
               tabularNums,
@@ -147,22 +164,31 @@ export function VoiceRecorderNative({
               },
             ]}
           >
-            {recording ? `Stop (${seconds}s)` : "Voice Note (optional)"}
+            {transcribing
+              ? "Transcribing…"
+              : recording
+                ? `Stop (${seconds}s)`
+                : "Voice Note (optional)"}
           </AutoText>
-        </ActionButton>
+        </Pressable>
 
-        {lastUri && !recording && (
+        {lastUri && !recording && !transcribing && (
           <ActionButton variant="ghost" size="sm" onPress={() => void playLastRecording()}>
             <Feather name="play" size={14} color={colors.primary} />
-            <Text style={[styles.btnLabel, { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+            <AutoText
+              style={[
+                styles.btnLabel,
+                { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") },
+              ]}
+            >
               Play
-            </Text>
+            </AutoText>
           </ActionButton>
         )}
       </View>
 
       {statusMsg ? (
-        <Text
+        <AutoText
           accessibilityLiveRegion="polite"
           style={[
             styles.note,
@@ -173,7 +199,7 @@ export function VoiceRecorderNative({
           ]}
         >
           {statusMsg}
-        </Text>
+        </AutoText>
       ) : null}
     </View>
   );
@@ -191,6 +217,16 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     alignItems: "center",
     gap: 8,
+  },
+  voiceBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    minHeight: 38,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    paddingHorizontal: 14,
   },
   btnLabel: {
     fontSize: 13,

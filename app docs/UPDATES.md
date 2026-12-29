@@ -131,3 +131,20 @@ Strictly **citizen-facing** features from Extensions 01–07 were added to the m
 
 ### Suggested Version-Wise Git Commit Note
 - `feat(mobile-citizen): add citizen-only Ext 01/03/04/05/07 cards, offline pending retry queue & dynamic intake fields (Ext 06 skipped as staff-only)`
+
+
+---
+
+## Mobile App UI, Language & Loading Polish *(Completed)*
+
+Fixed every issue spotted in real-device screenshots:
+- **Updates Ticker Bar (`UpdatesTickerBar.tsx`):** Fixed blank bar on Android (`minHeight: 24`, `numberOfLines={1}`, starts visible at `translateX = 0` before looping).
+- **Voice Note Button (`VoiceRecorderNative.tsx`, `ActionButton.tsx`):** Fixed squished spinner overlapping mic icon during transcription (`ActivityIndicator` cleanly replaces mic icon + shows `"Transcribing…"`), added `flexShrink: 0` on `ActionButton` icons, and translated status/Play labels.
+- **Live AI Traces (`PublicTracesModal.tsx`):** Replaced bare empty rounded skeleton box with a clear labeled loading card + Refresh button when empty + `AutoText` on observability/privacy banners.
+- **Instant 0ms HI/MR UI Translation (`translateService.ts`):** Added offline dictionary for core mobile UI labels (`Citizen Login`, `Sign In`, `Password`, `Sync Active`, `Voice Note`, `Live AI Traces`, etc.) so language switches work instantaneously even offline or while the server wakes up.
+- **Citizen Login (`CitizenAuthScreen.tsx`):** Replaced raw dev OAuth SHA-1 toast with a clean citizen-friendly auto-translated message + translated Full Name placeholder.
+- **Chat Assistant (`CitizenChatScreen.tsx`):** Synced language and greeting immediately on every modal reopen.
+- **Welcome / Header / Policy Viewer (`WelcomeScreen.tsx`, `welcomeCopy.ts`, `PolicyViewerModal.tsx`):** Larger GoI/MH emblems (`30×34`), shorter non-truncated search placeholder (`Enter ID (GRV-2026-…)`), stronger hero wash readability, and tighter policy tab chips.
+
+### Suggested Version-Wise Git Commit Note
+- `fix(mobile-ui): fix blank updates ticker, voice spinner overlap, empty traces box, instant HI/MR UI dict & header/login polish`

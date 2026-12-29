@@ -135,8 +135,8 @@ export function ActionButton({
         style,
       ]}
     >
-      {busy && <ActivityIndicator size="small" color={fg} />}
-      {!busy && phase === "success" && <Feather name="check" size={16} color={fg} />}
+      {busy && <ActivityIndicator size="small" color={fg} style={{ flexShrink: 0 }} />}
+      {!busy && phase === "success" && <Feather name="check" size={16} color={fg} style={{ flexShrink: 0 }} />}
       <View style={styles.content}>
         {typeof children === "string" || typeof children === "number" ? (
           <Text
