@@ -278,6 +278,7 @@ export const intakeService = {
       accuracy_accepted: boolean;
       evidence_relevance_accepted: boolean;
       consequences_accepted: boolean;
+      dynamic_answers?: Record<string, unknown>;
     };
   }): Promise<ReceiptPdfData & { grievance_id: string; guest_receipt_warning: string | null }> {
     NetworkService.requireOnline("submit your grievance");

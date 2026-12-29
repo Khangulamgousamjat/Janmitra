@@ -14,6 +14,7 @@ import {
   CharCounterInput,
   ConfirmationModal,
   CopyableIdPill,
+  DynamicSchemaFieldsNative,
   EvidencePickerNative,
   FeedbackNotice,
   FormScreenContainer,
@@ -21,12 +22,19 @@ import {
   VoiceRecorderNative,
   useToast,
 } from "@/components";
+import { MobileApiError } from "@/services/apiClient";
+import { citizenExtensionsService } from "@/services/citizenExtensionsService";
 import {
   intakeService,
   type AdvisoryAnalysis,
   type CategoryOption,
   type JurisdictionOption,
 } from "@/services/intakeService";
+import { NetworkService } from "@/services/networkService";
+import {
+  offlinePendingService,
+  type PendingSubmissionRecord,
+} from "@/services/offlinePendingService";
 import { pdfExportService, type ReceiptPdfData } from "@/services/pdfExportService";
 import { Radii, resolveFont, tabularNums, useAppTheme } from "@/theme";
 
@@ -97,7 +105,13 @@ export function GrievanceIntakeWizardScreen({
   const [talukaCode, setTalukaCode] = useState("IN-MH-NANDED-NANDED");
   const [address, setAddress] = useState("");
   const [landmark, setLandmark] = useState("");
+  const [dynamicAnswers, setDynamicAnswers] = useState<Record<string, unknown>>({});
   const [uploads, setUploads] = useState<EvidenceItem[]>([]);
+
+  // Ext 05: Offline pending submission recovery state
+  const [isOnline, setIsOnline] = useState<boolean>(() => NetworkService.isOnline());
+  const [pendingSubmission, setPendingSubmission] = useState<PendingSubmissionRecord | null>(null);
+  const [syncingPending, setSyncingPending] = useState(false);
 
   // Step 3: Advisory Review (editable; NO duplicate warning!)
   const [analysis, setAnalysis] = useState<AdvisoryAnalysis | null>(null);
@@ -279,6 +293,90 @@ export function GrievanceIntakeWizardScreen({
     }
   };
 
+  useEffect(() => {
+    void offlinePendingService.load().then((rec) => {
+      if (rec) {
+        setPendingSubmission(rec);
+        idempotencyKeyRef.current = rec.idempotencyKey;
+      }
+    });
+    const unsub = NetworkService.subscribe((online, recovered) => {
+      setIsOnline(online);
+      if (online && recovered) {
+        void offlinePendingService.load().then(async (rec) => {
+          if (!rec) return;
+          setPendingSubmission(rec);
+          try {
+            const status = await citizenExtensionsService.checkSubmissionStatus(rec.idempotencyKey);
+            if (status?.found && status.receipt) {
+              const recoveredReceipt = status.receipt as unknown as ReceiptPdfData & {
+                guest_receipt_warning: string | null;
+              };
+              await offlinePendingService.clear();
+              setPendingSubmission(null);
+              setReceipt(recoveredReceipt);
+              setStep(5);
+              showToast("success", `Recovered saved submission — ${recoveredReceipt.public_reference}`);
+              onSubmitted?.(recoveredReceipt.public_reference);
+            } else {
+              showToast("info", "Back online — tap Retry Submission to send your pending report safely.");
+            }
+          } catch {
+            // Keep pending record intact for manual retry
+          }
+        });
+      }
+    });
+    return unsub;
+  }, [onSubmitted, showToast]);
+
+  const handleRetryPendingSubmission = async () => {
+    const rec = pendingSubmission ?? (await offlinePendingService.load());
+    if (!rec) return;
+    setError(null);
+    setSyncingPending(true);
+    try {
+      const status = await citizenExtensionsService.checkSubmissionStatus(rec.idempotencyKey);
+      if (status?.found && status.receipt) {
+        const recoveredReceipt = status.receipt as unknown as ReceiptPdfData & {
+          guest_receipt_warning: string | null;
+        };
+        await offlinePendingService.clear();
+        setPendingSubmission(null);
+        setReceipt(recoveredReceipt);
+        setStep(5);
+        showToast("success", `Already saved — ${recoveredReceipt.public_reference}`);
+        onSubmitted?.(recoveredReceipt.public_reference);
+        return;
+      }
+      const res = await intakeService.submitGrievanceAtomic({
+        idempotencyKey: rec.idempotencyKey,
+        guestDraftToken: rec.guestDraftToken,
+        captchaToken: mode === "GUEST" ? captchaToken : null,
+        payload: rec.payload,
+      });
+      await offlinePendingService.clear();
+      setPendingSubmission(null);
+      setReceipt(res);
+      setStep(5);
+      showToast("success", `Submitted — ${res.public_reference}`);
+      onSubmitted?.(res.public_reference);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Still unable to reach server. Pending submission is safe.";
+      const saved = await offlinePendingService.save({
+        idempotencyKey: rec.idempotencyKey,
+        guestDraftToken: rec.guestDraftToken,
+        payload: rec.payload,
+        lastError: msg,
+      });
+      setPendingSubmission(saved);
+      setError(msg);
+      showToast("warning", msg);
+    } finally {
+      setSyncingPending(false);
+    }
+  };
+
   const handleFinalSubmit = async () => {
     setError(null);
     if (!(declAccuracy && declEvidence && declConsequences)) {
@@ -288,35 +386,62 @@ export function GrievanceIntakeWizardScreen({
     }
     try {
       const d = await ensureDraft();
+      const submitPayload = {
+        draft_id: d.id,
+        title: title.trim(),
+        description: reviewedSummary.trim() || description.trim(),
+        language: issueLang,
+        category_id: categoryId,
+        state_code: "IN-MH",
+        district_code: "IN-MH-NANDED",
+        taluka_code: talukaCode,
+        address: address.trim(),
+        landmark: landmark.trim(),
+        guest_email: mode === "GUEST" ? guestEmail.trim().toLowerCase() : undefined,
+        guest_mobile: mode === "GUEST" ? guestMobile.trim() : undefined,
+        accuracy_accepted: declAccuracy,
+        evidence_relevance_accepted: declEvidence,
+        consequences_accepted: declConsequences,
+        dynamic_answers:
+          Object.keys(dynamicAnswers).length > 0 ? dynamicAnswers : undefined,
+      };
+      const pendingRec = await offlinePendingService.save({
+        idempotencyKey: idempotencyKeyRef.current,
+        guestDraftToken: d.token,
+        payload: submitPayload,
+        lastError: null,
+      });
+      setPendingSubmission(pendingRec);
+
       const rec = await intakeService.submitGrievanceAtomic({
         idempotencyKey: idempotencyKeyRef.current,
         guestDraftToken: d.token,
         captchaToken: mode === "GUEST" ? captchaToken : null,
-        payload: {
-          draft_id: d.id,
-          title: title.trim(),
-          description: reviewedSummary.trim() || description.trim(),
-          language: issueLang,
-          category_id: categoryId,
-          state_code: "IN-MH",
-          district_code: "IN-MH-NANDED",
-          taluka_code: talukaCode,
-          address: address.trim(),
-          landmark: landmark.trim(),
-          guest_email: mode === "GUEST" ? guestEmail.trim().toLowerCase() : undefined,
-          guest_mobile: mode === "GUEST" ? guestMobile.trim() : undefined,
-          accuracy_accepted: declAccuracy,
-          evidence_relevance_accepted: declEvidence,
-          consequences_accepted: declConsequences,
-        },
+        payload: submitPayload,
       });
+      await offlinePendingService.clear();
+      setPendingSubmission(null);
       setReceipt(rec);
       setStep(5);
       showToast("success", `Submitted — ${rec.public_reference}`);
       onSubmitted?.(rec.public_reference);
     } catch (err) {
       setCaptchaReset((v) => v + 1);
-      setError(err instanceof Error ? err.message : "Submission failed. Your draft is safe.");
+      const isClientReject =
+        err instanceof MobileApiError &&
+        err.statusCode >= 400 &&
+        err.statusCode < 500 &&
+        err.statusCode !== 408 &&
+        err.statusCode !== 429;
+      if (isClientReject) {
+        await offlinePendingService.clear();
+        setPendingSubmission(null);
+      }
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Submission saved locally as pending. Retry once connected.",
+      );
       throw err;
     }
   };
@@ -378,6 +503,64 @@ export function GrievanceIntakeWizardScreen({
         >
           {step === 1 || (mode === "REGISTERED_CITIZEN" && step === 2) ? "Cancel" : "Back"}
         </ActionButton>
+
+        {/* Ext 05: Offline / Pending Submission Retry Banner (same Idempotency-Key) */}
+        {step < 5 && (pendingSubmission || !isOnline) && (
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: colors.bgGingerCream,
+                borderColor: colors.statusWarning,
+                marginBottom: 12,
+                padding: 12,
+                gap: 8,
+              },
+            ]}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Feather
+                name={!isOnline ? "wifi-off" : "refresh-cw"}
+                size={15}
+                color={colors.statusWarning}
+              />
+              <AutoText
+                style={{
+                  fontSize: 13,
+                  color: colors.textPrimary,
+                  fontFamily: resolveFont(fontsLoaded, "latoBold"),
+                  flex: 1,
+                }}
+              >
+                {!isOnline
+                  ? "You are offline — your draft stays saved on this device."
+                  : "Pending submission saved — retrying creates only one grievance."}
+              </AutoText>
+            </View>
+            {pendingSubmission ? (
+              <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                <ActionButton
+                  size="sm"
+                  isLoading={syncingPending}
+                  onAction={handleRetryPendingSubmission}
+                >
+                  Retry Safely
+                </ActionButton>
+                <ActionButton
+                  variant="outline"
+                  size="sm"
+                  onAction={async () => {
+                    await offlinePendingService.clear();
+                    setPendingSubmission(null);
+                    idempotencyKeyRef.current = makeIdempotencyKey();
+                  }}
+                >
+                  Clear Pending
+                </ActionButton>
+              </View>
+            ) : null}
+          </View>
+        )}
 
         {step === 1 && (
           <ActionButton size="sm" showArrow onAction={handleStep1Next}>
@@ -446,6 +629,64 @@ export function GrievanceIntakeWizardScreen({
             );
           })}
         </View>
+
+        {/* Ext 05: Offline / Pending Submission Retry Banner (same Idempotency-Key) */}
+        {step < 5 && (pendingSubmission || !isOnline) && (
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: colors.bgGingerCream,
+                borderColor: colors.statusWarning,
+                marginBottom: 12,
+                padding: 12,
+                gap: 8,
+              },
+            ]}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Feather
+                name={!isOnline ? "wifi-off" : "refresh-cw"}
+                size={15}
+                color={colors.statusWarning}
+              />
+              <AutoText
+                style={{
+                  fontSize: 13,
+                  color: colors.textPrimary,
+                  fontFamily: resolveFont(fontsLoaded, "latoBold"),
+                  flex: 1,
+                }}
+              >
+                {!isOnline
+                  ? "You are offline — your draft stays saved on this device."
+                  : "Pending submission saved — retrying creates only one grievance."}
+              </AutoText>
+            </View>
+            {pendingSubmission ? (
+              <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                <ActionButton
+                  size="sm"
+                  isLoading={syncingPending}
+                  onAction={handleRetryPendingSubmission}
+                >
+                  Retry Safely
+                </ActionButton>
+                <ActionButton
+                  variant="outline"
+                  size="sm"
+                  onAction={async () => {
+                    await offlinePendingService.clear();
+                    setPendingSubmission(null);
+                    idempotencyKeyRef.current = makeIdempotencyKey();
+                  }}
+                >
+                  Clear Pending
+                </ActionButton>
+              </View>
+            ) : null}
+          </View>
+        )}
 
         {step === 1 && (
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
@@ -690,6 +931,15 @@ export function GrievanceIntakeWizardScreen({
               placeholder="Nearby landmark (optional)"
               placeholderTextColor={colors.textMuted}
               style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+            />
+
+            {/* Ext 01: Live dynamic required fields (renders nothing under V1) */}
+            <DynamicSchemaFieldsNative
+              categoryId={categoryId}
+              talukaName={talukas.find((t) => t.code === talukaCode)?.name ?? "Nanded"}
+              landmark={landmark}
+              values={dynamicAnswers}
+              onChange={setDynamicAnswers}
             />
 
             <EvidencePickerNative

@@ -23,10 +23,14 @@ import {
   ActionButton,
   AutoText,
   CopyableIdPill,
+  DynamicFollowUpCardNative,
   EmptyState,
   ErrorState,
+  EscalationTimelineCitizenCardNative,
   FeedbackNotice,
+  LinkedTasksCitizenCardNative,
   SkeletonCard,
+  VerificationStatusCitizenCardNative,
   useAutoTranslate,
   useToast,
 } from "@/components";
@@ -34,6 +38,7 @@ import { mobileEnv } from "@/config/env";
 import { CitizenChatScreen } from "@/screens/citizen/CitizenChatScreen";
 import { GrievanceIntakeWizardScreen } from "@/screens/citizen/GrievanceIntakeWizardScreen";
 import { biometricService } from "@/services/biometricService";
+import { citizenExtensionsService } from "@/services/citizenExtensionsService";
 import {
   citizenService,
   type CitizenGrievanceDetail,
@@ -120,6 +125,8 @@ export function CitizenWorkspaceScreen({
   const [rating, setRating] = useState(5);
   const [feedbackComment, setFeedbackComment] = useState("");
   const [disputeReason, setDisputeReason] = useState("");
+  const [ladderDisputeReason, setLadderDisputeReason] = useState("");
+  const [ladderRefreshTick, setLadderRefreshTick] = useState(0);
   const [chatOpen, setChatOpen] = useState(false);
 
   // Profile & Drafts
@@ -386,6 +393,18 @@ export function CitizenWorkspaceScreen({
                   </Text>
                 </View>
 
+                {/* Citizen-only Extensions 01, 03, 04, 07 (each self-hides if empty) */}
+                <DynamicFollowUpCardNative
+                  publicRef={detail.public_reference}
+                  onUpdated={() => void openDetail(detail.public_reference)}
+                />
+                <LinkedTasksCitizenCardNative publicRef={detail.public_reference} />
+                <VerificationStatusCitizenCardNative publicRef={detail.public_reference} />
+                <EscalationTimelineCitizenCardNative
+                  publicRef={detail.public_reference}
+                  refreshToken={ladderRefreshTick}
+                />
+
                 {/* 30-Minute Edit & Withdraw Window */}
                 {detail.can_edit_or_withdraw ? (
                   <View style={[styles.card, { backgroundColor: colors.bgGingerCream, borderColor: colors.borderStrong }]}>
@@ -590,6 +609,31 @@ export function CitizenWorkspaceScreen({
                       }}
                     >
                       Confirm Resolution (Close)
+                    </ActionButton>
+                    {/* Ext 07 (Citizen): Dispute & reopen same Case ID up the escalation ladder */}
+                    <TextInput
+                      value={ladderDisputeReason}
+                      onChangeText={setLadderDisputeReason}
+                      placeholder={disputePh}
+                      placeholderTextColor={colors.textMuted}
+                      style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+                    />
+                    <ActionButton
+                      variant="outline"
+                      size="sm"
+                      disabled={ladderDisputeReason.trim().length < 5}
+                      onAction={async () => {
+                        await citizenExtensionsService.submitLadderDispute(
+                          detail.public_reference,
+                          ladderDisputeReason.trim(),
+                        );
+                        setLadderDisputeReason("");
+                        setLadderRefreshTick((v) => v + 1);
+                        showToast("success", "Dispute raised — same case reopened and escalated.");
+                        await openDetail(detail.public_reference);
+                      }}
+                    >
+                      Dispute &amp; Reopen Same Case
                     </ActionButton>
                   </View>
                 )}
