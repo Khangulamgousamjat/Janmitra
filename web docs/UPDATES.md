@@ -332,3 +332,27 @@ Moved live summary KPIs (`Total`, `Pending`, `In Progress`, `Resolved`, `Rejecte
 
 ### Suggested Version-Wise Git Commit Note
 - `perf(web,backend): add unified role-aware sidebars with Home Portal link, SWR/auth caching, gzip & stale-session fixes`
+
+
+---
+
+## 120-Second Account Lockout Across Password & 6-Digit Email OTP *(Web + Backend Completed)*
+
+### Why It Wasn't Working Before
+1. **Per-IP rate limiter vs. account lockout:** `RateLimitMiddleware` counts total HTTP requests per IP per minute (`15 req/min`), so 5 wrong OTP guesses didn't trigger it.
+2. **OTP verification skipped `LoginLockout`:** `_verify_and_consume_otp()` only returned `429 "Too many incorrect code attempts"` after 5 wrong codes without writing to `LoginLockout`, blocking `resend_otp_code`, or blocking `login_with_password`.
+3. **Default duration was `300s` (5 min) instead of `120s` (2 min)** in `backend/app/core/config.py`.
+4. **OTP UI had no `423` timer:** `OtpCodeInput.tsx`, `staff/login/page.tsx`, and `CitizenAuthCard.tsx` never locked the OTP input, Verify button, or Resend button when HTTP `423` came back.
+
+### What Was Fixed
+- **Backend (`config.py`, `auth_service.py`):**
+  - Updated `auth_lockout_seconds: int = 120` (still locks after `5` failed attempts).
+  - Connected `_verify_and_consume_otp()` to `_check_lockout()` and `_record_failed_attempt()`: attempts 1–4 return `401` with remaining attempts count; the **5th wrong OTP locks the account for `120` seconds (`423` + `retry_after_seconds`)**.
+  - Added `_check_lockout()` to `resend_otp_code()` so attackers cannot bypass the 120s lockout by resending a new code.
+  - Cleared lockout cleanly on successful `SIGNUP` or `PASSWORD_RESET` OTP verification (in addition to login/MFA success).
+- **Web (`OtpCodeInput.tsx`, `staff/login/page.tsx`, `CitizenAuthCard.tsx`):**
+  - Added live `mm:ss` lockout countdown banner (`02:00` → `00:00`) directly inside `OtpCodeInput.tsx`, disabling the OTP input, **Verify** button, and **Resend OTP** button while locked.
+  - Propagated `423` lockout state cleanly across password login, staff MFA OTP, citizen signup OTP, and forgot-password OTP flows (fallback `300` → `120`).
+
+### Suggested Version-Wise Git Commit Note
+- `fix(auth-lockout): enforce 120s account lockout across password, OTP verify, and resend with live UI countdown`

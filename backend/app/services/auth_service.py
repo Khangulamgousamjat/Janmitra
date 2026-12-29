@@ -310,6 +310,10 @@ def _verify_and_consume_otp(
 ) -> EmailOtpChallenge:
     settings = get_settings()
     now = datetime.now(UTC)
+    lock_key = user.email_normalized or str(user.id)
+
+    # Always block OTP verification while the account is inside its lockout window.
+    _check_lockout(db, lock_key)
 
     challenge = db.scalar(
         select(EmailOtpChallenge)
@@ -335,7 +339,7 @@ def _verify_and_consume_otp(
         )
     if challenge.attempt_count >= MAX_OTP_ATTEMPTS:
         raise AppError(
-            message="Too many incorrect code attempts. Request a new verification code.",
+            message="Too many incorrect code attempts for this code. Request a new verification code.",
             error_code=ErrorCode.RATE_LIMIT,
             status_code=429,
         )
@@ -346,11 +350,45 @@ def _verify_and_consume_otp(
     )
     if not constant_time_equals(challenge.otp_hash, expected):
         challenge.attempt_count += 1
+        lock_secs = _record_failed_attempt(db, lock_key)
+        _write_security_event(
+            db,
+            user_id=user.id,
+            event_type="OTP_VERIFICATION_FAILED",
+            severity="WARN" if lock_secs else "INFO",
+            metadata_safe={
+                "purpose": purpose.value,
+                "attempts": challenge.attempt_count,
+                "locked": bool(lock_secs),
+            },
+            correlation_id="otp-check",
+        )
         db.commit()
+        if lock_secs:
+            raise AppError(
+                message=f"Too many failed attempts. Account locked — try again in {lock_secs} seconds.",
+                error_code=ErrorCode.RATE_LIMIT,
+                status_code=423,
+                details={
+                    "locked_until": (now + timedelta(seconds=lock_secs)).isoformat(),
+                    "retry_after_seconds": lock_secs,
+                },
+            )
+        remaining = max(1, min(MAX_OTP_ATTEMPTS - challenge.attempt_count, settings.auth_lockout_max_attempts))
+        if challenge.attempt_count >= MAX_OTP_ATTEMPTS:
+            raise AppError(
+                message="Too many incorrect code attempts. Request a new verification code.",
+                error_code=ErrorCode.RATE_LIMIT,
+                status_code=429,
+            )
         raise AppError(
-            message="Invalid verification code. Please try again.",
+            message=(
+                f"Invalid verification code. {remaining} attempt(s) remaining "
+                f"before a {settings.auth_lockout_seconds}-second lockout."
+            ),
             error_code=ErrorCode.UNAUTHORIZED,
             status_code=401,
+            details={"attempts_remaining": remaining},
         )
 
     challenge.consumed_at = now
@@ -674,6 +712,7 @@ def verify_otp_action(
     if purpose == OtpPurpose.SIGNUP:
         user.email_verified_at = now
         user.account_status = AccountStatus.ACTIVE
+        _clear_lockout(db, clean_email)
         role_code = resolve_primary_role(db, user.id)
         _write_audit(
             db,
@@ -733,6 +772,7 @@ def verify_otp_action(
 def resend_otp_code(db: Session, *, email: str, purpose_str: str) -> dict[str, Any]:
     purpose = OtpPurpose(purpose_str)
     clean_email = normalize_email(email)
+    _check_lockout(db, clean_email)
     user = db.scalar(select(User).where(User.email_normalized == clean_email))
     settings = get_settings()
     if not user:
@@ -1009,6 +1049,7 @@ def reset_password_with_otp(
         )
 
     _verify_and_consume_otp(db, user=user, purpose=OtpPurpose.PASSWORD_RESET, otp_code=otp_code)
+    _clear_lockout(db, clean_email)
     user.password_hash = hash_password(new_password)
     now = datetime.now(UTC)
     for sess in db.scalars(

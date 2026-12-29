@@ -159,7 +159,7 @@ export function CitizenAuthCard({
           setLockoutSeconds(Math.ceil(dataRetry));
         } else {
           const match = err.message.match(/(\d+)\s*seconds/i);
-          setLockoutSeconds(match ? Number(match[1]) : 300);
+          setLockoutSeconds(match ? Number(match[1]) : 120);
         }
       }
       if (err instanceof ApiClientError && err.statusCode === 403 && err.data && typeof err.data === "object") {
@@ -269,6 +269,13 @@ export function CitizenAuthCard({
       setTab("login");
       setIdentifier(pendingEmail);
     } catch (err) {
+      if (err instanceof ApiClientError && err.statusCode === 423) {
+        const dataRetry =
+          err.data && typeof err.data === "object" && "retry_after_seconds" in err.data
+            ? Number((err.data as { retry_after_seconds?: unknown }).retry_after_seconds)
+            : NaN;
+        setLockoutSeconds(Number.isFinite(dataRetry) && dataRetry > 0 ? Math.ceil(dataRetry) : 120);
+      }
       setError(err instanceof Error ? err.message : "Invalid verification code.");
       throw err;
     }
@@ -609,6 +616,7 @@ export function CitizenAuthCard({
               <OtpCodeInput
                 maskedEmail={maskedEmail}
                 initialCooldown={cooldown}
+                lockoutSeconds={lockoutSeconds}
                 submitLabel="Verify Email"
                 error={error}
                 onSubmit={handleVerifySignupOtp}

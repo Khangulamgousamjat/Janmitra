@@ -109,7 +109,7 @@ function StaffLoginContent() {
           setLockoutSeconds(Math.ceil(dataRetry));
         } else {
           const match = err.message.match(/(\d+)\s*seconds/i);
-          setLockoutSeconds(match ? Number(match[1]) : 300);
+          setLockoutSeconds(match ? Number(match[1]) : 120);
         }
       }
       setError(err instanceof Error ? err.message : "Authentication failed.");
@@ -131,6 +131,18 @@ function StaffLoginContent() {
       showToast("success", "Official session verified.");
       router.replace(target);
     } catch (err) {
+      if (err instanceof ApiClientError && err.statusCode === 423) {
+        const dataRetry =
+          err.data && typeof err.data === "object" && "retry_after_seconds" in err.data
+            ? Number((err.data as { retry_after_seconds?: unknown }).retry_after_seconds)
+            : NaN;
+        if (Number.isFinite(dataRetry) && dataRetry > 0) {
+          setLockoutSeconds(Math.ceil(dataRetry));
+        } else {
+          const match = err.message.match(/(\d+)\s*seconds/i);
+          setLockoutSeconds(match ? Number(match[1]) : 120);
+        }
+      }
       setError(err instanceof Error ? err.message : "Invalid MFA code.");
       throw err;
     }
@@ -288,6 +300,7 @@ function StaffLoginContent() {
               <OtpCodeInput
                 maskedEmail={maskedEmail}
                 initialCooldown={cooldown}
+                lockoutSeconds={lockoutSeconds}
                 submitLabel={c.verifyBtn}
                 error={error}
                 onSubmit={handleVerifyMfa}
