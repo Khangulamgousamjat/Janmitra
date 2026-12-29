@@ -200,6 +200,7 @@ def generate_structured_json(
     timeout: int = 18,
     max_attempts: int = 2,
     allow_fallback_provider: bool = True,
+    prefer_fast: bool = False,
 ) -> tuple[dict[str, Any] | None, str, str]:
     """Call configured LLM provider and return (json_dict | None, provider_used, model_used).
 
@@ -228,7 +229,14 @@ def generate_structured_json(
             dest.append(("openai", openai_model))
 
     providers: list[tuple[str, str]] = []
-    if preferred == "openai":
+    if prefer_fast and settings.groq_api_key:
+        # Interactive UI actions (e.g. Auto-Structure Draft) prefer sub-second Groq LPU first,
+        # falling back cleanly to Gemini / OpenAI if unavailable.
+        _add_groq(providers)
+        if allow_fallback_provider:
+            _add_gemini(providers)
+            _add_openai(providers)
+    elif preferred == "openai":
         _add_openai(providers)
         if allow_fallback_provider:
             _add_groq(providers)

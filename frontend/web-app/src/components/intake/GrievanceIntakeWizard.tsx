@@ -109,6 +109,10 @@ export function GrievanceIntakeWizard({
   const [issueLanguage, setIssueLanguage] = useState<"en" | "hi" | "mr">(locale);
   const [rawInput, setRawInput] = useState(initialQuery?.trim() ?? "");
   const [structuring, setStructuring] = useState(false);
+  const [structureNotice, setStructureNotice] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState(initialQuery?.trim() ?? "");
   const [talukaCode, setTalukaCode] = useState("IN-MH-NANDED-NANDED");
@@ -355,6 +359,7 @@ export function GrievanceIntakeWizard({
       return;
     }
     setError(null);
+    setStructureNotice(null);
     setStructuring(true);
     try {
       const res = await structureComplaintText({
@@ -368,12 +373,18 @@ export function GrievanceIntakeWizard({
       });
       setAnalysis(res);
       applyStructuredSuggestions(res);
+      const summaryLine = `Draft filled (${res.suggested_category_name ?? res.suggested_category_id ?? "General"}${
+        res.advisory_urgency?.level ? ` · ${res.advisory_urgency.level}` : ""
+      }) — review & edit below before submitting.`;
+      setStructureNotice({ kind: "success", text: summaryLine });
       showToast("success", "Structured draft filled — review and edit anything before submitting.");
     } catch (err) {
-      showToast(
-        "warning",
-        err instanceof Error ? err.message : "Could not auto-structure right now. Fill fields manually.",
-      );
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Could not auto-structure right now. Fill fields manually or retry.";
+      setStructureNotice({ kind: "error", text: msg });
+      showToast("warning", msg);
     } finally {
       setStructuring(false);
     }
@@ -658,6 +669,28 @@ export function GrievanceIntakeWizard({
                 </span>
               </button>
             </div>
+            {structureNotice && (
+              <p
+                role={structureNotice.kind === "error" ? "alert" : "status"}
+                className="rounded-xl border px-3 py-2 text-xs font-semibold"
+                style={{
+                  backgroundColor:
+                    structureNotice.kind === "success"
+                      ? "var(--jm-status-ok-bg)"
+                      : "var(--jm-status-warn-bg)",
+                  borderColor:
+                    structureNotice.kind === "success"
+                      ? "var(--jm-status-ok-border)"
+                      : "var(--jm-status-warn-border)",
+                  color:
+                    structureNotice.kind === "success"
+                      ? "var(--jm-status-ok)"
+                      : "var(--jm-status-warn)",
+                }}
+              >
+                {structureNotice.text}
+              </p>
+            )}
             {analysis?.missing_details && analysis.missing_details.length > 0 && (
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {analysis.missing_details.map((m) => (

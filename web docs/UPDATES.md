@@ -226,3 +226,15 @@ Submit as a registered citizen:
 
 ### Suggested Version-Wise Git Commit Note
 - `feat(voice-web): fix voice echo/duplication and save/play citizen AUDIO voice notes on web + backend`
+
+
+---
+
+## Auto-Structure Draft Speed & Timeout Fix *(Web + Backend Completed)*
+
+- **Root Cause:** Live Render `POST /api/v1/intake/structure` succeeded via Gemini in `14.1s`, while `structureComplaintText()` in `intakeApi.ts` aborted at `12.0s`.
+- **Backend (`llm_service.py`, `intake_service.py`):** Added `prefer_fast=True` flag on `generate_structured_json()` so interactive **Auto-Structure Draft** prioritizes sub-second **Groq LPU** first (falling back cleanly to Gemini / OpenAI with `12s` timeout), keeping the configured primary LLM intact for the full agent pipeline.
+- **Web (`intakeApi.ts`, `GrievanceIntakeWizard.tsx`):** Raised `structureComplaintText` timeout `12s → 30s` and added an explicit inline success/error status banner inside the Step 2 Conversational Intake card showing the filled category, urgency, or exact error message.
+
+### Suggested Version-Wise Git Commit Note
+- `fix(intake-structure): prioritize fast Groq LPU via prefer_fast, raise web timeout 12s->30s & add inline status feedback`

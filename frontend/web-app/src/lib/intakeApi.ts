@@ -274,7 +274,7 @@ export async function structureComplaintText(params: {
       },
       body: JSON.stringify(params),
     },
-    12_000,
+    30_000,
   );
   const parsed = await response.json().catch(() => null);
   if (!response.ok || !parsed || parsed.status === "error") {
