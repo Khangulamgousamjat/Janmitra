@@ -67,6 +67,7 @@ def _call_gemini_json(
             headers={
                 "Content-Type": "application/json",
                 "x-goog-api-key": api_key,
+                "User-Agent": "JanMitra-API/1.0",
             },
             method="POST",
         )
@@ -130,6 +131,7 @@ def _call_openai_compat_json(
         headers={
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}",
+            "User-Agent": "JanMitra-API/1.0",
         },
         method="POST",
     )

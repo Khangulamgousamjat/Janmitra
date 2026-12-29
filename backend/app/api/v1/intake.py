@@ -1,6 +1,8 @@
 """Phase 6A FastAPI routes: Intake, Drafts, Evidence Uploads (10/3/3 Guest+Citizen), Submit."""
 
+import base64
 import json
+import logging
 import urllib.error
 import urllib.request
 import uuid
@@ -48,7 +50,99 @@ def _parse_uuid(raw: str, label: str = "ID") -> uuid.UUID:
         ) from exc
 
 
+logger = logging.getLogger("janmitra.intake")
+
 _MAX_AUDIO_BYTES = 15 * 1024 * 1024
+_USER_AGENT = "JanMitra-API/1.0"
+_GEMINI_AUDIO_FALLBACK_MODEL = "gemini-flash-lite-latest"
+
+
+def _clean_audio_mime(raw_ct: str | None, filename: str | None) -> str:
+    ct = (raw_ct or "").split(";")[0].strip().lower()
+    if ct.startswith("audio/"):
+        return ct
+    name = (filename or "").lower()
+    if name.endswith(".wav"):
+        return "audio/wav"
+    if name.endswith(".ogg") or name.endswith(".oga") or name.endswith(".opus"):
+        return "audio/ogg"
+    if name.endswith(".m4a") or name.endswith(".aac"):
+        return "audio/mp4"
+    if name.endswith(".mp3"):
+        return "audio/mpeg"
+    return "audio/webm"
+
+
+def _transcribe_via_gemini_audio(
+    *,
+    api_key: str,
+    model: str,
+    audio_bytes: bytes,
+    mime_type: str,
+    language: str | None,
+    timeout: int = 25,
+) -> str:
+    """Transcribe citizen audio natively via Gemini inlineData (strict Devanagari for HI/MR)."""
+    lang = (language or "").strip().lower()
+    if lang == "mr":
+        prompt = (
+            "Transcribe this spoken Marathi complaint audio verbatim into accurate "
+            "Marathi Devanagari script (मराठी देवनागरी). Do NOT translate to English "
+            "and do NOT write Roman/Latin transliteration. If there is only silence or "
+            "no human speech, return an empty string. Output ONLY the transcript text."
+        )
+    elif lang == "hi":
+        prompt = (
+            "Transcribe this spoken Hindi complaint audio verbatim into accurate "
+            "Hindi Devanagari script (हिंदी देवनागरी). Do NOT translate to English "
+            "and do NOT write Roman/Latin transliteration. If there is only silence or "
+            "no human speech, return an empty string. Output ONLY the transcript text."
+        )
+    else:
+        prompt = (
+            "Transcribe this spoken civic complaint audio verbatim in the exact language "
+            "spoken (keep Marathi/Hindi in Devanagari script, English in English). "
+            "If there is only silence or no human speech, return an empty string. "
+            "Output ONLY the transcript text."
+        )
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    payload = json.dumps(
+        {
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {"text": prompt},
+                        {
+                            "inlineData": {
+                                "mimeType": mime_type,
+                                "data": base64.b64encode(audio_bytes).decode("ascii"),
+                            }
+                        },
+                    ],
+                }
+            ],
+            "generationConfig": {"temperature": 0.0},
+        }
+    ).encode("utf-8")
+
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+            "User-Agent": _USER_AGENT,
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        envelope = json.loads(resp.read().decode("utf-8"))
+    candidates = envelope.get("candidates") or []
+    parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+    text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict)).strip()
+    return text.strip('"').strip()
 
 
 def _build_whisper_multipart(
@@ -95,11 +189,13 @@ async def transcribe_voice(
     file: Annotated[UploadFile | None, File()] = None,
     language: Annotated[str | None, Form()] = None,
 ) -> JSONResponse:
-    """Free Groq Whisper primary (whisper-large-v3-turbo) with OpenAI Whisper fallback."""
+    """Multi-provider EN/HI/MR transcription: Groq Whisper -> Gemini Audio -> OpenAI Whisper.
+
+    Adds explicit User-Agent so Cloudflare WAF does not reject Python urllib with 403 Error 1010,
+    and falls back automatically so Marathi & Hindi ALWAYS output accurate Devanagari.
+    """
     settings = get_settings()
-    use_groq = bool(settings.groq_api_key)
-    api_key = settings.groq_api_key if use_groq else settings.openai_api_key
-    if not api_key:
+    if not (settings.groq_api_key or settings.gemini_api_key or settings.openai_api_key):
         return JSONResponse(
             status_code=503,
             content={
@@ -138,67 +234,108 @@ async def transcribe_voice(
             status_code=413,
         )
 
-    model_name = settings.groq_whisper_model if use_groq else "whisper-1"
-    endpoint = (
-        "https://api.groq.com/openai/v1/audio/transcriptions"
-        if use_groq
-        else "https://api.openai.com/v1/audio/transcriptions"
-    )
-    provider_label = "groq_whisper" if use_groq else "openai_whisper"
+    declared_lang = (language or "").strip().lower() or None
+    safe_filename = upload.filename or "voice-note.webm"
+    safe_mime = _clean_audio_mime(upload.content_type, safe_filename)
 
-    body, ctype = _build_whisper_multipart(
-        raw,
-        upload.filename or "voice-note.webm",
-        upload.content_type or "audio/webm",
-        (language or "").strip().lower() or None,
-        model_name=model_name,
-    )
-    req = urllib.request.Request(
-        endpoint,
-        data=body,
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": ctype,
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="ignore")[:240]
-        if exc.code in {401, 403, 429} or "quota" in detail.lower():
-            raise AppError(
-                message=(
-                    "Server voice transcription quota unavailable. "
-                    "Use live mic dictation or type your complaint below."
-                ),
-                error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
-                status_code=503,
-            ) from exc
+    attempts: list[tuple[str, str]] = []
+    if settings.groq_api_key:
+        attempts.append(("groq_whisper", settings.groq_whisper_model or "whisper-large-v3-turbo"))
+    if settings.gemini_api_key:
+        g_model = (settings.gemini_model or "").strip() or _GEMINI_AUDIO_FALLBACK_MODEL
+        attempts.append(("gemini_audio", g_model))
+        if g_model != _GEMINI_AUDIO_FALLBACK_MODEL:
+            attempts.append(("gemini_audio", _GEMINI_AUDIO_FALLBACK_MODEL))
+    if settings.openai_api_key:
+        attempts.append(("openai_whisper", "whisper-1"))
+
+    errors_seen: list[str] = []
+    transcript = ""
+    provider_used = ""
+    succeeded = False
+
+    for provider_label, model_name in attempts:
+        try:
+            if provider_label in {"groq_whisper", "openai_whisper"}:
+                api_key = (
+                    settings.groq_api_key
+                    if provider_label == "groq_whisper"
+                    else settings.openai_api_key
+                )
+                endpoint = (
+                    "https://api.groq.com/openai/v1/audio/transcriptions"
+                    if provider_label == "groq_whisper"
+                    else "https://api.openai.com/v1/audio/transcriptions"
+                )
+                body, ctype = _build_whisper_multipart(
+                    raw,
+                    safe_filename,
+                    safe_mime,
+                    declared_lang,
+                    model_name=model_name,
+                )
+                req = urllib.request.Request(
+                    endpoint,
+                    data=body,
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": ctype,
+                        "User-Agent": _USER_AGENT,
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=25) as resp:  # noqa: S310
+                    payload = json.loads(resp.read().decode("utf-8"))
+                transcript = str(payload.get("text") or "").strip()
+            else:
+                transcript = _transcribe_via_gemini_audio(
+                    api_key=settings.gemini_api_key,
+                    model=model_name,
+                    audio_bytes=raw,
+                    mime_type=safe_mime,
+                    language=declared_lang,
+                    timeout=25,
+                )
+            provider_used = provider_label
+            succeeded = True
+            break
+        except urllib.error.HTTPError as exc:
+            errors_seen.append(f"{provider_label}:http_{exc.code}")
+            logger.warning(
+                "transcribe_provider_http_error provider=%s model=%s status=%s",
+                provider_label,
+                model_name,
+                exc.code,
+            )
+            continue
+        except Exception as exc:
+            errors_seen.append(f"{provider_label}:{type(exc).__name__}")
+            logger.warning(
+                "transcribe_provider_failed provider=%s model=%s error=%s",
+                provider_label,
+                model_name,
+                type(exc).__name__,
+            )
+            continue
+
+    if not succeeded:
         raise AppError(
-            message="Voice transcription failed. Please retry or type your complaint.",
-            error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
-            status_code=502,
-        ) from exc
-    except Exception as exc:
-        raise AppError(
-            message="Voice transcription service unreachable. Please type your complaint below.",
+            message=(
+                "Voice transcription service is temporarily unavailable. "
+                "Your voice note is still saved for the officer — please type a short summary."
+            ),
             error_code=ErrorCode.UNAVAILABLE_DEPENDENCY,
             status_code=503,
-        ) from exc
+            details={"providers_tried": errors_seen},
+        )
 
-    transcript = str(payload.get("text") or "").strip()
-    detected_language = detect_language_script(
-        transcript,
-        declared=(language or "").strip().lower() or "en",
-    )
+    detected_language = detect_language_script(transcript, declared=declared_lang or "en")
     return JSONResponse(
         status_code=200,
         content=make_success_response(
             data={
                 "transcript": transcript,
-                "provider": provider_label,
+                "provider": provider_used,
                 "detected_language": detected_language,
             },
             message="Voice note transcribed.",

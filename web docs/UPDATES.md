@@ -238,3 +238,17 @@ Submit as a registered citizen:
 
 ### Suggested Version-Wise Git Commit Note
 - `fix(intake-structure): prioritize fast Groq LPU via prefer_fast, raise web timeout 12s->30s & add inline status feedback`
+
+
+---
+
+## Hindi & Marathi Voice Transcription Fix (Cloudflare 403 + Gemini Native Audio Fallback) *(Completed)*
+
+- **Root Cause (confirmed live on Render):** Calling `POST /api/v1/intake/transcribe` in Marathi (`mr`) returned `503 Server voice transcription quota unavailable` because Python `urllib.request` sent no `User-Agent` header (Groq Cloudflare WAF blocks default `Python-urllib/*` with `403 Error 1010`), and `/intake/transcribe` had **no fallback** to Gemini Audio or OpenAI Whisper.
+- **Backend (`intake.py`, `llm_service.py`):**
+  - Added explicit `User-Agent: JanMitra-API/1.0` to Groq Whisper, OpenAI Whisper, Groq LLM, and Gemini requests.
+  - Upgraded `/api/v1/intake/transcribe` to a **3-provider fallback chain**: **Groq Whisper (`whisper-large-v3-turbo`) → Gemini Native Audio (`inlineData`, strict Devanagari prompt for `mr`/`hi`) → OpenAI Whisper (`whisper-1`)**.
+  - Logs safe provider error codes without exposing keys or audio bytes.
+
+### Suggested Version-Wise Git Commit Note
+- `fix(transcribe,llm): add User-Agent header (Cloudflare 403 fix) and Groq->Gemini->OpenAI audio transcription fallback for HI/MR/EN`
