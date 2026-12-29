@@ -25,7 +25,12 @@ from app.services.translate_service import translate_batch
 
 router = APIRouter(prefix="/public", tags=["public"])
 
-MOCK_DATA_DIR = Path(__file__).resolve().parents[4] / "mock data"
+_MOCK_ROOT = Path(__file__).resolve().parents[4] / "mock data"
+MOCK_DATA_DIR = (
+    _MOCK_ROOT
+    if (_MOCK_ROOT / "department_directory.csv").is_file()
+    else (_MOCK_ROOT / "old data")
+)
 
 DEFAULT_PORTAL_ASSETS: list[dict[str, Any]] = [
     {
@@ -451,6 +456,7 @@ def list_public_agent_traces(
                 "started_at": detail["started_at"],
                 "completed_at": detail["completed_at"],
                 "redacted_for_privacy": detail["redacted_for_privacy"],
+                "adversarial_defense": detail.get("adversarial_defense"),
                 "policy_decision": (detail.get("policy_gate") or {}).get("decision"),
                 "rag_hits_count": len(detail.get("rag_retrievals") or []),
                 "retrieval_method": detail.get("retrieval_method"),
