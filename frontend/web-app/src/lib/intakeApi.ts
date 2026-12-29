@@ -517,6 +517,7 @@ export async function submitGrievanceAtomic(params: {
     longitude: number | null;
     guest_email?: string;
     guest_mobile?: string;
+    dynamic_answers?: Record<string, unknown>;
     accuracy_accepted: boolean;
     evidence_relevance_accepted: boolean;
     consequences_accepted: boolean;

@@ -1136,6 +1136,71 @@ def submit_grievance_atomic(
         else None
     )
 
+    # Extension 01 (Live Policy & Schema): strictly opt-in when a V2+ bundle is active.
+    # Under V1 (no active bundle), this block is completely skipped — zero change to V1 behavior.
+    from app.services import policy_live_service as _policy_live
+
+    _active_bundle = _policy_live.get_active_bundle(db)
+    _effective_dept = department
+    _effective_sla_days = sla_policy.resolution_days
+    _effective_require_review = False
+    _validated_dyn_answers: dict[str, Any] = {}
+    _effective_evidence_mode: str | None = None
+    _effective_escalation_hours: dict[str, Any] | None = None
+    _effective_rule_source = "BASELINE_V1"
+
+    if _active_bundle is not None:
+        _eff_rule = _policy_live.resolve_effective_rule(
+            db,
+            bundle=_active_bundle,
+            source_category_id=category.source_category_id,
+            taluka_name=taluka_j.name if taluka_j else None,
+        )
+        if _eff_rule is not None:
+            _effective_rule_source = _eff_rule["rule_source"]
+            _effective_sla_days = int(_eff_rule["sla_days"])
+            _effective_require_review = bool(_eff_rule["require_review"])
+            _effective_evidence_mode = _eff_rule["evidence_mode"]
+            _effective_escalation_hours = _eff_rule["escalation_hours"]
+            _override_dept = db.scalar(
+                select(Department).where(
+                    Department.source_department_id == _eff_rule["department_id"]
+                )
+            )
+            if _override_dept is not None:
+                _effective_dept = _override_dept
+
+            # Collect dynamic answers + fallback to location landmark if already entered
+            _incoming_dyn = dict(req_data.get("dynamic_answers") or {})
+            _lm_text = str(req_data.get("landmark") or "").strip()
+            if _lm_text and "landmark" not in _incoming_dyn:
+                _incoming_dyn["landmark"] = _lm_text
+
+            # Validate required fields & any supplied field values against active schema
+            _missing_dyn, _invalid_dyn = _policy_live._evaluate_case_answers(
+                _eff_rule["required_field_specs"], _incoming_dyn
+            )
+            if _missing_dyn or _invalid_dyn:
+                _dyn_errs = [
+                    {"field_id": m["field_id"], "message": f"'{m['prompt']}' is required."}
+                    for m in _missing_dyn
+                ] + [
+                    {"field_id": iv["field_id"], "message": iv["error"]}
+                    for iv in _invalid_dyn
+                ]
+                raise AppError(
+                    message="Please provide valid answers for the updated local rule fields.",
+                    error_code=ErrorCode.VALIDATION_ERROR,
+                    status_code=422,
+                    details={
+                        "active_policy_version": _active_bundle.version_tag,
+                        "errors": _dyn_errs,
+                    },
+                )
+            _validated_dyn_answers = {
+                k: v for k, v in _incoming_dyn.items() if v is not None and v != ""
+            }
+
     grievance = Grievance(
         public_reference=public_ref,
         submission_mode=SubmissionMode.REGISTERED_CITIZEN if user else SubmissionMode.GUEST,
@@ -1145,7 +1210,7 @@ def submit_grievance_atomic(
         description_original=req_data["description"].strip(),
         description_language=req_data["language"],
         category_id=category.id,
-        department_id=category.responsible_department_id,
+        department_id=_effective_dept.id if _effective_dept else category.responsible_department_id,
         policy_version_id=policy.id,
         jurisdiction_id=(taluka_j or dist_j or state_j).id
         if (taluka_j or dist_j or state_j)
@@ -1159,6 +1224,15 @@ def submit_grievance_atomic(
     )
     db.add(grievance)
     db.flush()
+
+    if _active_bundle is not None and _validated_dyn_answers:
+        _policy_live.save_initial_dynamic_answers_for_new_grievance(
+            db,
+            grievance=grievance,
+            bundle=_active_bundle,
+            answers=_validated_dyn_answers,
+            actor_user_id=user.id if user else None,
+        )
 
     db.add(
         GrievanceLocation(
@@ -1200,13 +1274,13 @@ def submit_grievance_atomic(
         )
     )
 
-    resolution_due_at = now + timedelta(days=sla_policy.resolution_days)
+    resolution_due_at = now + timedelta(days=_effective_sla_days)
     db.add(
         SlaInstance(
             grievance_id=grievance.id,
             policy_id=sla_policy.id,
             started_at=now,
-            response_due_at=now + timedelta(days=sla_policy.response_days),
+            response_due_at=now + timedelta(days=min(sla_policy.response_days, _effective_sla_days)),
             resolution_due_at=resolution_due_at,
             state=SlaState.ACTIVE,
         )
@@ -1256,11 +1330,16 @@ def submit_grievance_atomic(
         "title": grievance.title,
         "category_id": category.source_category_id,
         "category_name": category.category_name,
-        "department_name": department.name if department else "Assigned Department",
-        "sla_days": sla_policy.resolution_days,
+        "department_name": _effective_dept.name if _effective_dept else "Assigned Department",
+        "sla_days": _effective_sla_days,
         "submitted_at": now.isoformat(),
         "resolution_due_at": resolution_due_at.isoformat(),
         "sensitive": grievance.sensitive,
+        "active_policy_version": _active_bundle.version_tag if _active_bundle else "V1",
+        "rule_source": _effective_rule_source,
+        "require_review": _effective_require_review,
+        "evidence_mode": _effective_evidence_mode,
+        "escalation_hours": _effective_escalation_hours,
         "evidence_counts": counts,
         "guest_receipt_warning": (
             "Save or print this receipt now — later public tracking shows status only."

@@ -47,6 +47,8 @@ class SubmitGrievanceRequest(BaseModel):
     # Guest contact (required when submitting without login — ZERO OTP blockage!)
     guest_email: str | None = Field(default=None, max_length=254)
     guest_mobile: str | None = Field(default=None, max_length=20)
+    # Optional Extension 01 dynamic schema answers (validated only when V2+ policy bundle is active)
+    dynamic_answers: dict[str, Any] = Field(default_factory=dict)
     # 3 mandatory unticked declarations
     accuracy_accepted: bool
     evidence_relevance_accepted: bool
