@@ -15,10 +15,16 @@ import {
 } from "lucide-react";
 import { isValidEmail, isValidIndianMobile } from "@janmitra/shared";
 import { EvidenceUploader } from "@/components/intake/EvidenceUploader";
+import { OfflinePendingBanner } from "@/components/intake/OfflinePendingBanner";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { VoiceNoteRecorder } from "@/components/intake/VoiceNoteRecorder";
+import { DynamicSchemaFields } from "@/components/policy/DynamicSchemaFields";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
 import { useAppUi } from "@/components/providers/AppUiProvider";
+import {
+  clearPendingSubmission,
+  savePendingSubmission,
+} from "@/lib/offlineQueue";
 import { INTAKE_COPY } from "@/lib/i18nCopy";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { CharCounterInput, CharCounterTextarea } from "@/components/ui/CharCounterInput";
@@ -112,6 +118,7 @@ export function GrievanceIntakeWizard({
   const [gpsLoading, setGpsLoading] = useState(false);
   const gpsReqIdRef = useRef(0);
   const [categoryId, setCategoryId] = useState("C001");
+  const [dynamicAnswers, setDynamicAnswers] = useState<Record<string, unknown>>({});
   const [uploads, setUploads] = useState<UploadedEvidenceItem[]>([]);
 
   // Step 3: Advisory Review (editable)
@@ -270,35 +277,52 @@ export function GrievanceIntakeWizard({
       throw new Error(msg);
     }
     const d = await ensureDraftCreated();
+    const submitPayload = {
+      draft_id: d.id,
+      title: title.trim(),
+      description: description.trim(),
+      language: issueLanguage,
+      category_id: categoryId,
+      state_code: "IN-MH",
+      district_code: "IN-MH-NANDED",
+      taluka_code: talukaCode,
+      address: address.trim(),
+      landmark: landmark.trim(),
+      dynamic_answers: dynamicAnswers,
+      latitude: gps?.lat ?? null,
+      longitude: gps?.lng ?? null,
+      guest_email: mode === "GUEST" ? guestEmail.trim().toLowerCase() : undefined,
+      guest_mobile: mode === "GUEST" ? guestMobile.trim() : undefined,
+      accuracy_accepted: declAccuracy,
+      evidence_relevance_accepted: declEvidence,
+      consequences_accepted: declConsequences,
+    };
+    // Save pending payload + stable Idempotency-Key BEFORE sending so disconnects never duplicate!
+    savePendingSubmission({
+      idempotencyKey: idempotencyKeyRef.current,
+      guestDraftToken: d.token,
+      payload: submitPayload,
+      savedAt: new Date().toISOString(),
+      attempts: 1,
+      lastError: null,
+    });
     try {
       const rec = await submitGrievanceAtomic({
         idempotencyKey: idempotencyKeyRef.current,
         guestDraftToken: d.token,
         captchaToken: mode === "GUEST" ? captchaToken : null,
-        payload: {
-          draft_id: d.id,
-          title: title.trim(),
-          description: description.trim(),
-          language: issueLanguage,
-          category_id: categoryId,
-          state_code: "IN-MH",
-          district_code: "IN-MH-NANDED",
-          taluka_code: talukaCode,
-          address: address.trim(),
-          landmark: landmark.trim(),
-          latitude: gps?.lat ?? null,
-          longitude: gps?.lng ?? null,
-          guest_email: mode === "GUEST" ? guestEmail.trim().toLowerCase() : undefined,
-          guest_mobile: mode === "GUEST" ? guestMobile.trim() : undefined,
-          accuracy_accepted: declAccuracy,
-          evidence_relevance_accepted: declEvidence,
-          consequences_accepted: declConsequences,
-        },
+        payload: submitPayload,
       });
+      clearPendingSubmission();
       setReceipt(rec);
       setStep(5);
       showToast("success", `Submitted! Grievance ID: ${rec.public_reference}`);
     } catch (err) {
+      // Keep pending submission only for network/timeout drops (clear only on explicit 4xx validation)
+      const statusCode = (err as { statusCode?: number })?.statusCode;
+      if (typeof statusCode === "number" && statusCode >= 400 && statusCode < 500) {
+        clearPendingSubmission();
+      }
       if (mode === "GUEST" && captchaToken) {
         setCaptchaReset((v) => v + 1);
       }
@@ -363,6 +387,14 @@ export function GrievanceIntakeWizard({
       title={step === 5 ? i.titleReceipt : i.titleFiling}
       subtitle={i.subtitle}
     >
+      {/* Extension 05: Offline pending submission & reconnect retry banner */}
+      <OfflinePendingBanner
+        onRecovered={(rec) => {
+          setReceipt(rec);
+          setStep(5);
+        }}
+      />
+
       {/* 5-step progress indicator */}
       <ol aria-label="Submission steps" className="grid grid-cols-5 gap-2">
         {i.steps.map((label, idx) => ({ n: idx + 1, label })).map((s) => {
@@ -817,6 +849,14 @@ export function GrievanceIntakeWizard({
               </button>
             </div>
           </div>
+
+          <DynamicSchemaFields
+            categoryId={categoryId}
+            talukaName={talukas.find((t) => t.code === talukaCode)?.name ?? ""}
+            landmark={landmark}
+            values={dynamicAnswers}
+            onChange={setDynamicAnswers}
+          />
 
           {gps && (
             <div className="flex items-center gap-2">

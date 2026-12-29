@@ -11,6 +11,9 @@ from app.models.ai import (
     IncidentGroup,
     RagRetrieval,
 )
+from app.models.continuity import CitizenFollowUpReminder
+from app.models.escalation_ladder import GrievanceEscalationStep
+from app.models.field_verification import EvidenceVerification
 from app.models.governance import (
     AuditEvent,
     DataAccessEvent,
@@ -37,6 +40,7 @@ from app.models.grievance import (
     ResolutionRecord,
     SlaInstance,
 )
+from app.models.hotspots import HotspotAnalysis
 from app.models.identity import (
     AuthIdentity,
     Department,
@@ -57,12 +61,26 @@ from app.models.identity import (
     UserPermissionOverride,
     UserRoleAssignment,
 )
+from app.models.policy_live import (
+    GrievanceDynamicAnswer,
+    GrievancePolicyMigration,
+    PolicyBundle,
+    PolicyBundleRejection,
+    PolicyCategorySnapshot,
+    PolicyFieldDefinition,
+    PolicyLocalRule,
+)
 from app.models.reference import (
     Category,
     CategoryPolicyVersion,
     DatasetImportBatch,
     DemoHistoricalGrievance,
     SlaPolicy,
+)
+from app.models.task_coordination import (
+    GrievanceTask,
+    GrievanceTaskDependency,
+    GrievanceTaskTransfer,
 )
 from app.models.workflow import (
     ClarificationRequest,
@@ -86,6 +104,7 @@ __all__ = [
     "CategoryPolicyVersion",
     "CitizenDispute",
     "CitizenFeedback",
+    "CitizenFollowUpReminder",
     "ClarificationRequest",
     "ClarificationResponse",
     "DataAccessEvent",
@@ -100,13 +119,21 @@ __all__ = [
     "EmailOtpChallenge",
     "Escalation",
     "EvidenceFile",
+    "EvidenceVerification",
     "Grievance",
     "GrievanceDraft",
+    "GrievanceDynamicAnswer",
+    "GrievanceEscalationStep",
     "GrievanceLocation",
+    "GrievancePolicyMigration",
     "GrievanceRevision",
     "GrievanceStatusHistory",
+    "GrievanceTask",
+    "GrievanceTaskDependency",
+    "GrievanceTaskTransfer",
     "GuestContact",
     "HistoricalCaseEmbedding",
+    "HotspotAnalysis",
     "IdempotencyKey",
     "IncidentGrievanceLink",
     "IncidentGroup",
@@ -118,6 +145,11 @@ __all__ = [
     "Notification",
     "NotificationAttempt",
     "Permission",
+    "PolicyBundle",
+    "PolicyBundleRejection",
+    "PolicyCategorySnapshot",
+    "PolicyFieldDefinition",
+    "PolicyLocalRule",
     "PortalAnnouncement",
     "PortalAsset",
     "PortalLeadership",

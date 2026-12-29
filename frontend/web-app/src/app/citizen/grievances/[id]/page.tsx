@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Clock, Printer, Star } from "lucide-react";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
+import { DynamicFollowUpCard } from "@/components/policy/DynamicFollowUpCard";
+import { TaskCoordinationPanel } from "@/components/workflow/TaskCoordinationPanel";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
@@ -298,6 +300,12 @@ export default function CitizenGrievanceDetailPage() {
           </ul>
         </section>
       )}
+
+      {/* Extension 01: Live Policy Update & ONLY missing/invalid follow-up fields */}
+      <DynamicFollowUpCard publicRef={detail.public_reference} onUpdated={() => void load()} />
+
+      {/* Extension 03: Read-only Multi-Department Task Progress (zero internal notes) */}
+      <TaskCoordinationPanel publicRef={detail.public_reference} mode="citizen" />
 
       {/* Officer-initiated Clarifications */}
       {detail.clarifications.length > 0 && (

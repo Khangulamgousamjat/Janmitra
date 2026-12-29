@@ -4,6 +4,10 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useParams } from "next/navigation";
 import { Sparkles } from "lucide-react";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
+import { EscalationLadderCard } from "@/components/workflow/EscalationLadderCard";
+import { FieldVerificationPanel } from "@/components/workflow/FieldVerificationPanel";
+import { SilentCitizenStatusCard } from "@/components/workflow/SilentCitizenStatusCard";
+import { TaskCoordinationPanel } from "@/components/workflow/TaskCoordinationPanel";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
@@ -597,6 +601,18 @@ export default function StaffGrievanceDetailPage() {
           </ActionButton>
         </section>
       )}
+
+      {/* Extension 03: Multi-Department Linked Tasks, Dependencies & Hand-Off Loop Guard */}
+      <TaskCoordinationPanel publicRef={detail.public_reference} mode="staff" onParentRefresh={() => void load()} />
+
+      {/* Extension 04: Field Verification & Anti-Spoofing (Human Review Mandatory) */}
+      <FieldVerificationPanel publicRef={detail.public_reference} />
+
+      {/* Extension 05: Silent Citizen Reminders & Silence ≠ Agreement Guard */}
+      <SilentCitizenStatusCard publicRef={detail.public_reference} />
+
+      {/* Extension 07: Reopening & 3-Tier SLA Escalation Ladder (Simulated Clock) */}
+      <EscalationLadderCard publicRef={detail.public_reference} />
 
       {/* Clarification & Internal Note */}
       <div className="grid gap-4 md:grid-cols-2">
