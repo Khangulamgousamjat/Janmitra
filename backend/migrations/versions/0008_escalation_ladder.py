@@ -1,7 +1,7 @@
 """Extension 07 (HackFusion 4.0): 3-Tier Reopening & SLA Escalation Ladder Table.
 
 Revision ID: 0008_escalation_ladder
-Revises: 0007_recurring_hotspots_root_causes
+Revises: 0007_recurring_hotspots
 Create Date: 2026-12-30
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0008_escalation_ladder"
-down_revision: str | None = "0007_recurring_hotspots_root_causes"
+down_revision: str | None = "0007_recurring_hotspots"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

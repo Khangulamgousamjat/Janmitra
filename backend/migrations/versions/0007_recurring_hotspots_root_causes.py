@@ -1,7 +1,7 @@
 """Extension 06 (HackFusion 4.0): Recurring Hotspots & Root-Cause Analysis Table.
 
-Revision ID: 0007_recurring_hotspots_root_causes
-Revises: 0006_silent_citizens_and_offline_sync
+Revision ID: 0007_recurring_hotspots
+Revises: 0006_silent_citizen_offline
 Create Date: 2026-12-30
 """
 
@@ -11,8 +11,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision: str = "0007_recurring_hotspots_root_causes"
-down_revision: str | None = "0006_silent_citizens_and_offline_sync"
+revision: str = "0007_recurring_hotspots"
+down_revision: str | None = "0006_silent_citizen_offline"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

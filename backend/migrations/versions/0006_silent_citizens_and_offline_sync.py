@@ -1,7 +1,7 @@
 """Extension 05 (HackFusion 4.0): Silent Citizens & Offline Continuity Table.
 
-Revision ID: 0006_silent_citizens_and_offline_sync
-Revises: 0005_field_verification_antispoof
+Revision ID: 0006_silent_citizen_offline
+Revises: 0005_field_verify_antispoof
 Create Date: 2026-12-30
 """
 
@@ -10,8 +10,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0006_silent_citizens_and_offline_sync"
-down_revision: str | None = "0005_field_verification_antispoof"
+revision: str = "0006_silent_citizen_offline"
+down_revision: str | None = "0005_field_verify_antispoof"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

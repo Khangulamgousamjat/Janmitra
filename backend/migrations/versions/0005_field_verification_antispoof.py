@@ -1,6 +1,6 @@
 """Extension 04 (HackFusion 4.0): Field Verification & Anti-Spoofing Table.
 
-Revision ID: 0005_field_verification_antispoof
+Revision ID: 0005_field_verify_antispoof
 Revises: 0004_task_dependencies_and_loops
 Create Date: 2026-12-30
 """
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision: str = "0005_field_verification_antispoof"
+revision: str = "0005_field_verify_antispoof"
 down_revision: str | None = "0004_task_dependencies_and_loops"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
