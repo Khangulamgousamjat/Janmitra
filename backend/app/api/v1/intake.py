@@ -3,6 +3,7 @@
 import base64
 import json
 import logging
+import re
 import urllib.error
 import urllib.request
 import uuid
@@ -145,6 +146,49 @@ def _transcribe_via_gemini_audio(
     return text.strip('"').strip()
 
 
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_FOREIGN_LATIN_DIACRITIC_RE = re.compile(r"[þðæøåäöüëïğşçćłńśźżÁÉÍÓÚÝÞÐÆØ]")
+_WHISPER_HALLUCINATION_EXACT = frozenset(
+    {
+        "लिखें",
+        "लिखें।",
+        "लिहा",
+        "लिहा।",
+        "लिए",
+        "धन्यवाद",
+        "thank you",
+        "thank you for watching",
+        "thanks for watching",
+        "subtitles by",
+        "subscribe",
+        "mbc",
+        "you",
+    }
+)
+
+
+def _is_valid_transcript_for_lang(text: str, declared_lang: str | None) -> bool:
+    """Reject wrong-script Whisper hallucinations (e.g. Icelandic when HI/MR requested)."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return False
+    low = cleaned.lower().strip(" .,!?;:")
+    if low in _WHISPER_HALLUCINATION_EXACT:
+        return False
+    # Reject Icelandic/Nordic/Eastern-European hallucinations immediately
+    if len(_FOREIGN_LATIN_DIACRITIC_RE.findall(cleaned)) >= 1:
+        return False
+    if declared_lang in {"hi", "mr"}:
+        dev_chars = len(_DEVANAGARI_RE.findall(cleaned))
+        alpha_chars = sum(1 for ch in cleaned if ch.isalpha())
+        # Require meaningful Devanagari script when Hindi or Marathi is explicitly chosen
+        if dev_chars == 0:
+            return False
+        if alpha_chars > 0 and (dev_chars / alpha_chars) < 0.45:
+            return False
+    return True
+
+
 def _build_whisper_multipart(
     audio_bytes: bytes,
     filename: str,
@@ -162,11 +206,11 @@ def _build_whisper_multipart(
         )
 
     _add_field("model", model_name)
+    _add_field("temperature", "0")
     if language in {"en", "hi", "mr"}:
         _add_field("language", language)
     # Note: Do NOT pass instruction sentences in Whisper `prompt` — Whisper treats `prompt`
     # as prior audio context and hallucinates words like "लिखें।" / "लिए" on quiet clips.
-    # Explicit `language` already directs whisper-large-v3-turbo to Devanagari for hi/mr.
 
     safe_name = (filename or "voice-note.webm").replace('"', "").replace("\r", "").replace("\n", "")
     safe_ct = (content_type or "audio/webm").replace("\r", "").replace("\n", "")
@@ -238,20 +282,41 @@ async def transcribe_voice(
     safe_mime = _clean_audio_mime(upload.content_type, safe_filename)
 
     attempts: list[tuple[str, str]] = []
-    if settings.groq_api_key:
-        attempts.append(("groq_whisper", settings.groq_whisper_model or "whisper-large-v3-turbo"))
-    if settings.gemini_api_key:
-        g_model = (settings.gemini_model or "").strip() or _GEMINI_AUDIO_FALLBACK_MODEL
-        attempts.append(("gemini_audio", g_model))
-        if g_model != _GEMINI_AUDIO_FALLBACK_MODEL:
-            attempts.append(("gemini_audio", _GEMINI_AUDIO_FALLBACK_MODEL))
-    if settings.openai_api_key:
-        attempts.append(("openai_whisper", "whisper-1"))
+    # For Hindi & Marathi, Gemini Native Audio (strict Devanagari prompt) and full Groq
+    # whisper-large-v3 outperform whisper-large-v3-turbo dramatically on Indian accents
+    # and never hallucinate Icelandic/foreign Latin scripts.
+    if declared_lang in {"hi", "mr"}:
+        if settings.gemini_api_key:
+            g_model = (settings.gemini_model or "").strip() or _GEMINI_AUDIO_FALLBACK_MODEL
+            attempts.append(("gemini_audio", g_model))
+            if g_model != _GEMINI_AUDIO_FALLBACK_MODEL:
+                attempts.append(("gemini_audio", _GEMINI_AUDIO_FALLBACK_MODEL))
+        if settings.groq_api_key:
+            attempts.append(("groq_whisper", "whisper-large-v3"))
+            turbo_model = settings.groq_whisper_model or "whisper-large-v3-turbo"
+            if turbo_model != "whisper-large-v3":
+                attempts.append(("groq_whisper", turbo_model))
+        if settings.openai_api_key:
+            attempts.append(("openai_whisper", "whisper-1"))
+    else:
+        if settings.groq_api_key:
+            attempts.append(("groq_whisper", "whisper-large-v3"))
+            turbo_model = settings.groq_whisper_model or "whisper-large-v3-turbo"
+            if turbo_model != "whisper-large-v3":
+                attempts.append(("groq_whisper", turbo_model))
+        if settings.gemini_api_key:
+            g_model = (settings.gemini_model or "").strip() or _GEMINI_AUDIO_FALLBACK_MODEL
+            attempts.append(("gemini_audio", g_model))
+            if g_model != _GEMINI_AUDIO_FALLBACK_MODEL:
+                attempts.append(("gemini_audio", _GEMINI_AUDIO_FALLBACK_MODEL))
+        if settings.openai_api_key:
+            attempts.append(("openai_whisper", "whisper-1"))
 
     errors_seen: list[str] = []
     transcript = ""
     provider_used = ""
     succeeded = False
+    rejected_wrong_script = False
 
     for provider_label, model_name in attempts:
         try:
@@ -285,9 +350,9 @@ async def transcribe_voice(
                 )
                 with urllib.request.urlopen(req, timeout=25) as resp:  # noqa: S310
                     payload = json.loads(resp.read().decode("utf-8"))
-                transcript = str(payload.get("text") or "").strip()
+                candidate_text = str(payload.get("text") or "").strip()
             else:
-                transcript = _transcribe_via_gemini_audio(
+                candidate_text = _transcribe_via_gemini_audio(
                     api_key=settings.gemini_api_key,
                     model=model_name,
                     audio_bytes=raw,
@@ -295,6 +360,20 @@ async def transcribe_voice(
                     language=declared_lang,
                     timeout=25,
                 )
+            if not candidate_text:
+                errors_seen.append(f"{provider_label}:{model_name}:empty")
+                continue
+            if not _is_valid_transcript_for_lang(candidate_text, declared_lang):
+                rejected_wrong_script = True
+                errors_seen.append(f"{provider_label}:{model_name}:wrong_script")
+                logger.warning(
+                    "transcribe_rejected_bad_script provider=%s model=%s lang=%s",
+                    provider_label,
+                    model_name,
+                    declared_lang,
+                )
+                continue
+            transcript = candidate_text
             provider_used = provider_label
             succeeded = True
             break
@@ -318,6 +397,24 @@ async def transcribe_voice(
             continue
 
     if not succeeded:
+        if rejected_wrong_script:
+            return JSONResponse(
+                status_code=200,
+                content=make_success_response(
+                    data={
+                        "transcript": "",
+                        "provider": "none",
+                        "detected_language": declared_lang or "en",
+                        "script_warning": True,
+                    },
+                    message=(
+                        "Could not recognize clear speech in the selected language. "
+                        "Your voice note is still saved for the officer — please re-record closer to the mic or type below."
+                    ),
+                    correlation_id=_cid(request),
+                    schema_version=settings.schema_version,
+                ),
+            )
         raise AppError(
             message=(
                 "Voice transcription service is temporarily unavailable. "

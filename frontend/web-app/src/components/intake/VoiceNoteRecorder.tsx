@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Mic, Square, Trash2, Volume2 } from "lucide-react";
+import { CheckCircle2, Mic, Square, Trash2, Upload, Volume2 } from "lucide-react";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { transcribeVoiceNoteDetailed } from "@/lib/intakeApi";
 
@@ -107,42 +107,51 @@ function pickPreferredMimeType(): string | undefined {
 
 const VOICE_COPY = {
   en: {
-    idle: "Voice Note (optional)",
+    idle: "Record Voice Note (Send to Officer)",
     idleShort: "Voice",
     listening: "Stop Recording",
     busy: "Transcribing…",
-    added: "Transcript added and voice note ready for the officer.",
-    attachedOnly: "Voice note saved for the officer — transcription unavailable, please type a summary.",
+    added: "Transcript added & voice note attached for the officer.",
+    attachedOnly: "Voice note saved for the officer — transcription unclear, please type a summary.",
+    uploading: "Attaching voice note for the officer…",
+    attachedBadge: "Attached — Officer can listen",
+    attachFailed: "Audio upload failed — you can retry recording.",
     denied: "Microphone permission denied. Please allow mic access or type below.",
     unsupported: "Voice recording is not supported in this browser. Please type your issue above.",
     fallback: "Voice transcription is unavailable right now. Please type your issue above.",
-    previewLabel: "Recorded Voice Note",
+    previewLabel: "Voice Note for Officer",
     remove: "Remove",
   },
   hi: {
-    idle: "आवाज़ में लिखें (वैकल्पिक)",
+    idle: "वॉइस नोट रिकॉर्ड करें (अधिकारी को भेजें)",
     idleShort: "आवाज़",
     listening: "रिकॉर्डिंग रोकें",
     busy: "टेक्स्ट बना रहे हैं…",
     added: "आवाज़ का टेक्स्ट जोड़ा गया और वॉइस नोट अधिकारी के लिए सुरक्षित है।",
-    attachedOnly: "वॉइस नोट सुरक्षित है — ट्रांसक्रिप्शन उपलब्ध नहीं, कृपया संक्षिप्त विवरण लिखें।",
+    attachedOnly: "वॉइस नोट सुरक्षित है — स्पष्ट टेक्स्ट नहीं बना, कृपया संक्षिप्त विवरण लिखें।",
+    uploading: "वॉइस नोट अधिकारी के लिए जोड़ा जा रहा है…",
+    attachedBadge: "जुड़ गया — अधिकारी सुन सकते हैं",
+    attachFailed: "ऑडियो अपलोड विफल — कृपया पुनः प्रयास करें।",
     denied: "माइक्रोफ़ोन अनुमति नहीं मिली। कृपया अनुमति दें या नीचे लिखें।",
     unsupported: "यह ब्राउज़र वॉइस रिकॉर्डिंग का समर्थन नहीं करता। कृपया नीचे लिखें।",
     fallback: "वॉइस ट्रांसक्रिप्शन अभी उपलब्ध नहीं है। कृपया नीचे लिखें।",
-    previewLabel: "रिकॉर्ड किया गया वॉइस नोट",
+    previewLabel: "अधिकारी के लिए वॉइस नोट",
     remove: "हटाएँ",
   },
   mr: {
-    idle: "आवाजाने लिहा (ऐच्छिक)",
+    idle: "व्हॉइस नोट रेकॉर्ड करा (अधिकाऱ्यांना पाठवा)",
     idleShort: "आवाज",
     listening: "रेकॉर्डिंग थांबवा",
     busy: "मजकूर तयार होत आहे…",
     added: "आवाजातील मजकूर जोडला व व्हॉइस नोट अधिकाऱ्यांसाठी जोडली आहे.",
-    attachedOnly: "व्हॉइस नोट जतन केली — मजकूर रूपांतरण उपलब्ध नाही, कृपया थोडक्यात लिहा.",
+    attachedOnly: "व्हॉइस नोट जतन केली — स्पष्ट मजकूर नाही, कृपया थोडक्यात लिहा.",
+    uploading: "व्हॉइस नोट अधिकाऱ्यांसाठी जोडली जात आहे…",
+    attachedBadge: "जोडले — अधिकारी ऐकू शकतात",
+    attachFailed: "ऑडिओ अपलोड अयशस्वी — कृपया पुन्हा प्रयत्न करा.",
     denied: "मायक्रोफोन परवानगी नाकारली आहे. कृपया परवानगी द्या किंवा खाली लिहा.",
     unsupported: "हा ब्राउझर व्हॉइस रेकॉर्डिंगला सपोर्ट करत नाही. कृपया खाली लिहा.",
     fallback: "आवाज रूपांतरण सध्या उपलब्ध नाही. कृपया खाली लिहा.",
-    previewLabel: "रेकॉर्ड केलेली व्हॉइस नोट",
+    previewLabel: "अधिकाऱ्यांसाठी व्हॉइस नोट",
     remove: "काढा",
   },
 } as const;
@@ -178,6 +187,8 @@ export function VoiceNoteRecorder({
   const [notice, setNotice] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewName, setPreviewName] = useState<string | null>(null);
+  const [attachState, setAttachState] = useState<"idle" | "uploading" | "attached" | "error">("idle");
+  const previewUrlRef = useRef<string | null>(null);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -217,14 +228,21 @@ export function VoiceNoteRecorder({
         }
       }
       stopStream();
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
     };
-  }, [previewUrl]);
+  }, []);
 
   const clearPreview = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
     setPreviewUrl(null);
     setPreviewName(null);
+    setAttachState("idle");
     setNotice(null);
   };
 
@@ -341,17 +359,26 @@ export function VoiceNoteRecorder({
         const ext = pickAudioExtension(mime);
         const filename = `voice-note-${Date.now()}.${ext}`;
         const url = URL.createObjectURL(blob);
-        setPreviewUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return url;
-        });
+        if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = url;
+        setPreviewUrl(url);
         setPreviewName(filename);
 
         setBusy(true);
+        let attachedOk = false;
+        let attachFailed = false;
         try {
-          // Send raw audio file upward to attach to grievance for officer playback
+          // Send raw audio file upward to attach to grievance for WhatsApp-style officer playback
           if (onAudioRecorded) {
-            await Promise.resolve(onAudioRecorded(blob, filename)).catch(() => {});
+            setAttachState("uploading");
+            try {
+              await Promise.resolve(onAudioRecorded(blob, filename));
+              attachedOk = true;
+              setAttachState("attached");
+            } catch {
+              attachFailed = true;
+              setAttachState("error");
+            }
           }
           const res = await transcribeVoiceNoteDetailed(blob, activeLang);
           const cleaned = normalizeSpaces(res.transcript || "");
@@ -362,11 +389,13 @@ export function VoiceNoteRecorder({
             onTranscript(cleaned);
             setNotice(copy.added);
           } else {
-            setNotice(onAudioRecorded ? copy.attachedOnly : copy.fallback);
+            setNotice(onAudioRecorded && attachedOk ? copy.attachedOnly : attachFailed ? copy.attachFailed : copy.fallback);
           }
         } catch (err) {
-          if (onAudioRecorded) {
+          if (onAudioRecorded && attachedOk) {
             setNotice(copy.attachedOnly);
+          } else if (attachFailed) {
+            setNotice(copy.attachFailed);
           } else {
             setNotice(err instanceof Error ? err.message : copy.fallback);
           }
@@ -459,37 +488,59 @@ export function VoiceNoteRecorder({
 
       {!compact && previewUrl && (
         <div
-          className="flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs"
+          data-no-translate="true"
+          className="space-y-2 rounded-2xl border p-3 text-xs"
           style={{
-            backgroundColor: "var(--jm-surface)",
-            borderColor: "var(--jm-border-subtle)",
+            backgroundColor: "var(--jm-status-ok-bg)",
+            borderColor: "var(--jm-status-ok-border)",
           }}
         >
-          <span className="inline-flex items-center gap-1 font-bold" style={{ color: "var(--jm-primary)" }}>
-            <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span lang={activeLang}>{copy.previewLabel}</span>
-          </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-bold" style={{ color: "var(--jm-primary)" }}>
+              <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span lang={activeLang}>{copy.previewLabel}</span>
+            </span>
+            <div className="flex items-center gap-2">
+              {attachState === "uploading" && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2.5 py-0.5 text-[11px] font-bold" style={{ color: "var(--jm-primary)" }}>
+                  <Upload className="h-3 w-3 animate-pulse" aria-hidden="true" />
+                  <span>{copy.uploading}</span>
+                </span>
+              )}
+              {attachState === "attached" && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-bold" style={{ color: "var(--jm-status-ok)" }}>
+                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                  <span>{copy.attachedBadge}</span>
+                </span>
+              )}
+              {attachState === "error" && (
+                <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-bold" style={{ color: "var(--jm-status-danger)" }}>
+                  {copy.attachFailed}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={clearPreview}
+                className="inline-flex items-center gap-1 rounded-full border bg-white px-2.5 py-1 font-semibold hover:bg-[#f4e9dc]"
+                style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-text-muted)" }}
+              >
+                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                <span>{copy.remove}</span>
+              </button>
+            </div>
+          </div>
           <audio
             controls
             preload="metadata"
             src={previewUrl}
-            className="h-8 max-w-full flex-1"
+            className="h-9 w-full"
             aria-label={previewName ?? copy.previewLabel}
           />
-          <button
-            type="button"
-            onClick={clearPreview}
-            className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-semibold hover:bg-[#f4e9dc]"
-            style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-text-muted)" }}
-          >
-            <Trash2 className="h-3 w-3" aria-hidden="true" />
-            <span>{copy.remove}</span>
-          </button>
         </div>
       )}
 
       {!compact && notice && (
-        <p role="status" lang={activeLang} className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
+        <p data-no-translate="true" role="status" lang={activeLang} className="text-xs font-medium" style={{ color: "var(--jm-text-secondary)" }}>
           {notice}
         </p>
       )}

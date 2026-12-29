@@ -637,12 +637,17 @@ export function GrievanceIntakeWizard({
                 }}
                 onAudioRecorded={async (blob, filename) => {
                   try {
-                    const d = await ensureDraft();
+                    const d = await ensureDraftCreated();
                     const file = new File([blob], filename, { type: blob.type || "audio/webm" });
                     const uploaded = await uploadEvidenceFile(d.id, file, d.token);
                     setUploads((prev) => [...prev, uploaded]);
-                  } catch {
-                    // Non-fatal: transcript still preserved even if audio upload fails
+                  } catch (err) {
+                    const msg =
+                      err instanceof Error
+                        ? err.message
+                        : "Could not attach voice note audio — please retry.";
+                    showToast("warning", msg);
+                    throw err;
                   }
                 }}
               />

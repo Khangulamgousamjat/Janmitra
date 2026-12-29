@@ -398,3 +398,28 @@ Moved live summary KPIs (`Total`, `Pending`, `In Progress`, `Resolved`, `Rejecte
 
 ### Suggested Version-Wise Git Commit Note
 - `feat(web-nav): keep adaptive sticky sidebar on all logged-in routes, eliminate /profile/security refresh flash & pin Home Portal/Sign Out`
+
+
+---
+
+## Critical Fix: `ensureDraft()` Build Blocker + Hindi/Marathi Icelandic Voice Bug + WhatsApp-Style Voice Note Card *(Web + Backend Completed)*
+
+### Exact Root Causes Found
+1. **Show-stopping `ensureDraft()` typo (`GrievanceIntakeWizard.tsx:640`):**
+   - `onAudioRecorded` called `ensureDraft()` instead of **`ensureDraftCreated()`** inside a silent `catch {}`.
+   - This **threw `ReferenceError` on every recorded voice note** (so NO voice note audio was ever uploaded to officers!) **AND failed TypeScript/Next.js builds on Vercel**, explaining why the live site had not picked up our recent `5ac330b`–`bbc3086` deploys!
+2. **Icelandic / garbled Hindi transcripts (`backend/app/api/v1/intake.py`):**
+   - `whisper-large-v3-turbo` ran first for Hindi & Marathi with **zero script validation**, so Icelandic (`"Afgriðurinn tíu..."`) or mangled text was accepted as `200 OK` without trying Gemini Native Audio.
+3. **Missing clear WhatsApp-style attachment feedback (`VoiceNoteRecorder.tsx`):**
+   - Status lines lacked `data-no-translate="true"` (allowing `AutoPageTranslator` to turn Hindi status notices into Marathi), and `previewUrl` cleanup ran on `[previewUrl]` changes instead of strictly on unmount.
+
+### What Was Fixed
+- **Unblocked Vercel build & officer voice delivery (`GrievanceIntakeWizard.tsx`):** Replaced `ensureDraft()` → **`ensureDraftCreated()`** and surfaced real upload errors via toast instead of swallowing them.
+- **Hindi/Marathi STT overhaul (`backend/app/api/v1/intake.py`):**
+  - Reordered provider chain for `hi`/`mr` to **Gemini Native Audio (`inlineData`, strict Devanagari prompt) → Groq `whisper-large-v3` (full model, not turbo!) → Groq `whisper-large-v3-turbo` → OpenAI `whisper-1`**, with `temperature=0`.
+  - Added `_is_valid_transcript_for_lang()` rejecting wrong-script hallucinations (Icelandic/Nordic diacritics, zero Devanagari for `hi`/`mr`, silence leaks like `'लिखें।'`/`'लिए'`). Returns honest `script_warning: true` with empty transcript instead of polluting the form.
+- **WhatsApp-style Voice Note card (`VoiceNoteRecorder.tsx`):**
+  - Clear **`Record Voice Note (Send to Officer)`** button (localized EN/HI/MR), live upload badge (`Attaching…` → **`✓ Attached — Officer can listen`** / error), inline `<audio controls>` player, Remove button, `data-no-translate="true"`, and unmount-only `previewUrlRef` cleanup (fixed stale closure `attachFailed`).
+
+### Suggested Version-Wise Git Commit Note
+- `fix(voice,build): fix ensureDraft()->ensureDraftCreated() Vercel blocker, stop HI/MR Icelandic hallucinations & upgrade WhatsApp-style voice note card`
