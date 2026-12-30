@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { isValidEmail, isValidIndianMobile } from "@janmitra/shared";
 import { VoiceNoteRecorder } from "@/components/intake/VoiceNoteRecorder";
+import { ChatHelpSidebar } from "@/components/intake/ChatHelpSidebar";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
@@ -604,90 +605,120 @@ export function CitizenChatPortal() {
   };
 
   return (
-    <div
-      className="flex flex-col overflow-hidden rounded-3xl border"
-      style={{
-        backgroundColor: "var(--jm-surface)",
-        borderColor: "var(--jm-border-subtle)",
-        boxShadow: "var(--jm-shadow-sm)",
-      }}
-    >
-      {/* Chat-Only Language Bar: EN | हिंदी | मराठी | Hinglish */}
+    <div className="grid items-start gap-6 lg:grid-cols-12">
+      {/* Main Big Talking AI Chatbot */}
       <div
-        className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3"
-        style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
+        className="flex min-w-0 flex-col overflow-hidden rounded-3xl border-2 lg:col-span-8"
+        style={{
+          backgroundColor: "var(--jm-surface)",
+          borderColor: "var(--jm-primary)",
+          boxShadow: "var(--jm-shadow-md)",
+        }}
       >
-        <div className="flex items-center gap-2 text-xs font-bold">
-          <Sparkles className="h-4 w-4" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
-          <span data-no-translate="true">{c.chatLanguageLabel}</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Chat language">
-          {CHAT_LANG_OPTIONS.map((opt) => {
-            const active = chatLang === opt.code;
-            return (
-              <button
-                key={opt.code}
-                type="button"
-                onClick={() => setChatLang(opt.code)}
-                className="inline-flex min-h-8 items-center rounded-full border px-3 text-xs font-bold transition-colors"
-                style={{
-                  backgroundColor: active ? "var(--jm-primary)" : "var(--jm-surface)",
-                  borderColor: active ? "var(--jm-primary)" : "var(--jm-border-strong)",
-                  color: active ? "#fff" : "var(--jm-text-primary)",
-                }}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            data-no-translate="true"
-            onClick={() => {
-              if (voiceEnabled) {
-                stopSpeaking();
-                setVoiceEnabled(false);
-              } else {
-                setVoiceEnabled(true);
-                speakText(c.greeting, "welcome", true);
-              }
-            }}
-            aria-label={voiceEnabled ? c.voiceOn : c.voiceMuted}
-            className="inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-bold transition-colors"
-            style={{
-              backgroundColor: voiceEnabled ? "var(--jm-bg-almond)" : "var(--jm-surface)",
-              borderColor: voiceEnabled ? "var(--jm-primary)" : "var(--jm-border-strong)",
-              color: voiceEnabled ? "var(--jm-primary)" : "var(--jm-text-muted)",
-            }}
-          >
-            {voiceEnabled ? (
-              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            <span className="hidden sm:inline">{voiceEnabled ? c.voiceOn : c.voiceMuted}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Messages Feed */}
-      <div className="max-h-[60vh] min-h-[340px] space-y-3 overflow-y-auto p-4 sm:p-5">
-        {messages.map((m) => (
-          <div
-            key={m.id}
-            className={`flex gap-2.5 ${m.role === "user" ? "justify-end" : "justify-start"}`}
-          >
-            {m.role === "assistant" && (
+        {/* Big Branded Talking AI Header + Language & Voice Controls */}
+        <div
+          className="space-y-3 border-b px-4 py-4 sm:px-6"
+          style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
               <span
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
                 style={{ backgroundColor: "var(--jm-primary)" }}
               >
-                <Bot className="h-4 w-4" aria-hidden="true" />
+                <Bot className="h-6 w-6" aria-hidden="true" />
               </span>
-            )}
-            <div
-              className="max-w-[88%] space-y-2.5 rounded-2xl border px-4 py-3 text-sm sm:max-w-[78%]"
+              <div>
+                <p className="font-display flex items-center gap-2 text-base font-extrabold tracking-tight sm:text-lg">
+                  <span>JanMitra AI</span>
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                    style={{
+                      backgroundColor: "var(--jm-bg-almond)",
+                      color: "var(--jm-primary)",
+                    }}
+                  >
+                    <Sparkles className="h-3 w-3" aria-hidden="true" />
+                    <span data-no-translate="true">
+                      {busy ? c.thinkingLabel : speakingMsgId ? c.speakingLabel : c.voiceOn}
+                    </span>
+                  </span>
+                </p>
+                <p data-no-translate="true" className="text-xs font-medium" style={{ color: "var(--jm-text-muted)" }}>
+                  {c.chatLanguageLabel} · EN / हिंदी / मराठी / Hinglish
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              data-no-translate="true"
+              onClick={() => {
+                if (voiceEnabled) {
+                  stopSpeaking();
+                  setVoiceEnabled(false);
+                } else {
+                  setVoiceEnabled(true);
+                  speakText(c.greeting, "welcome", true);
+                }
+              }}
+              aria-label={voiceEnabled ? c.voiceOn : c.voiceMuted}
+              className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border-2 px-4 text-xs font-bold transition-colors"
               style={{
+                backgroundColor: voiceEnabled ? "var(--jm-primary)" : "var(--jm-surface)",
+                borderColor: voiceEnabled ? "var(--jm-primary)" : "var(--jm-border-strong)",
+                color: voiceEnabled ? "#fff" : "var(--jm-text-secondary)",
+              }}
+            >
+              {voiceEnabled ? (
+                <Volume2 className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <VolumeX className="h-4 w-4" aria-hidden="true" />
+              )}
+              <span>{voiceEnabled ? c.voiceOn : c.voiceMuted}</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Chat language">
+            {CHAT_LANG_OPTIONS.map((opt) => {
+              const active = chatLang === opt.code;
+              return (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => setChatLang(opt.code)}
+                  className="inline-flex min-h-9 items-center rounded-full border px-4 text-xs font-bold transition-colors"
+                  style={{
+                    backgroundColor: active ? "var(--jm-primary)" : "var(--jm-surface)",
+                    borderColor: active ? "var(--jm-primary)" : "var(--jm-border-strong)",
+                    color: active ? "#fff" : "var(--jm-text-primary)",
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Messages Feed */}
+        <div className="max-h-[62vh] min-h-[400px] space-y-4 overflow-y-auto p-4 sm:min-h-[460px] sm:p-6">
+          {messages.map((m) => (
+            <div
+              key={m.id}
+              className={`flex gap-3 ${m.role === "user" ? "justify-end" : "justify-start"}`}
+            >
+              {m.role === "assistant" && (
+                <span
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white"
+                  style={{ backgroundColor: "var(--jm-primary)" }}
+                >
+                  <Bot className="h-4 w-4" aria-hidden="true" />
+                </span>
+              )}
+              <div
+                className="max-w-[90%] space-y-2.5 rounded-2xl border px-4 py-3.5 text-[15px] sm:max-w-[82%]"
+                style={{
                 backgroundColor: m.role === "user" ? "var(--jm-primary)" : "var(--jm-bg-cream)",
                 borderColor: m.role === "user" ? "var(--jm-primary)" : "var(--jm-border-subtle)",
                 color: m.role === "user" ? "#fff" : "var(--jm-text-primary)",
@@ -923,14 +954,14 @@ export function CitizenChatPortal() {
       </div>
 
       {/* Quick Example Prompts */}
-      <div className="flex flex-wrap gap-1.5 border-t px-4 py-2" style={{ borderColor: "var(--jm-border-subtle)" }}>
+      <div className="flex flex-wrap gap-2 border-t px-4 py-3 sm:px-6" style={{ borderColor: "var(--jm-border-subtle)" }}>
         {c.examples.map((ex) => (
           <button
             key={ex}
             type="button"
             onClick={() => void handleSend(ex)}
-            className="rounded-full border px-3 py-1 text-[11px] font-semibold hover:bg-[#f4e9dc]"
-            style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-text-secondary)" }}
+            className="rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors hover:bg-[#f4e9dc]"
+            style={{ borderColor: "var(--jm-border-strong)", color: "var(--jm-text-secondary)" }}
           >
             {ex}
           </button>
@@ -941,11 +972,11 @@ export function CitizenChatPortal() {
       {pendingAudios.length > 0 && (
         <div
           data-no-translate="true"
-          className="flex items-center justify-between gap-2 border-t px-4 py-1.5 text-[11px] font-semibold"
+          className="flex items-center justify-between gap-2 border-t px-4 py-2 text-xs font-semibold sm:px-6"
           style={{ backgroundColor: "var(--jm-bg-ginger-cream)", borderColor: "var(--jm-border-subtle)", color: "var(--jm-primary)" }}
         >
           <span className="inline-flex items-center gap-1.5">
-            <Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />
             {c.voiceAttachedText(pendingAudios.length)}
           </span>
           <button
@@ -963,19 +994,9 @@ export function CitizenChatPortal() {
           e.preventDefault();
           void handleSend();
         }}
-        className="flex items-center gap-2 border-t p-3 sm:p-4"
+        className="flex flex-wrap items-center gap-2.5 border-t p-4 sm:flex-nowrap sm:p-5"
         style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
       >
-        <VoiceNoteRecorder
-          compact
-          language={chatLang === "hinglish" ? "hi" : chatLang}
-          onRecordingStart={stopSpeaking}
-          onTranscript={(txt) => setInput((prev) => (prev ? `${prev} ${txt}` : txt))}
-          onAudioRecorded={(blob, filename) => {
-            setPendingAudios((prev) => [...prev, { blob, filename }].slice(-3));
-          }}
-        />
-
         <input
           id="chat-composer-input"
           name="chatMessage"
@@ -984,18 +1005,44 @@ export function CitizenChatPortal() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder={c.placeholder}
-          className="min-h-11 flex-1 rounded-full border px-4 text-sm"
+          className="min-h-12 w-full min-w-0 flex-1 rounded-full border-2 px-5 text-[15px] font-medium outline-none focus:ring-2 sm:w-auto"
           style={{
             backgroundColor: "var(--jm-surface)",
             borderColor: "var(--jm-border-strong)",
+            color: "var(--jm-text-primary)",
           }}
         />
 
-        <ActionButton type="submit" isLoading={busy} size="sm" className="rounded-full">
-          <Send className="h-4 w-4" aria-hidden="true" />
-          <span className="hidden sm:inline">{c.send}</span>
-        </ActionButton>
+        <div className="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto">
+          <div className="shrink-0">
+            <VoiceNoteRecorder
+              compact
+              language={chatLang === "hinglish" ? "hi" : chatLang}
+              onRecordingStart={stopSpeaking}
+              onTranscript={(txt) => setInput((prev) => (prev ? `${prev} ${txt}` : txt))}
+              onAudioRecorded={(blob, filename) => {
+                setPendingAudios((prev) => [...prev, { blob, filename }].slice(-3));
+              }}
+            />
+          </div>
+
+          <ActionButton
+            type="submit"
+            isLoading={busy}
+            size="md"
+            className="min-h-12 shrink-0 rounded-full px-6 text-sm font-bold"
+          >
+            <Send className="h-4 w-4" aria-hidden="true" />
+            <span>{c.send}</span>
+          </ActionButton>
+        </div>
       </form>
+      </div>
+
+      {/* Multilingual Side Help Guide (Guest Login, Citizen Login, Voice Tips & Tracking) */}
+      <div className="min-w-0 lg:col-span-4">
+        <ChatHelpSidebar chatLang={chatLang} />
+      </div>
     </div>
   );
 }

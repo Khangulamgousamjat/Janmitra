@@ -457,7 +457,7 @@ export function VoiceNoteRecorder({
           onClick={() => (recording ? stopRecording() : void startRecording())}
           aria-label={recording ? copy.listening : copy.idle}
           className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-bold transition-colors hover:bg-[#f4e9dc] disabled:opacity-60 ${
-            compact ? "min-h-11 px-3 text-xs" : "min-h-9 px-3.5 text-xs"
+            compact ? "min-h-12 px-4 text-sm" : "min-h-9 px-3.5 text-xs"
           }`}
           style={{
             backgroundColor: recording ? "var(--jm-status-danger-bg)" : "var(--jm-surface)",

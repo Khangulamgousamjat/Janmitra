@@ -169,8 +169,8 @@ export default function PublicMainPage() {
       <main id="main-content" className="relative z-10 flex-1">
         <MonumentHeroBanner />
         <LeadershipBanner items={leadership} />
-        <ResolvedIssuesShowcase />
         <PortalEntryHub />
+        <ResolvedIssuesShowcase />
         <InFocusPortalGrid
           departments={departments}
           loading={deptLoading}

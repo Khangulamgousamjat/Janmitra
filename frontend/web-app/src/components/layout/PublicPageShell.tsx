@@ -19,6 +19,7 @@ interface PublicPageShellProps {
   title: string;
   subtitle: string;
   forcePublic?: boolean;
+  wide?: boolean;
   children: ReactNode;
 }
 
@@ -35,6 +36,7 @@ export function PublicPageShell({
   title,
   subtitle,
   forcePublic = false,
+  wide = false,
   children,
 }: PublicPageShellProps) {
   const { locale } = useAppUi();
@@ -75,7 +77,9 @@ export function PublicPageShell({
 
       <main
         id="main-content"
-        className="relative z-10 mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-12"
+        className={`relative z-10 mx-auto w-full flex-1 px-4 py-8 sm:px-6 sm:py-10 ${
+          wide ? "max-w-7xl" : "max-w-4xl"
+        }`}
       >
         <Link
           href="/"

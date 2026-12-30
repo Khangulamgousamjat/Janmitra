@@ -27,9 +27,10 @@ const ENTRY_COPY = {
     staffBody:
       " One secure login for District / Municipal Admin, State Admin & Developer Main Admin (no public signup · mandatory Email OTP MFA).",
     staffBtn: "Staff / Admin Login",
-    chatBannerTitle: "Citizen Chat Assistant · Voice & Multilingual",
-    chatBannerDesc: "Submit or track complaints in chat — English, हिंदी, मराठी & Hinglish supported.",
-    chatBannerCta: "Open Chat Portal",
+    chatBannerTitle: "Talking AI Voice Assistant · EN, हिंदी, मराठी & Hinglish",
+    chatBannerDesc:
+      "Speak or type — JanMitra talks back aloud, asks simple follow-up questions, prepares your grievance, or tracks status live.",
+    chatBannerCta: "Talk to AI Chat",
   },
   hi: {
     eyebrow: "आगे बढ़ने का तरीका चुनें",
@@ -53,9 +54,10 @@ const ENTRY_COPY = {
     staffBody:
       " जिला/नगर प्रशासन, राज्य एडमिन और डेवलपर मेन एडमिन के लिए एक सुरक्षित लॉगिन (सार्वजनिक साइनअप नहीं · अनिवार्य ईमेल OTP MFA)।",
     staffBtn: "स्टाफ / एडमिन लॉगिन",
-    chatBannerTitle: "नागरिक चैट सहायक · बोलकर व लिखकर",
-    chatBannerDesc: "चैट में शिकायत दर्ज या ट्रैक करें — अंग्रेज़ी, हिंदी, मराठी व Hinglish समर्थित।",
-    chatBannerCta: "चैट पोर्टल खोलें",
+    chatBannerTitle: "बोलने वाला AI सहायक · अंग्रेज़ी, हिंदी, मराठी व Hinglish",
+    chatBannerDesc:
+      "बोलकर या लिखकर बात करें — जनमित्र आवाज़ में जवाब देगा, सवाल पूछेगा और शिकायत तैयार या ट्रैक करेगा।",
+    chatBannerCta: "AI चैट से बात करें",
   },
   mr: {
     eyebrow: "पुढे जाण्याचा मार्ग निवडा",
@@ -79,9 +81,10 @@ const ENTRY_COPY = {
     staffBody:
       " जिल्हा/महापालिका प्रशासन, राज्य अॅडमिन आणि डेव्हलपर मेन अॅडमिनसाठी एकच सुरक्षित लॉगिन (सार्वजनिक नोंदणी नाही · अनिवार्य ईमेल OTP MFA).",
     staffBtn: "स्टाफ / अॅडमिन लॉगिन",
-    chatBannerTitle: "नागरिक चॅट सहाय्यक · आवाज व मजकूर",
-    chatBannerDesc: "चॅटमध्ये तक्रार नोंदवा किंवा ट्रॅक करा — इंग्रजी, हिंदी, मराठी व Hinglish समर्थित.",
-    chatBannerCta: "चॅट पोर्टल उघडा",
+    chatBannerTitle: "बोलणारा AI सहाय्यक · इंग्रजी, हिंदी, मराठी व Hinglish",
+    chatBannerDesc:
+      "बोलून किंवा लिहून संवाद साधा — जनमित्र आवाजात उत्तर देईल, प्रश्न विचारेल आणि तक्रार तयार किंवा ट्रॅक करेल.",
+    chatBannerCta: "AI चॅटशी बोला",
   },
 } as const;
 
@@ -240,24 +243,24 @@ export function PortalEntryHub() {
         </div>
       </div>
 
-      {/* Citizen Chat Portal Banner (Voice + EN / Hindi / Marathi / Hinglish) */}
+      {/* Talking AI Voice Chat Banner (Voice + EN / Hindi / Marathi / Hinglish) */}
       <div
-        className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-5"
+        className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 p-5 sm:p-6"
         style={{
           backgroundColor: "var(--jm-surface)",
           borderColor: "var(--jm-primary)",
-          boxShadow: "var(--jm-shadow-sm)",
+          boxShadow: "var(--jm-shadow-md)",
         }}
       >
-        <div className="flex min-w-0 items-center gap-3.5">
+        <div className="flex min-w-0 items-center gap-4">
           <span
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white"
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-white"
             style={{ backgroundColor: "var(--jm-primary)" }}
           >
-            <MessageSquare className="h-5 w-5" aria-hidden="true" />
+            <MessageSquare className="h-6 w-6" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h3 lang={locale} className="font-display flex flex-wrap items-baseline gap-x-2 text-base font-extrabold">
+            <h3 lang={locale} className="font-display flex flex-wrap items-baseline gap-x-2 text-lg font-extrabold">
               {c.chatBannerTitle.includes("·") ? (
                 <>
                   <span>{c.chatBannerTitle.split("·")[0]?.trim()}</span>
@@ -269,7 +272,7 @@ export function PortalEntryHub() {
                 c.chatBannerTitle
               )}
             </h3>
-            <p lang={locale} className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
+            <p lang={locale} className="mt-0.5 text-sm" style={{ color: "var(--jm-text-muted)" }}>
               {c.chatBannerDesc}
             </p>
           </div>
@@ -277,7 +280,7 @@ export function PortalEntryHub() {
         <Link
           href="/chat"
           lang={locale}
-          className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-5 text-sm font-semibold text-white transition-opacity hover:opacity-95"
+          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full px-6 text-sm font-bold text-white transition-opacity hover:opacity-95"
           style={{ backgroundColor: "var(--jm-primary)" }}
         >
           <span>{c.chatBannerCta}</span>
