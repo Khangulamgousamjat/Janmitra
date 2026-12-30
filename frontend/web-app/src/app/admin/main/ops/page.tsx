@@ -7,6 +7,7 @@ import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
+import { ShutterSelect } from "@/components/ui/ShutterSelect";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
@@ -167,12 +168,18 @@ export default function MainOpsPage() {
             <h2 className="font-display text-base font-bold">Technical Incident Log &amp; CERT-In Tracking (DEV-06)</h2>
             <div className="grid gap-3 sm:grid-cols-3">
               <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Incident title" className="min-h-10 rounded-xl border px-3 text-sm sm:col-span-2" style={{ borderColor: "var(--jm-border-strong)" }} />
-              <select value={severity} onChange={(e) => setSeverity(e.target.value)} aria-label="Incident severity" className="min-h-10 rounded-xl border px-3 text-sm" style={{ borderColor: "var(--jm-border-strong)", backgroundColor: "var(--jm-surface)" }}>
-                <option value="INFO">INFO</option>
-                <option value="WARN">WARN</option>
-                <option value="HIGH">HIGH</option>
-                <option value="CRITICAL">CRITICAL</option>
-              </select>
+              <ShutterSelect
+                fullWidth
+                value={severity}
+                onChange={setSeverity}
+                ariaLabel="Incident severity"
+                options={[
+                  { value: "INFO", label: "INFO" },
+                  { value: "WARN", label: "WARN" },
+                  { value: "HIGH", label: "HIGH" },
+                  { value: "CRITICAL", label: "CRITICAL" },
+                ]}
+              />
             </div>
             <input type="text" value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Summary & containment notes…" className="min-h-10 w-full rounded-xl border px-3 text-sm" style={{ borderColor: "var(--jm-border-strong)" }} />
             <div className="flex flex-wrap items-center justify-between gap-2">

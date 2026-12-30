@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Camera, CheckCircle2, HelpCircle, ShieldAlert } from "lucide-react";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { ActionButton } from "@/components/ui/ActionButton";
+import { ShutterSelect } from "@/components/ui/ShutterSelect";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 
@@ -193,16 +194,18 @@ export function FieldVerificationPanel({ publicRef }: { publicRef: string }) {
       <div className="space-y-3 rounded-xl border p-4" style={{ borderColor: "var(--jm-border-subtle)" }}>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-bold">Demo Check (Sample Photos):</span>
-          <select
+          <ShutterSelect
+            size="sm"
             value={demoMode}
-            onChange={(e) => setDemoMode(e.target.value as typeof demoMode)}
-            className="min-h-9 rounded-lg border px-2.5 text-xs"
-            style={{ borderColor: "var(--jm-border-strong)" }}
-          >
-            <option value="REUSED">Plausible vs Reused Photo (SHA-256)</option>
-            <option value="CROPPED">Plausible vs Cropped Copy (NCC)</option>
-            <option value="WRONG_LOCATION">Plausible vs Wrong Location (7 km)</option>
-          </select>
+            onChange={(v) => setDemoMode(v as typeof demoMode)}
+            ariaLabel="Demo photo comparison mode"
+            menuMinWidth={260}
+            options={[
+              { value: "REUSED", label: "Plausible vs Reused Photo (SHA-256)" },
+              { value: "CROPPED", label: "Plausible vs Cropped Copy (NCC)" },
+              { value: "WRONG_LOCATION", label: "Plausible vs Wrong Location (7 km)" },
+            ]}
+          />
           <ActionButton
             size="sm"
             variant="outline"

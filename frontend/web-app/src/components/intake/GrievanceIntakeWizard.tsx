@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { ReceiptDownloadButtons } from "@/components/ui/ReceiptDownloadButtons";
+import { ShutterSelect } from "@/components/ui/ShutterSelect";
 import { isValidEmail, isValidIndianMobile } from "@janmitra/shared";
 import { EvidenceUploader } from "@/components/intake/EvidenceUploader";
 import { OfflinePendingBanner } from "@/components/intake/OfflinePendingBanner";
@@ -550,17 +551,18 @@ export function GrievanceIntakeWizard({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 lang={locale} className="font-display text-xl font-bold">{i.step2Title}</h2>
-            <select
-              aria-label="Complaint language"
+            <ShutterSelect
+              size="pill"
+              ariaLabel="Complaint language"
+              menuMinWidth={155}
               value={issueLanguage}
-              onChange={(e) => setIssueLanguage(e.target.value as "en" | "hi" | "mr")}
-              className="min-h-10 rounded-full border px-3 text-xs font-bold"
-              style={{ borderColor: "var(--jm-border-strong)" }}
-            >
-              <option value="en">English</option>
-              <option value="hi">हिंदी (Hindi)</option>
-              <option value="mr">मराठी (Marathi)</option>
-            </select>
+              onChange={(v) => setIssueLanguage(v as "en" | "hi" | "mr")}
+              options={[
+                { value: "en", label: "English" },
+                { value: "hi", label: "हिंदी (Hindi)" },
+                { value: "mr", label: "मराठी (Marathi)" },
+              ]}
+            />
           </div>
 
           {/* 01 Conversational Intake: speak or paste messy EN/HI/MR complaint -> auto-structure */}
@@ -740,41 +742,39 @@ export function GrievanceIntakeWizard({
               <label htmlFor="intake-category" lang={locale} className="block text-sm font-semibold">
                 {i.categoryLabel}
               </label>
-              <select
+              <ShutterSelect
                 id="intake-category"
+                fullWidth
+                size="lg"
                 value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-                className="min-h-11 w-full rounded-xl border px-3 text-sm"
-                style={{ borderColor: "var(--jm-border-strong)" }}
-              >
-                {categories.length === 0 ? (
-                  <option value="C001">C001 — General Civic Issue</option>
-                ) : (
-                  categories.map((cat) => (
-                    <option key={cat.category_id} value={cat.category_id}>
-                      {cat.category_id} — {cat.category_name} ({cat.sla_days}d SLA)
-                    </option>
-                  ))
-                )}
-              </select>
+                onChange={setCategoryId}
+                ariaLabel={i.categoryLabel}
+                options={
+                  categories.length === 0
+                    ? [{ value: "C001", label: "C001 — General Civic Issue" }]
+                    : categories.map((cat) => ({
+                        value: cat.category_id,
+                        label: `${cat.category_id} — ${cat.category_name} (${cat.sla_days}d SLA)`,
+                      }))
+                }
+              />
             </div>
             <div className="space-y-1.5">
               <label htmlFor="intake-taluka" lang={locale} className="block text-sm font-semibold">
                 {i.talukaLabel}
               </label>
-              <select
+              <ShutterSelect
                 id="intake-taluka"
+                fullWidth
+                size="lg"
                 value={talukaCode}
-                onChange={(e) => setTalukaCode(e.target.value)}
-                className="min-h-11 w-full rounded-xl border px-3 text-sm"
-                style={{ borderColor: "var(--jm-border-strong)" }}
-              >
-                {talukas.map((t) => (
-                  <option key={t.code} value={t.code}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setTalukaCode}
+                ariaLabel={i.talukaLabel}
+                options={talukas.map((t) => ({
+                  value: t.code,
+                  label: t.name,
+                }))}
+              />
             </div>
           </div>
 

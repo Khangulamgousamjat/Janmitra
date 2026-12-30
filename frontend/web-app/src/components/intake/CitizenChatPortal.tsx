@@ -1738,7 +1738,7 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
         {/* Messages Feed */}
         <div
           ref={feedRef}
-          className={`space-y-4 overflow-y-auto p-4 sm:p-6 ${
+          className={`jm-shutter-scroll space-y-4 overflow-y-auto p-4 sm:p-6 ${
             embedded
               ? callActive
                 ? "max-h-[400px] min-h-[200px]"
@@ -1780,16 +1780,11 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
                         speakText(m.text, m.id, true);
                       }
                     }}
-                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition-colors hover:bg-[#f4e9dc]"
-                    style={{
-                      backgroundColor:
-                        speakingMsgId === m.id ? "var(--jm-primary)" : "var(--jm-surface)",
-                      borderColor:
-                        speakingMsgId === m.id
-                          ? "var(--jm-primary)"
-                          : "var(--jm-border-subtle)",
-                      color: speakingMsgId === m.id ? "#fff" : "var(--jm-primary)",
-                    }}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition-colors ${
+                      speakingMsgId === m.id
+                        ? "border-[var(--jm-primary)] bg-[var(--jm-primary)] text-white hover:bg-[var(--jm-primary-hover)]"
+                        : "border-[var(--jm-border-subtle)] bg-[var(--jm-surface)] text-[var(--jm-primary)] hover:bg-[#f4e9dc]"
+                    }`}
                   >
                     {speakingMsgId === m.id ? (
                       <>

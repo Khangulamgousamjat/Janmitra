@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ShieldCheck } from "lucide-react";
+import { ShutterSelect } from "@/components/ui/ShutterSelect";
 import {
   fetchActivePolicy,
   type PolicyFieldSpec,
@@ -103,34 +104,34 @@ export function DynamicSchemaFields({
                   )}
                 </label>
                 {spec.type === "boolean" ? (
-                  <select
+                  <ShutterSelect
+                    fullWidth
                     value={rawVal}
-                    onChange={(e) =>
-                      onChange({ ...values, [spec.field_id]: toTypedValue(spec, e.target.value) })
+                    onChange={(v) =>
+                      onChange({ ...values, [spec.field_id]: toTypedValue(spec, v) })
                     }
-                    className="min-h-10 w-full rounded-xl border bg-white px-3 text-sm"
-                    style={{ borderColor: "var(--jm-border-strong)" }}
-                  >
-                    <option value="">Select…</option>
-                    <option value="true">Yes</option>
-                    <option value="false">No</option>
-                  </select>
+                    ariaLabel={spec.prompt}
+                    placeholder="Select…"
+                    options={[
+                      { value: "", label: "Select…" },
+                      { value: "true", label: "Yes" },
+                      { value: "false", label: "No" },
+                    ]}
+                  />
                 ) : spec.type === "enum" ? (
-                  <select
+                  <ShutterSelect
+                    fullWidth
                     value={rawVal}
-                    onChange={(e) =>
-                      onChange({ ...values, [spec.field_id]: toTypedValue(spec, e.target.value) })
+                    onChange={(v) =>
+                      onChange({ ...values, [spec.field_id]: toTypedValue(spec, v) })
                     }
-                    className="min-h-10 w-full rounded-xl border bg-white px-3 text-sm"
-                    style={{ borderColor: "var(--jm-border-strong)" }}
-                  >
-                    <option value="">Select…</option>
-                    {opts.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
+                    ariaLabel={spec.prompt}
+                    placeholder="Select…"
+                    options={[
+                      { value: "", label: "Select…" },
+                      ...opts.map((opt) => ({ value: opt, label: opt })),
+                    ]}
+                  />
                 ) : (
                   <input
                     type={spec.type === "integer" ? "number" : "text"}

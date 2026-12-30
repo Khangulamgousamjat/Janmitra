@@ -74,7 +74,7 @@ export function CommandPalette({
           }}
         />
       </div>
-      <ul className="mt-3 max-h-60 space-y-1 overflow-auto">
+      <ul className="jm-shutter-scroll mt-3 max-h-60 space-y-1 overflow-y-auto pr-1">
         {filtered.length === 0 ? (
           <li className="py-6 text-center text-sm" style={{ color: "var(--jm-text-muted)" }}>
             No matching commands found.

@@ -450,13 +450,11 @@ export default function AgentObservabilityPage() {
                 key={r.id}
                 type="button"
                 onClick={() => void loadRun(r.id)}
-                className="w-full rounded-xl border p-3 text-left text-xs transition-colors hover:bg-[#f4e9dc]"
-                style={{
-                  backgroundColor:
-                    selected?.id === r.id ? "var(--jm-bg-ginger-cream)" : "var(--jm-surface)",
-                  borderColor:
-                    selected?.id === r.id ? "var(--jm-primary)" : "var(--jm-border-subtle)",
-                }}
+                className={`w-full rounded-xl border p-3 text-left text-xs transition-colors ${
+                  selected?.id === r.id
+                    ? "border-[var(--jm-primary)] bg-[var(--jm-bg-ginger-cream)]"
+                    : "border-[var(--jm-border-subtle)] bg-[var(--jm-surface)] hover:bg-[#f4e9dc]"
+                }`}
               >
                 <p className="tabular-nums font-bold">
                   {r.grievance_public_reference ?? `${r.id.slice(0, 8)}…`}
@@ -713,16 +711,20 @@ export default function AgentObservabilityPage() {
                       {selected.ai_actor_log.actor}
                     </span>
                   </div>
-                  <pre
-                    className="overflow-x-auto rounded-xl border p-3 font-mono text-[11px] leading-relaxed"
+                  <div
+                    className="overflow-hidden rounded-xl border"
                     style={{
                       backgroundColor: "var(--jm-bg-cream)",
                       borderColor: "var(--jm-border-subtle)",
-                      color: "var(--jm-text-primary)",
                     }}
                   >
-                    {JSON.stringify(selected.ai_actor_log, null, 2)}
-                  </pre>
+                    <pre
+                      className="jm-shutter-scroll overflow-x-auto p-3 font-mono text-[11px] leading-relaxed"
+                      style={{ color: "var(--jm-text-primary)" }}
+                    >
+                      {JSON.stringify(selected.ai_actor_log, null, 2)}
+                    </pre>
+                  </div>
                 </div>
               )}
 

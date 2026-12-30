@@ -109,8 +109,7 @@ export function StateComboBox({
                 onChange("");
                 setOpen(true);
               }}
-              className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-[#f4e9dc]"
-              style={{ color: "var(--jm-text-muted)" }}
+              className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--jm-text-muted)] transition-colors hover:bg-[#f4e9dc]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -119,8 +118,7 @@ export function StateComboBox({
             type="button"
             aria-label={open ? "Close state list" : "Open state list"}
             onClick={() => setOpen((prev) => !prev)}
-            className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-[#f4e9dc]"
-            style={{ color: "var(--jm-primary)" }}
+            className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--jm-primary)] transition-colors hover:bg-[#f4e9dc]"
           >
             <ChevronDown
               className={`h-4 w-4 transition-transform duration-150 ${open ? "rotate-180" : ""}`}
@@ -131,58 +129,54 @@ export function StateComboBox({
       </div>
 
       {open && (
-        <ul
-          role="listbox"
-          className="absolute left-0 right-0 top-full z-40 mt-1.5 max-h-56 overflow-y-auto rounded-2xl border p-1.5 shadow-lg"
-          style={{
-            backgroundColor: "var(--jm-surface)",
-            borderColor: "var(--jm-border-strong)",
-            boxShadow: "var(--jm-shadow-md)",
-          }}
+        <div
+          className="jm-shutter-panel jm-shutter-open absolute left-0 right-0 top-full mt-1.5"
+          style={{ zIndex: "var(--jm-z-dropdown)" }}
         >
-          {trimmed && !exactMatch && (
-            <li>
-              <button
-                type="button"
-                onClick={() => handleSelect(trimmed)}
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold transition-colors hover:bg-[#f4e9dc]"
-                style={{ color: "var(--jm-primary)" }}
-              >
-                <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Use custom state: &ldquo;{trimmed}&rdquo;</span>
-              </button>
-            </li>
-          )}
+          <ul
+            role="listbox"
+            className="jm-shutter-scroll max-h-56 overflow-y-auto p-1"
+          >
+            {trimmed && !exactMatch && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => handleSelect(trimmed)}
+                  className="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-bold text-[var(--jm-primary)] transition-colors hover:bg-[#f4e9dc]"
+                >
+                  <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Use custom state: &ldquo;{trimmed}&rdquo;</span>
+                </button>
+              </li>
+            )}
 
-          {filtered.length === 0 ? (
-            <li
-              className="px-3 py-2 text-xs font-medium"
-              style={{ color: "var(--jm-text-muted)" }}
-            >
-              No matching preset state — use your typed text above.
-            </li>
-          ) : (
-            filtered.map((opt) => {
-              const active = opt.toLowerCase() === value.trim().toLowerCase();
-              return (
-                <li key={opt} role="option" aria-selected={active}>
-                  <button
-                    type="button"
-                    onClick={() => handleSelect(opt)}
-                    className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold transition-colors hover:bg-[#f4e9dc]"
-                    style={{
-                      backgroundColor: active ? "var(--jm-bg-almond)" : "transparent",
-                      color: active ? "var(--jm-primary)" : "var(--jm-text-primary)",
-                    }}
-                  >
-                    <span>{opt}</span>
-                    {active && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
-                  </button>
-                </li>
-              );
-            })
-          )}
-        </ul>
+            {filtered.length === 0 ? (
+              <li className="px-3 py-2 text-xs font-medium text-[var(--jm-text-muted)]">
+                No matching preset state — use your typed text above.
+              </li>
+            ) : (
+              filtered.map((opt) => {
+                const active = opt.toLowerCase() === value.trim().toLowerCase();
+                return (
+                  <li key={opt} role="option" aria-selected={active}>
+                    <button
+                      type="button"
+                      onClick={() => handleSelect(opt)}
+                      className={`flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold transition-colors ${
+                        active
+                          ? "bg-[var(--jm-bg-ginger-cream)] text-[var(--jm-primary)]"
+                          : "bg-transparent text-[var(--jm-text-primary)] hover:bg-[#f4e9dc]"
+                      }`}
+                    >
+                      <span>{opt}</span>
+                      {active && <Check className="h-4 w-4 shrink-0 text-[var(--jm-primary)]" aria-hidden="true" />}
+                    </button>
+                  </li>
+                );
+              })
+            )}
+          </ul>
+        </div>
       )}
     </div>
   );

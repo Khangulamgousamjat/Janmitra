@@ -117,16 +117,12 @@ export function ModalPortal({
             type="button"
             onClick={() => onCloseRef.current()}
             aria-label="Close dialog"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border"
-            style={{
-              borderColor: "var(--jm-border-subtle)",
-              color: "var(--jm-text-primary)",
-            }}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--jm-border-subtle)] text-[var(--jm-text-primary)] transition-colors hover:bg-[#f4e9dc]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
-        <div className="min-h-0 overflow-y-auto">{children}</div>
+        <div className="jm-shutter-scroll min-h-0 overflow-y-auto pr-1">{children}</div>
       </div>
     </div>,
     document.body,

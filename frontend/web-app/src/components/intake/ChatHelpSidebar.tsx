@@ -302,12 +302,7 @@ export function ChatHelpSidebar({ chatLang }: { chatLang: ChatLanguage }) {
         </ol>
         <Link
           href="/login"
-          className="mt-3.5 inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-full border px-4 text-xs font-bold transition-colors hover:bg-[#f4e9dc]"
-          style={{
-            backgroundColor: "var(--jm-surface)",
-            borderColor: "var(--jm-border-strong)",
-            color: "var(--jm-text-primary)",
-          }}
+          className="mt-3.5 inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-full border border-[var(--jm-border-strong)] bg-[var(--jm-surface)] px-4 text-xs font-bold text-[var(--jm-text-primary)] transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]"
         >
           <span>{h.loginBtn}</span>
           <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />

@@ -72,32 +72,17 @@ export function ActionButton({
     }
   };
 
-  const styleByVariant: Record<ActionButtonVariant, React.CSSProperties> = {
-    primary: {
-      backgroundColor: "var(--jm-primary)",
-      color: "var(--jm-text-inverse)",
-      borderColor: "transparent",
-    },
-    secondary: {
-      backgroundColor: "var(--jm-bg-almond)",
-      color: "var(--jm-text-primary)",
-      borderColor: "var(--jm-border-subtle)",
-    },
-    outline: {
-      backgroundColor: "var(--jm-surface)",
-      color: "var(--jm-text-primary)",
-      borderColor: "var(--jm-border-strong)",
-    },
-    ghost: {
-      backgroundColor: "transparent",
-      color: "var(--jm-text-primary)",
-      borderColor: "transparent",
-    },
-    danger: {
-      backgroundColor: "var(--jm-status-danger)",
-      color: "#ffffff",
-      borderColor: "transparent",
-    },
+  const classByVariant: Record<ActionButtonVariant, string> = {
+    primary:
+      "border-transparent bg-[var(--jm-primary)] text-[var(--jm-text-inverse)] hover:bg-[var(--jm-primary-hover)]",
+    secondary:
+      "border-[var(--jm-border-subtle)] bg-[var(--jm-bg-almond)] text-[var(--jm-text-primary)] hover:bg-[#e7d4be]",
+    outline:
+      "border-[var(--jm-border-strong)] bg-[var(--jm-surface)] text-[var(--jm-text-primary)] hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]",
+    ghost:
+      "border-transparent bg-transparent text-[var(--jm-text-primary)] hover:bg-[#f4e9dc]",
+    danger:
+      "border-transparent bg-[var(--jm-status-danger)] text-white hover:bg-[#7d1b20]",
   };
 
   const effectiveLoading = isLoading || state === "loading";
@@ -112,8 +97,7 @@ export function ActionButton({
       onClick={handleClick}
       className={`inline-flex max-w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full border font-semibold transition-all duration-150 ${
         HEIGHT_CLASS[size]
-      } ${isDisabled ? "cursor-not-allowed opacity-55" : "cursor-pointer hover:opacity-95 active:scale-[0.99]"} ${className}`}
-      style={styleByVariant[variant]}
+      } ${classByVariant[variant]} ${isDisabled ? "cursor-not-allowed opacity-55" : "cursor-pointer active:scale-[0.99]"} ${className}`}
     >
       {effectiveLoading && <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />}
       {!effectiveLoading && state === "success" && (

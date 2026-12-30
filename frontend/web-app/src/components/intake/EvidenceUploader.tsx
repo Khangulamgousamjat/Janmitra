@@ -178,12 +178,7 @@ export function EvidenceUploader({
           type="button"
           disabled={disabled || uploading}
           onClick={() => inputRef.current?.click()}
-          className="mt-3 inline-flex min-h-10 items-center rounded-full border px-4 text-xs font-bold transition-colors hover:bg-[#f4e9dc] disabled:opacity-60"
-          style={{
-            backgroundColor: "var(--jm-surface)",
-            borderColor: "var(--jm-primary)",
-            color: "var(--jm-primary)",
-          }}
+          className="mt-3 inline-flex min-h-10 items-center rounded-full border border-[var(--jm-primary)] bg-[var(--jm-surface)] px-4 text-xs font-bold text-[var(--jm-primary)] transition-colors hover:bg-[#f4e9dc] disabled:opacity-60"
         >
           {uploading ? u.uploading : u.chooseFiles}
         </button>

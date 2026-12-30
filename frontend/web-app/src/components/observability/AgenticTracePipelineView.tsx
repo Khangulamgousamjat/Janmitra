@@ -141,12 +141,7 @@ export function AgenticTracePipelineView({
             <button
               type="button"
               onClick={onCopyPublicLink}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold hover:bg-[#f4e9dc]"
-              style={{
-                backgroundColor: "var(--jm-surface)",
-                borderColor: "var(--jm-border-strong)",
-                color: "var(--jm-text-primary)",
-              }}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[var(--jm-border-strong)] bg-[var(--jm-surface)] px-3.5 text-xs font-bold text-[var(--jm-text-primary)] transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]"
             >
               <Copy className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Copy Trace Link</span>
@@ -381,16 +376,20 @@ export function AgenticTracePipelineView({
                   <span>{trace.ai_actor_log.actor}</span>
                 </span>
               </div>
-              <pre
-                className="overflow-x-auto rounded-xl border p-3 font-mono text-[11px] leading-relaxed"
+              <div
+                className="overflow-hidden rounded-xl border"
                 style={{
                   backgroundColor: "var(--jm-bg-cream)",
                   borderColor: "var(--jm-border-subtle)",
-                  color: "var(--jm-text-primary)",
                 }}
               >
-                {JSON.stringify(trace.ai_actor_log, null, 2)}
-              </pre>
+                <pre
+                  className="jm-shutter-scroll overflow-x-auto p-3 font-mono text-[11px] leading-relaxed"
+                  style={{ color: "var(--jm-text-primary)" }}
+                >
+                  {JSON.stringify(trace.ai_actor_log, null, 2)}
+                </pre>
+              </div>
             </div>
           )}
 

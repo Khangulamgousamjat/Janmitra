@@ -1,6 +1,7 @@
 "use client";
 
 import { Phone } from "lucide-react";
+import { ShutterSelect } from "@/components/ui/ShutterSelect";
 import { StateComboBox } from "@/components/ui/StateComboBox";
 import type { PublicDepartment } from "@/lib/publicApi";
 import type { JurisdictionOption } from "@/lib/intakeApi";
@@ -176,19 +177,21 @@ export function OfficerAssignmentFields({
             <span className={`block ${labelCls}`} style={{ color: "var(--jm-text-secondary)" }}>
               District / Taluka (Official Scope)
             </span>
-            <select
+            <ShutterSelect
+              fullWidth
+              size={compact ? "sm" : "md"}
               value={value.jurisdiction_code}
-              onChange={(e) => onChange({ jurisdiction_code: e.target.value })}
-              className={inputCls}
-              style={{ borderColor: "var(--jm-border-strong)" }}
-            >
-              <option value="">All / Custom Area</option>
-              {areaOptions.map((j) => (
-                <option key={j.code} value={j.code}>
-                  {j.name} ({j.type.charAt(0) + j.type.slice(1).toLowerCase()})
-                </option>
-              ))}
-            </select>
+              onChange={(v) => onChange({ jurisdiction_code: v })}
+              ariaLabel="District or Taluka"
+              placeholder="All / Custom Area"
+              options={[
+                { value: "", label: "All / Custom Area" },
+                ...areaOptions.map((j) => ({
+                  value: j.code,
+                  label: `${j.name} (${j.type.charAt(0) + j.type.slice(1).toLowerCase()})`,
+                })),
+              ]}
+            />
           </label>
         )}
 
@@ -214,19 +217,21 @@ export function OfficerAssignmentFields({
             <span className={`block ${labelCls}`} style={{ color: "var(--jm-text-secondary)" }}>
               Assigned Department
             </span>
-            <select
+            <ShutterSelect
+              fullWidth
+              size={compact ? "sm" : "md"}
               value={value.department_id}
-              onChange={(e) => onChange({ department_id: e.target.value })}
-              className={inputCls}
-              style={{ borderColor: "var(--jm-border-strong)" }}
-            >
-              <option value="">All Departments</option>
-              {departments.map((d) => (
-                <option key={d.department_id} value={d.department_id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => onChange({ department_id: v })}
+              ariaLabel="Assigned Department"
+              placeholder="All Departments"
+              options={[
+                { value: "", label: "All Departments" },
+                ...departments.map((d) => ({
+                  value: d.department_id,
+                  label: d.name,
+                })),
+              ]}
+            />
           </label>
         )}
 

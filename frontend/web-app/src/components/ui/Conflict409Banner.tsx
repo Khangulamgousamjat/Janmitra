@@ -39,16 +39,20 @@ export function Conflict409Banner({ unsavedDraftCopy, onReloadLatest }: Conflict
         </ActionButton>
       </div>
       {unsavedDraftCopy && (
-        <pre
-          className="mt-3 max-h-28 overflow-auto whitespace-pre-wrap rounded-lg border p-2.5 font-sans text-xs select-all"
+        <div
+          className="mt-3 overflow-hidden rounded-lg border"
           style={{
             backgroundColor: "var(--jm-surface)",
             borderColor: "var(--jm-border-subtle)",
-            color: "var(--jm-text-primary)",
           }}
         >
-          {unsavedDraftCopy}
-        </pre>
+          <pre
+            className="jm-shutter-scroll max-h-28 overflow-auto whitespace-pre-wrap p-2.5 font-sans text-xs select-all"
+            style={{ color: "var(--jm-text-primary)" }}
+          >
+            {unsavedDraftCopy}
+          </pre>
+        </div>
       )}
     </div>
   );

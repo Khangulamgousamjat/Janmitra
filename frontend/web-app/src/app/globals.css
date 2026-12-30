@@ -166,7 +166,7 @@ select:focus-visible {
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--jm-bg-cream);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -176,6 +176,40 @@ select:focus-visible {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--jm-primary);
+}
+
+/* Inner scrollbar for rounded shutters, dropdowns, sidebars & modals (never pokes past border-radius!) */
+.jm-shutter-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--jm-border-strong) transparent;
+}
+
+.jm-shutter-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.jm-shutter-scroll::-webkit-scrollbar-track {
+  background: transparent;
+  margin-block: 6px;
+}
+
+.jm-shutter-scroll::-webkit-scrollbar-thumb {
+  background: var(--jm-border-strong);
+  border-radius: 9999px;
+}
+
+.jm-shutter-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--jm-primary);
+}
+
+/* Unified JanMitra shutter dropdown panel (matches LanguageShutterDropdown everywhere) */
+.jm-shutter-panel {
+  background-color: var(--jm-surface);
+  border: 1px solid var(--jm-border-subtle);
+  border-radius: 12px;
+  box-shadow: var(--jm-shadow-md);
+  overflow: hidden;
 }
 
 /* Shimmer skeleton (#F4E9DC <-> #FAF4EC, 1.4s infinite) */

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { ActionButton } from "@/components/ui/ActionButton";
+import { ShutterSelect } from "@/components/ui/ShutterSelect";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import {
   fetchCasePolicyRequirements,
@@ -124,30 +125,30 @@ export function DynamicFollowUpCard({
                     <p className="text-[11px] font-semibold text-amber-800">{spec.error}</p>
                   )}
                   {spec.type === "boolean" ? (
-                    <select
+                    <ShutterSelect
+                      fullWidth
                       value={val}
-                      onChange={(e) => setDraft((p) => ({ ...p, [spec.field_id]: e.target.value }))}
-                      className="min-h-10 w-full rounded-xl border px-3 text-sm"
-                      style={{ borderColor: "var(--jm-border-strong)" }}
-                    >
-                      <option value="">Select…</option>
-                      <option value="true">Yes</option>
-                      <option value="false">No</option>
-                    </select>
+                      onChange={(v) => setDraft((p) => ({ ...p, [spec.field_id]: v }))}
+                      ariaLabel={spec.prompt}
+                      placeholder="Select…"
+                      options={[
+                        { value: "", label: "Select…" },
+                        { value: "true", label: "Yes" },
+                        { value: "false", label: "No" },
+                      ]}
+                    />
                   ) : spec.type === "enum" ? (
-                    <select
+                    <ShutterSelect
+                      fullWidth
                       value={val}
-                      onChange={(e) => setDraft((p) => ({ ...p, [spec.field_id]: e.target.value }))}
-                      className="min-h-10 w-full rounded-xl border px-3 text-sm"
-                      style={{ borderColor: "var(--jm-border-strong)" }}
-                    >
-                      <option value="">Select…</option>
-                      {opts.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => setDraft((p) => ({ ...p, [spec.field_id]: v }))}
+                      ariaLabel={spec.prompt}
+                      placeholder="Select…"
+                      options={[
+                        { value: "", label: "Select…" },
+                        ...opts.map((opt) => ({ value: opt, label: opt })),
+                      ]}
+                    />
                   ) : (
                     <input
                       type={spec.type === "integer" ? "number" : "text"}

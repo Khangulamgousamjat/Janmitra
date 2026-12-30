@@ -230,8 +230,7 @@ export default function LocalInsightsPage() {
                         <Link
                           key={m.public_reference}
                           href={`/admin/local/grievances/${encodeURIComponent(m.public_reference)}`}
-                          className="rounded-lg border px-2.5 py-1 font-mono font-semibold hover:bg-white"
-                          style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+                          className="rounded-lg border border-[var(--jm-border-subtle)] bg-[var(--jm-surface)] px-2.5 py-1 font-mono font-semibold transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]"
                         >
                           {m.public_reference} · {m.status.replace(/_/g, " ")}
                         </Link>

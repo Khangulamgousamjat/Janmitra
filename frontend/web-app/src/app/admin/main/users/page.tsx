@@ -13,6 +13,7 @@ import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { PasswordInput } from "@/components/ui/PasswordInput";
+import { ShutterSelect } from "@/components/ui/ShutterSelect";
 import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
@@ -199,17 +200,17 @@ export default function MainUsersPage() {
                 className="min-h-10 rounded-xl border px-3 text-sm"
                 style={{ borderColor: "var(--jm-border-strong)" }}
               />
-              <select
+              <ShutterSelect
+                fullWidth
                 value={roleCode}
-                onChange={(e) => setRoleCode(e.target.value)}
-                aria-label="Account role"
-                className="min-h-10 rounded-xl border px-3 text-sm"
-                style={{ borderColor: "var(--jm-border-strong)", backgroundColor: "var(--jm-surface)" }}
-              >
-                <option value="state_admin">State Admin</option>
-                <option value="district_municipal_admin">District Municipal Admin</option>
-                <option value="citizen">Citizen</option>
-              </select>
+                onChange={setRoleCode}
+                ariaLabel="Account role"
+                options={[
+                  { value: "state_admin", label: "State Admin" },
+                  { value: "district_municipal_admin", label: "District Municipal Admin" },
+                  { value: "citizen", label: "Citizen" },
+                ]}
+              />
             </div>
             <PasswordInput
               label="Initial Password"
@@ -283,13 +284,19 @@ export default function MainUsersPage() {
               className="min-h-10 min-w-[200px] flex-1 rounded-xl border px-3 text-sm"
               style={{ borderColor: "var(--jm-border-strong)", backgroundColor: "var(--jm-surface)" }}
             />
-            <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label="Filter by role" className="min-h-10 rounded-xl border px-3 text-sm" style={{ borderColor: "var(--jm-border-strong)", backgroundColor: "var(--jm-surface)" }}>
-              <option value="all">All Roles</option>
-              <option value="citizen">Citizen</option>
-              <option value="district_municipal_admin">District Municipal Admin</option>
-              <option value="state_admin">State Admin</option>
-              <option value="developer_main_admin">Developer Main Admin</option>
-            </select>
+            <ShutterSelect
+              value={roleFilter}
+              onChange={setRoleFilter}
+              ariaLabel="Filter by role"
+              menuMinWidth={210}
+              options={[
+                { value: "all", label: "All Roles" },
+                { value: "citizen", label: "Citizen" },
+                { value: "district_municipal_admin", label: "District Municipal Admin" },
+                { value: "state_admin", label: "State Admin" },
+                { value: "developer_main_admin", label: "Developer Main Admin" },
+              ]}
+            />
           </div>
 
           <ul className="space-y-3">
@@ -398,8 +405,7 @@ export default function MainUsersPage() {
                               });
                             }
                           }}
-                          className="inline-flex min-h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-xs font-bold hover:bg-[#f4e9dc]"
-                          style={{ borderColor: "var(--jm-primary)", color: "var(--jm-primary)" }}
+                          className="inline-flex min-h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--jm-primary)] bg-white px-3 text-xs font-bold text-[var(--jm-primary)] transition-colors hover:bg-[#f4e9dc]"
                         >
                           <Pencil className="h-3 w-3" aria-hidden="true" />
                           <span>Edit Area &amp; Work</span>
@@ -541,11 +547,18 @@ export default function MainUsersPage() {
 
                   {roleEditFor === u.id && (
                     <div className="flex flex-wrap items-center gap-2 rounded-xl border p-3 text-xs" style={{ backgroundColor: "var(--jm-bg-almond)", borderColor: "var(--jm-border-subtle)" }}>
-                      <select value={targetRole} onChange={(e) => setTargetRole(e.target.value)} aria-label="New role" className="min-h-9 rounded-lg border px-2 text-xs" style={{ borderColor: "var(--jm-border-strong)", backgroundColor: "var(--jm-surface)" }}>
-                        <option value="citizen">Citizen</option>
-                        <option value="district_municipal_admin">District Municipal Admin</option>
-                        <option value="state_admin">State Admin</option>
-                      </select>
+                      <ShutterSelect
+                        size="sm"
+                        value={targetRole}
+                        onChange={setTargetRole}
+                        ariaLabel="New role"
+                        menuMinWidth={200}
+                        options={[
+                          { value: "citizen", label: "Citizen" },
+                          { value: "district_municipal_admin", label: "District Municipal Admin" },
+                          { value: "state_admin", label: "State Admin" },
+                        ]}
+                      />
                       <input type="text" value={roleReason} onChange={(e) => setRoleReason(e.target.value)} placeholder="Reason for role change (min 3 chars)…" className="min-h-9 min-w-[180px] flex-1 rounded-lg border px-2.5 text-xs" style={{ borderColor: "var(--jm-border-strong)", backgroundColor: "var(--jm-surface)" }} />
                       <ActionButton
                         size="sm"

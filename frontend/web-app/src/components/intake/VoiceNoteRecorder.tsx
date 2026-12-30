@@ -456,14 +456,13 @@ export function VoiceNoteRecorder({
           disabled={busy}
           onClick={() => (recording ? stopRecording() : void startRecording())}
           aria-label={recording ? copy.listening : copy.idle}
-          className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-bold transition-colors hover:bg-[#f4e9dc] disabled:opacity-60 ${
+          className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-bold transition-colors disabled:opacity-60 ${
             compact ? "min-h-12 px-4 text-sm" : "min-h-9 px-3.5 text-xs"
+          } ${
+            recording
+              ? "border-[var(--jm-status-danger)] bg-[var(--jm-status-danger-bg)] text-[var(--jm-status-danger)] hover:opacity-90"
+              : "border-[var(--jm-border-strong)] bg-[var(--jm-surface)] text-[var(--jm-primary)] hover:bg-[#f4e9dc]"
           }`}
-          style={{
-            backgroundColor: recording ? "var(--jm-status-danger-bg)" : "var(--jm-surface)",
-            borderColor: recording ? "var(--jm-status-danger)" : "var(--jm-border-strong)",
-            color: recording ? "var(--jm-status-danger)" : "var(--jm-primary)",
-          }}
         >
           {recording && (
             <span

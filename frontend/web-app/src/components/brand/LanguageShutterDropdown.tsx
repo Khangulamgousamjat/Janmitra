@@ -81,12 +81,9 @@ export function LanguageShutterDropdown() {
         <ul
           role="listbox"
           aria-label={t.languageMenuLabel}
-          className={`jm-shutter-open absolute ${alignLeft ? "left-0" : "right-0"} mt-2 min-w-[160px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border p-1`}
+          className={`jm-shutter-panel jm-shutter-open jm-shutter-scroll absolute ${alignLeft ? "left-0" : "right-0"} mt-2 min-w-[160px] max-w-[calc(100vw-1.5rem)] p-1`}
           style={{
             zIndex: "var(--jm-z-dropdown)",
-            backgroundColor: "var(--jm-surface)",
-            borderColor: "var(--jm-border-subtle)",
-            boxShadow: "var(--jm-shadow-md)",
           }}
         >
           {SUPPORTED_LOCALES.map((item) => {
@@ -102,11 +99,11 @@ export function LanguageShutterDropdown() {
                     setLocale(item.code);
                     setOpen(false);
                   }}
-                  className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold transition-colors duration-150"
-                  style={{
-                    backgroundColor: selected ? "var(--jm-bg-ginger-cream)" : "transparent",
-                    color: selected ? "var(--jm-primary)" : "var(--jm-text-primary)",
-                  }}
+                  className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold transition-colors duration-100 ${
+                    selected
+                      ? "bg-[var(--jm-bg-ginger-cream)] text-[var(--jm-primary)]"
+                      : "bg-transparent text-[var(--jm-text-primary)] hover:bg-[#f4e9dc]"
+                  }`}
                 >
                   <span className="whitespace-nowrap">{item.label}</span>
                   {selected && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}

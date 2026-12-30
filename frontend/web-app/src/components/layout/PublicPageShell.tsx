@@ -83,12 +83,7 @@ export function PublicPageShell({
       >
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors hover:bg-[#f4e9dc]"
-          style={{
-            backgroundColor: "var(--jm-surface)",
-            borderColor: "var(--jm-border-subtle)",
-            color: "var(--jm-primary)",
-          }}
+          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--jm-border-subtle)] bg-[var(--jm-surface)] px-3.5 py-1.5 text-xs font-bold text-[var(--jm-primary)] transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           <span lang={locale}>{c.backToHome}</span>

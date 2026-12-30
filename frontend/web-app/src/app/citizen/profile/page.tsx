@@ -8,6 +8,7 @@ import { PublicPageShell } from "@/components/layout/PublicPageShell";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
+import { ShutterSelect } from "@/components/ui/ShutterSelect";
 import {
   fetchProfileMe,
   linkGuestGrievance,
@@ -161,17 +162,19 @@ export default function CitizenProfilePage() {
             <label htmlFor="prof-lang" lang={locale} className="block text-sm font-semibold">
               {c.langLabel}
             </label>
-            <select
+            <ShutterSelect
               id="prof-lang"
+              fullWidth
+              size="lg"
               value={lang}
-              onChange={(e) => setLang(e.target.value as "en" | "hi" | "mr")}
-              className="min-h-11 w-full rounded-xl border px-3 text-sm"
-              style={{ borderColor: "var(--jm-border-strong)" }}
-            >
-              <option value="en">English</option>
-              <option value="hi">हिंदी (Hindi)</option>
-              <option value="mr">मराठी (Marathi)</option>
-            </select>
+              onChange={(v) => setLang(v as "en" | "hi" | "mr")}
+              ariaLabel={c.langLabel}
+              options={[
+                { value: "en", label: "English" },
+                { value: "hi", label: "हिंदी (Hindi)" },
+                { value: "mr", label: "मराठी (Marathi)" },
+              ]}
+            />
           </div>
         </div>
         <p lang={locale} className="text-xs" style={{ color: "var(--jm-text-muted)" }}>

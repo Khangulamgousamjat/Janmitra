@@ -7,6 +7,7 @@ import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
+import { ShutterSelect } from "@/components/ui/ShutterSelect";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
@@ -397,12 +398,19 @@ export default function MainConfigPage() {
                       <span>SLA days</span>
                       <input type="number" min={1} max={365} value={polSla} onChange={(e) => setPolSla(Number(e.target.value))} className="w-20 rounded-lg border px-2 py-1" style={{ borderColor: "var(--jm-border-strong)", backgroundColor: "var(--jm-surface)" }} />
                     </label>
-                    <select value={polPriority} onChange={(e) => setPolPriority(e.target.value)} aria-label="Default priority" className="rounded-lg border px-2 py-1" style={{ borderColor: "var(--jm-border-strong)", backgroundColor: "var(--jm-surface)" }}>
-                      <option value="LOW">LOW</option>
-                      <option value="MEDIUM">MEDIUM</option>
-                      <option value="HIGH">HIGH</option>
-                      <option value="CRITICAL">CRITICAL</option>
-                    </select>
+                    <ShutterSelect
+                      size="xs"
+                      value={polPriority}
+                      onChange={setPolPriority}
+                      ariaLabel="Default priority"
+                      menuMinWidth={136}
+                      options={[
+                        { value: "LOW", label: "LOW" },
+                        { value: "MEDIUM", label: "MEDIUM" },
+                        { value: "HIGH", label: "HIGH" },
+                        { value: "CRITICAL", label: "CRITICAL" },
+                      ]}
+                    />
                     <label className="inline-flex items-center gap-1.5 font-semibold">
                       <input type="checkbox" checked={polSensitive} disabled={target.sensitive} onChange={(e) => setPolSensitive(e.target.checked)} />
                       <span>Sensitive</span>

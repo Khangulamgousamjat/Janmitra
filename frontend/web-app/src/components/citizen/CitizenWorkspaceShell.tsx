@@ -112,15 +112,11 @@ export function CitizenWorkspaceShell({
               key={s.label}
               href="/citizen/grievances"
               onClick={() => setDrawerOpen(false)}
-              className={`rounded-xl border px-2.5 py-2 transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc] ${
+              className={`rounded-xl border border-[var(--jm-border-subtle)] bg-[var(--jm-bg-cream)] px-2.5 py-2 transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc] ${
                 s.full
                   ? "col-span-2 flex items-baseline justify-between gap-2"
                   : "flex flex-col"
               }`}
-              style={{
-                backgroundColor: "var(--jm-bg-cream)",
-                borderColor: "var(--jm-border-subtle)",
-              }}
             >
               <span
                 className="tabular-nums font-display text-base font-extrabold leading-tight"
@@ -151,11 +147,11 @@ export function CitizenWorkspaceShell({
             key={item.href}
             href={item.href}
             onClick={() => setDrawerOpen(false)}
-            className="flex min-h-11 items-center gap-2.5 rounded-xl px-3.5 text-sm font-semibold transition-colors"
-            style={{
-              backgroundColor: active ? "var(--jm-primary)" : "transparent",
-              color: active ? "#ffffff" : "var(--jm-text-primary)",
-            }}
+            className={`flex min-h-11 items-center gap-2.5 rounded-xl px-3.5 text-sm font-semibold transition-colors ${
+              active
+                ? "bg-[var(--jm-primary)] text-white hover:bg-[var(--jm-primary-hover)]"
+                : "bg-transparent text-[var(--jm-text-primary)] hover:bg-[#f4e9dc]"
+            }`}
           >
             <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{item.label}</span>
@@ -184,7 +180,7 @@ export function CitizenWorkspaceShell({
           </span>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-0.5">
+        <div className="jm-shutter-scroll min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
           {renderStats()}
           {renderLinks()}
         </div>
@@ -214,7 +210,7 @@ export function CitizenWorkspaceShell({
       {drawerOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="w-[272px] space-y-4 overflow-y-auto border-r p-4"
+            className="jm-shutter-scroll w-[272px] space-y-4 overflow-y-auto border-r p-4"
             style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
           >
             <div className="flex items-center justify-between">

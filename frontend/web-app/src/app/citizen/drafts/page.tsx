@@ -126,8 +126,7 @@ export default function CitizenDraftsPage() {
               <div className="flex flex-wrap gap-2">
                 <Link
                   href={`/submit?draftId=${encodeURIComponent(d.id)}`}
-                  className="inline-flex min-h-9 items-center rounded-full border px-4 text-xs font-bold hover:bg-[#f4e9dc]"
-                  style={{ borderColor: "var(--jm-primary)", color: "var(--jm-primary)" }}
+                  className="inline-flex min-h-9 items-center rounded-full border border-[var(--jm-primary)] bg-white px-4 text-xs font-bold text-[var(--jm-primary)] transition-colors hover:bg-[#f4e9dc]"
                 >
                   Resume
                 </Link>

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { EmptyState, SkeletonCard } from "@/components/state/DefensiveStates";
+import { ShutterSelect } from "@/components/ui/ShutterSelect";
 import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { formatStatusLabel } from "@/lib/formatLabels";
@@ -180,53 +181,49 @@ export function GrievanceDirectoryPage({
             />
           </div>
 
-          <select
-            aria-label="Filter by status"
+          <ShutterSelect
+            ariaLabel="Filter by status"
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            className="min-h-10 rounded-xl border bg-white px-3 text-sm font-semibold"
-            style={{ borderColor: "var(--jm-border-strong)" }}
-          >
-            <option value="">All Statuses</option>
-            <option value="SUBMITTED">Submitted</option>
-            <option value="PENDING_OFFICER_REVIEW">Pending Review</option>
-            <option value="ASSIGNED">Assigned</option>
-            <option value="IN_PROGRESS">In Progress</option>
-            <option value="RESOLVED">Resolved</option>
-            <option value="REOPENED">Reopened (Disputed)</option>
-            <option value="REJECTED">Rejected</option>
-            <option value="CLOSED">Closed</option>
-          </select>
+            onChange={setStatus}
+            menuMinWidth={190}
+            options={[
+              { value: "", label: "All Statuses" },
+              { value: "SUBMITTED", label: "Submitted" },
+              { value: "PENDING_OFFICER_REVIEW", label: "Pending Review" },
+              { value: "ASSIGNED", label: "Assigned" },
+              { value: "IN_PROGRESS", label: "In Progress" },
+              { value: "RESOLVED", label: "Resolved" },
+              { value: "REOPENED", label: "Reopened (Disputed)" },
+              { value: "REJECTED", label: "Rejected" },
+              { value: "CLOSED", label: "Closed" },
+            ]}
+          />
 
-          <select
-            aria-label="Filter by priority"
+          <ShutterSelect
+            ariaLabel="Filter by priority"
             value={priority}
-            onChange={(e) => setPriority(e.target.value)}
-            className="min-h-10 rounded-xl border bg-white px-3 text-sm font-semibold"
-            style={{ borderColor: "var(--jm-border-strong)" }}
-          >
-            <option value="">All Priorities</option>
-            <option value="CRITICAL">Critical</option>
-            <option value="HIGH">High</option>
-            <option value="MEDIUM">Medium</option>
-            <option value="LOW">Low</option>
-          </select>
+            onChange={setPriority}
+            menuMinWidth={150}
+            options={[
+              { value: "", label: "All Priorities" },
+              { value: "CRITICAL", label: "Critical" },
+              { value: "HIGH", label: "High" },
+              { value: "MEDIUM", label: "Medium" },
+              { value: "LOW", label: "Low" },
+            ]}
+          />
 
           {departmentOptions.length > 1 && (
-            <select
-              aria-label="Filter by department"
+            <ShutterSelect
+              ariaLabel="Filter by department"
               value={departmentFilter}
-              onChange={(e) => setDepartmentFilter(e.target.value)}
-              className="min-h-10 rounded-xl border bg-white px-3 text-sm font-semibold"
-              style={{ borderColor: "var(--jm-border-strong)" }}
-            >
-              <option value="">All Departments</option>
-              {departmentOptions.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+              onChange={setDepartmentFilter}
+              menuMinWidth={210}
+              options={[
+                { value: "", label: "All Departments" },
+                ...departmentOptions.map((d) => ({ value: d, label: d })),
+              ]}
+            />
           )}
         </div>
 
@@ -365,8 +362,7 @@ export function GrievanceDirectoryPage({
                   </div>
 
                   <span
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full border bg-white px-3 py-1 text-xs font-bold transition-colors group-hover:bg-[var(--jm-primary)] group-hover:text-white"
-                    style={{ borderColor: "var(--jm-primary)", color: "var(--jm-primary)" }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--jm-primary)] bg-white px-3 py-1 text-xs font-bold text-[var(--jm-primary)] transition-colors group-hover:bg-[var(--jm-primary)] group-hover:text-white"
                   >
                     <span>Open Case</span>
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

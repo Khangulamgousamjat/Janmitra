@@ -230,16 +230,20 @@ export default function MainAuditPage() {
                     </div>
                     <p style={{ color: "var(--jm-text-muted)" }}>{formatEventLabel(r.entity_type)} · {r.entity_id}{r.reason ? ` — ${r.reason}` : ""}</p>
                     {isAi && r.ai_actor_log && (
-                      <pre
-                        className="overflow-x-auto rounded-xl border p-2.5 font-mono text-[11px] leading-relaxed"
+                      <div
+                        className="overflow-hidden rounded-xl border"
                         style={{
                           backgroundColor: "var(--jm-bg-cream)",
                           borderColor: "var(--jm-border-subtle)",
-                          color: "var(--jm-text-primary)",
                         }}
                       >
-                        {JSON.stringify(r.ai_actor_log, null, 2)}
-                      </pre>
+                        <pre
+                          className="jm-shutter-scroll overflow-x-auto p-2.5 font-mono text-[11px] leading-relaxed"
+                          style={{ color: "var(--jm-text-primary)" }}
+                        >
+                          {JSON.stringify(r.ai_actor_log, null, 2)}
+                        </pre>
+                      </div>
                     )}
                   </li>
                 );

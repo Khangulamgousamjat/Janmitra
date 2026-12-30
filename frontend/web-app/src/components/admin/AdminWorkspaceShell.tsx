@@ -208,11 +208,11 @@ export function AdminWorkspaceShell({
             <Link
               href={item.href}
               onClick={() => setDrawerOpen(false)}
-              className="flex min-h-10 items-center gap-2.5 rounded-xl px-3 text-[13px] font-semibold transition-colors hover:bg-[#f4e9dc]"
-              style={{
-                backgroundColor: active ? "var(--jm-primary)" : "transparent",
-                color: active ? "#ffffff" : "var(--jm-text-primary)",
-              }}
+              className={`flex min-h-10 items-center gap-2.5 rounded-xl px-3 text-[13px] font-semibold transition-colors ${
+                active
+                  ? "bg-[var(--jm-primary)] text-white hover:bg-[var(--jm-primary-hover)]"
+                  : "bg-transparent text-[var(--jm-text-primary)] hover:bg-[#f4e9dc]"
+              }`}
             >
               <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="leading-tight">{item.label}</span>
@@ -341,7 +341,7 @@ function statToneBorder(tone?: SidebarStatItem["tone"], isNonZero = true): strin
           </span>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+        <div className="jm-shutter-scroll min-h-0 flex-1 overflow-y-auto pr-1">
           {renderLinks()}
         </div>
 
@@ -369,7 +369,7 @@ function statToneBorder(tone?: SidebarStatItem["tone"], isNonZero = true): strin
       {/* Mobile drawer */}
       {drawerOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="w-[280px] space-y-4 overflow-y-auto border-r p-4" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
+          <div className="jm-shutter-scroll w-[280px] space-y-4 overflow-y-auto border-r p-4" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
             <div className="flex items-center justify-between">
               <JanMitraLogo compact />
               <button type="button" aria-label="Close sidebar" onClick={() => setDrawerOpen(false)}>

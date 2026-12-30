@@ -6,6 +6,7 @@ import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
+import { ShutterSelect } from "@/components/ui/ShutterSelect";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
@@ -89,29 +90,40 @@ export default function MainRbacPage() {
           <section className="space-y-3 rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-primary)" }}>
             <h2 className="font-display text-base font-bold">Grant / Revoke User Permission Override</h2>
             <div className="grid gap-3 sm:grid-cols-3">
-              <select
+              <ShutterSelect
+                fullWidth
                 value={userId}
-                onChange={(e) => setUserId(e.target.value)}
-                aria-label="Target user"
-                className="min-h-10 rounded-xl border px-3 text-sm"
-                style={{ borderColor: "var(--jm-border-strong)", backgroundColor: "var(--jm-surface)" }}
-              >
-                <option value="">Select user…</option>
-                {userOptions.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.display_name} ({formatRoleLabel(u.role_code)})
-                  </option>
-                ))}
-              </select>
-              <select value={permCode} onChange={(e) => setPermCode(e.target.value)} aria-label="Permission code" className="min-h-10 rounded-xl border px-3 text-sm" style={{ borderColor: "var(--jm-border-strong)", backgroundColor: "var(--jm-surface)" }}>
-                {data.permissions.map((p) => (
-                  <option key={p.code} value={p.code}>{p.code}</option>
-                ))}
-              </select>
-              <select value={granted ? "grant" : "revoke"} onChange={(e) => setGranted(e.target.value === "grant")} aria-label="Override action" className="min-h-10 rounded-xl border px-3 text-sm" style={{ borderColor: "var(--jm-border-strong)", backgroundColor: "var(--jm-surface)" }}>
-                <option value="grant">Grant flag</option>
-                <option value="revoke">Revoke flag</option>
-              </select>
+                onChange={setUserId}
+                ariaLabel="Target user"
+                placeholder="Select user…"
+                options={[
+                  { value: "", label: "Select user…" },
+                  ...userOptions.map((u) => ({
+                    value: u.id,
+                    label: `${u.display_name} (${formatRoleLabel(u.role_code)})`,
+                  })),
+                ]}
+              />
+              <ShutterSelect
+                fullWidth
+                value={permCode}
+                onChange={setPermCode}
+                ariaLabel="Permission code"
+                options={data.permissions.map((p) => ({
+                  value: p.code,
+                  label: p.code,
+                }))}
+              />
+              <ShutterSelect
+                fullWidth
+                value={granted ? "grant" : "revoke"}
+                onChange={(v) => setGranted(v === "grant")}
+                ariaLabel="Override action"
+                options={[
+                  { value: "grant", label: "Grant flag" },
+                  { value: "revoke", label: "Revoke flag" },
+                ]}
+              />
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <input type="text" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Audit reason (min 5 chars)…" className="min-h-10 min-w-[220px] flex-1 rounded-xl border px-3 text-sm" style={{ borderColor: "var(--jm-border-strong)" }} />

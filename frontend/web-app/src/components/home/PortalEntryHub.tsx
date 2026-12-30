@@ -139,12 +139,7 @@ export function PortalEntryHub() {
           <Link
             href="/login"
             lang={locale}
-            className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border px-5 text-sm font-semibold transition-colors hover:bg-[#f4e9dc]"
-            style={{
-              backgroundColor: "var(--jm-surface)",
-              borderColor: "var(--jm-border-strong)",
-              color: "var(--jm-text-primary)",
-            }}
+            className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-[var(--jm-border-strong)] bg-[var(--jm-surface)] px-5 text-sm font-semibold text-[var(--jm-text-primary)] transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]"
           >
             <span>{c.citizenBtn}</span>
             <ArrowUpRight className="h-4 w-4" aria-hidden="true" />

@@ -242,8 +242,7 @@ export default function StateLocalAdminsPage() {
                             });
                           }
                         }}
-                        className="inline-flex min-h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-xs font-bold hover:bg-[#f4e9dc]"
-                        style={{ borderColor: "var(--jm-primary)", color: "var(--jm-primary)" }}
+                        className="inline-flex min-h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--jm-primary)] bg-white px-3 text-xs font-bold text-[var(--jm-primary)] transition-colors hover:bg-[#f4e9dc]"
                       >
                         <Pencil className="h-3 w-3" aria-hidden="true" />
                         <span>Edit Area &amp; Work</span>

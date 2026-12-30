@@ -16,6 +16,7 @@ import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
+import { ShutterSelect } from "@/components/ui/ShutterSelect";
 import { apiRequest } from "@/lib/apiClient";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { formatStatusLabel } from "@/lib/formatLabels";
@@ -433,16 +434,17 @@ export default function PolicyLivePage() {
             Read-only simulation across all 8,000 supplied rows for V2, V3, or V4 without cluttering live citizen queues.
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <select
+            <ShutterSelect
               value={batchVersion}
-              onChange={(e) => setBatchVersion(e.target.value)}
-              className="min-h-10 rounded-xl border px-3 text-sm"
-              style={{ borderColor: "var(--jm-border-strong)" }}
-            >
-              <option value="V2">V2 (8,000 cases)</option>
-              <option value="V3">V3 (8,000 cases)</option>
-              <option value="V4">V4 (8,000 cases)</option>
-            </select>
+              onChange={setBatchVersion}
+              ariaLabel="Batch verification version"
+              menuMinWidth={190}
+              options={[
+                { value: "V2", label: "V2 (8,000 cases)" },
+                { value: "V3", label: "V3 (8,000 cases)" },
+                { value: "V4", label: "V4 (8,000 cases)" },
+              ]}
+            />
             <label className="flex items-center gap-1.5 text-xs font-semibold">
               <input
                 type="checkbox"

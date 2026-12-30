@@ -106,7 +106,7 @@ export function FooterBar() {
       >
         {policyDoc && (
           <div className="flex min-h-0 flex-1 flex-col">
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 text-sm">
+            <div className="jm-shutter-scroll min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 text-sm">
               <div
                 className="flex flex-wrap items-center justify-between gap-2 text-xs"
                 style={{ color: "var(--jm-text-muted)" }}

@@ -180,7 +180,7 @@ export function SiteHeader() {
               boxShadow: "var(--jm-shadow-lg)",
             }}
           >
-            <div className="space-y-5 overflow-y-auto">
+            <div className="jm-shutter-scroll space-y-5 overflow-y-auto pr-1">
               <div
                 className="flex items-center justify-between border-b pb-3"
                 style={{ borderColor: "var(--jm-border-subtle)" }}
