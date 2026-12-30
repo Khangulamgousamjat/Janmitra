@@ -13,7 +13,7 @@ import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { PasswordInput } from "@/components/ui/PasswordInput";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { formatStatusLabel } from "@/lib/formatLabels";
@@ -48,9 +48,15 @@ export default function StateLocalAdminsPage() {
     () => null,
   );
   const isVerifiedStaff = isStaffRole(sessionPreview?.role);
-  const [items, setItems] = useState<LocalAdminRow[]>([]);
-  const [perms, setPerms] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<LocalAdminRow[]>(
+    () =>
+      peekApiCache<{ items: LocalAdminRow[] }>("/api/v1/admin/state/local-admins")?.data?.items ??
+      [],
+  );
+  const perms = sessionPreview?.permissions ?? [];
+  const [loading, setLoading] = useState(
+    () => !peekApiCache<{ items: LocalAdminRow[] }>("/api/v1/admin/state/local-admins"),
+  );
   const [error, setError] = useState<string | null>(null);
   const [jurisdictions, setJurisdictions] = useState<JurisdictionOption[]>([]);
   const [departments, setDepartments] = useState<PublicDepartment[]>([]);
@@ -73,11 +79,9 @@ export default function StateLocalAdminsPage() {
 
   const load = useCallback(async () => {
     try {
-      const [ov, list] = await Promise.all([
-        apiRequest<{ permissions: string[] }>("/api/v1/admin/state/overview"),
-        apiRequest<{ items: LocalAdminRow[] }>("/api/v1/admin/state/local-admins"),
-      ]);
-      setPerms(ov.data?.permissions ?? []);
+      const list = await apiRequest<{ items: LocalAdminRow[] }>("/api/v1/admin/state/local-admins", {
+        cacheTtlMs: 20_000,
+      });
       setItems(list.data?.items ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "State Admin access required.");

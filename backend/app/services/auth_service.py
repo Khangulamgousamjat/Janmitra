@@ -1,6 +1,7 @@
 """Domain logic for Phase 5 auth (4-Login Model, Email OTP MFA, Lockout, Sessions)."""
 
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -171,17 +172,36 @@ def resolve_primary_role(db: Session, user_id: uuid.UUID) -> RoleCode:
     return RoleCode.CITIZEN
 
 
-def resolve_user_permissions(db: Session, user_id: uuid.UUID, role_code: RoleCode) -> list[str]:
-    role = db.scalar(select(Role).where(Role.code == role_code))
-    perms: set[str] = set()
-    if role:
-        base_codes = db.scalars(
+_ROLE_BASE_PERMS_TTL_SECONDS = 30.0
+_ROLE_BASE_PERMS_CACHE: dict[RoleCode, tuple[float, frozenset[str]]] = {}
+
+
+def invalidate_role_perm_cache() -> None:
+    """Clear short-lived static role->permissions cache if role definitions change."""
+    _ROLE_BASE_PERMS_CACHE.clear()
+
+
+def _get_role_base_permissions(db: Session, role_code: RoleCode) -> frozenset[str]:
+    now_mono = time.monotonic()
+    cached = _ROLE_BASE_PERMS_CACHE.get(role_code)
+    if cached is not None and cached[0] > now_mono:
+        return cached[1]
+    base_codes = frozenset(
+        db.scalars(
             select(Permission.code)
             .join(RolePermission, RolePermission.permission_id == Permission.id)
-            .where(RolePermission.role_id == role.id)
+            .join(Role, Role.id == RolePermission.role_id)
+            .where(Role.code == role_code)
         ).all()
-        perms.update(base_codes)
+    )
+    _ROLE_BASE_PERMS_CACHE[role_code] = (now_mono + _ROLE_BASE_PERMS_TTL_SECONDS, base_codes)
+    return base_codes
 
+
+def resolve_user_permissions(db: Session, user_id: uuid.UUID, role_code: RoleCode) -> list[str]:
+    perms: set[str] = set(_get_role_base_permissions(db, role_code))
+
+    # User-specific overrides are ALWAYS fetched live so grants/revokes take effect immediately.
     overrides = db.execute(
         select(Permission.code, UserPermissionOverride.granted)
         .join(UserPermissionOverride, UserPermissionOverride.permission_id == Permission.id)

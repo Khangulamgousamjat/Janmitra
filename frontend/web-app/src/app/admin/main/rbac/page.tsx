@@ -7,7 +7,7 @@ import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { ShutterSelect } from "@/components/ui/ShutterSelect";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { formatRoleLabel } from "@/lib/formatLabels";
@@ -43,9 +43,15 @@ export default function MainRbacPage() {
     () => null,
   );
   const isVerifiedStaff = isStaffRole(sessionPreview?.role);
-  const [data, setData] = useState<RbacPayload | null>(null);
-  const [userOptions, setUserOptions] = useState<UserOption[]>([]);
-  const [perms, setPerms] = useState<string[]>([]);
+  const [data, setData] = useState<RbacPayload | null>(
+    () => peekApiCache<RbacPayload>("/api/v1/admin/main/rbac")?.data ?? null,
+  );
+  const [userOptions, setUserOptions] = useState<UserOption[]>(() =>
+    (peekApiCache<{ items: UserOption[] }>("/api/v1/admin/main/users")?.data?.items ?? []).filter(
+      (u) => u.role_code !== "developer_main_admin",
+    ),
+  );
+  const perms = sessionPreview?.permissions ?? [];
   const [error, setError] = useState<string | null>(null);
 
   const [userId, setUserId] = useState("");
@@ -56,12 +62,10 @@ export default function MainRbacPage() {
 
   const load = useCallback(async () => {
     try {
-      const [ov, rbac, users] = await Promise.all([
-        apiRequest<{ permissions: string[] }>("/api/v1/admin/main/overview"),
-        apiRequest<RbacPayload>("/api/v1/admin/main/rbac"),
-        apiRequest<{ items: UserOption[] }>("/api/v1/admin/main/users"),
+      const [rbac, users] = await Promise.all([
+        apiRequest<RbacPayload>("/api/v1/admin/main/rbac", { cacheTtlMs: 25_000 }),
+        apiRequest<{ items: UserOption[] }>("/api/v1/admin/main/users", { cacheTtlMs: 20_000 }),
       ]);
-      setPerms(ov.data?.permissions ?? []);
       setData(rbac.data ?? null);
       setUserOptions((users.data?.items ?? []).filter((u) => u.role_code !== "developer_main_admin"));
     } catch (err) {

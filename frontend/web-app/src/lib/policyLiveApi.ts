@@ -226,7 +226,7 @@ export function fetchActivePolicy(categoryId?: string, taluka?: string) {
 }
 
 export function fetchPolicyVersions() {
-  return apiRequest<PolicyVersionsPayload>("/api/v1/policy/versions");
+  return apiRequest<PolicyVersionsPayload>("/api/v1/policy/versions", { cacheTtlMs: 25_000 });
 }
 
 export function validatePolicyBundle(body: {

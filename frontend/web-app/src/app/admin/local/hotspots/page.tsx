@@ -7,7 +7,7 @@ import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { isStaffRole } from "@/lib/safeRedirect";
@@ -154,7 +154,9 @@ export default function RecurringHotspotsPage() {
   );
   const isVerifiedStaff = isStaffRole(sessionPreview?.role);
 
-  const [data, setData] = useState<HotspotAnalysisResponse | null>(null);
+  const [data, setData] = useState<HotspotAnalysisResponse | null>(
+    () => peekApiCache<HotspotAnalysisResponse>("/api/v1/hotspots/analysis")?.data ?? null,
+  );
   const [demoPair, setDemoPair] = useState<{
     single_incident_burst: HotspotItem;
     recurring_hotspot: HotspotItem;
@@ -163,7 +165,9 @@ export default function RecurringHotspotsPage() {
 
   const load = useCallback(async () => {
     try {
-      const res = await apiRequest<HotspotAnalysisResponse>("/api/v1/hotspots/analysis");
+      const res = await apiRequest<HotspotAnalysisResponse>("/api/v1/hotspots/analysis", {
+        cacheTtlMs: 25_000,
+      });
       setData(res.data ?? null);
       setError(null);
     } catch (err) {

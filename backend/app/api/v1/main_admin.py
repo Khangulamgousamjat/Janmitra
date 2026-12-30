@@ -222,6 +222,27 @@ def main_admin_overview(request: Request, db: DbDep, ctx: MainRoleDep) -> dict[s
         select(SecurityEvent).order_by(SecurityEvent.occurred_at.desc()).limit(6)
     ).all()
 
+    kpi_row = db.execute(
+        select(
+            select(func.count(Grievance.id)).scalar_subquery(),
+            select(func.count(User.id)).scalar_subquery(),
+            select(func.count(Department.id)).scalar_subquery(),
+            select(func.count(Category.id)).scalar_subquery(),
+            select(func.count(PortalAnnouncement.id))
+            .where(PortalAnnouncement.is_active.is_(True))
+            .scalar_subquery(),
+            select(func.count(Escalation.id))
+            .where(Escalation.status == "OPEN")
+            .scalar_subquery(),
+            select(func.count(SlaInstance.id))
+            .where(SlaInstance.state == SlaState.BREACHED)
+            .scalar_subquery(),
+            select(func.count(AiRun.id)).scalar_subquery(),
+            select(func.count(AuditEvent.id)).scalar_subquery(),
+            select(func.count(SecurityEvent.id)).scalar_subquery(),
+        )
+    ).one()
+
     return make_success_response(
         data={
             "role": ctx.role.value,
@@ -230,37 +251,20 @@ def main_admin_overview(request: Request, db: DbDep, ctx: MainRoleDep) -> dict[s
             "app_version": settings.app_version,
             "observability_configured": settings.observability_configured,
             "kpis": {
-                "total_grievances": int(db.scalar(select(func.count(Grievance.id))) or 0),
-                "total_users": int(db.scalar(select(func.count(User.id))) or 0),
+                "total_grievances": int(kpi_row[0] or 0),
+                "total_users": int(kpi_row[1] or 0),
                 "citizens": role_counts[RoleCode.CITIZEN.value],
                 "local_admins": role_counts[RoleCode.DISTRICT_MUNICIPAL_ADMIN.value],
                 "state_admins": role_counts[RoleCode.STATE_ADMIN.value],
                 "main_admins": role_counts[RoleCode.DEVELOPER_MAIN_ADMIN.value],
-                "departments": int(db.scalar(select(func.count(Department.id))) or 0),
-                "categories": int(db.scalar(select(func.count(Category.id))) or 0),
-                "active_announcements": int(
-                    db.scalar(
-                        select(func.count(PortalAnnouncement.id)).where(
-                            PortalAnnouncement.is_active.is_(True)
-                        )
-                    )
-                    or 0
-                ),
-                "open_escalations": int(
-                    db.scalar(select(func.count(Escalation.id)).where(Escalation.status == "OPEN"))
-                    or 0
-                ),
-                "breached_slas": int(
-                    db.scalar(
-                        select(func.count(SlaInstance.id)).where(
-                            SlaInstance.state == SlaState.BREACHED
-                        )
-                    )
-                    or 0
-                ),
-                "ai_runs": int(db.scalar(select(func.count(AiRun.id))) or 0),
-                "audit_events": int(db.scalar(select(func.count(AuditEvent.id))) or 0),
-                "security_events": int(db.scalar(select(func.count(SecurityEvent.id))) or 0),
+                "departments": int(kpi_row[2] or 0),
+                "categories": int(kpi_row[3] or 0),
+                "active_announcements": int(kpi_row[4] or 0),
+                "open_escalations": int(kpi_row[5] or 0),
+                "breached_slas": int(kpi_row[6] or 0),
+                "ai_runs": int(kpi_row[7] or 0),
+                "audit_events": int(kpi_row[8] or 0),
+                "security_events": int(kpi_row[9] or 0),
             },
             "recent_audit": [
                 {

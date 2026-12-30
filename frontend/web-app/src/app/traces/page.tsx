@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Activity, ExternalLink, Lock, ShieldCheck } from "lucide-react";
@@ -11,8 +11,9 @@ import {
 } from "@/components/observability/AgenticTracePipelineView";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
-import { apiRequest } from "@/lib/apiClient";
+import { ApiClientError, apiRequest, peekApiCache } from "@/lib/apiClient";
 import { fetchMe } from "@/lib/authApi";
+import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { buildStaffLoginRedirect, isStaffRole } from "@/lib/safeRedirect";
 
 interface PublicTraceSummary {
@@ -36,6 +37,8 @@ interface PublicTraceSummary {
   autonomous_action_outcome: string | null;
   trace_id: string | null;
   trace_url: string | null;
+  /** Preloaded redacted detail from ?include_details=true for instant 0ms switching. */
+  detail?: PublicTraceDetail;
 }
 
 interface PublicTraceDetail extends TracePipelineViewData {
@@ -43,6 +46,15 @@ interface PublicTraceDetail extends TracePipelineViewData {
   work_orders?: { external_reference: string; mock_mode: boolean; status: string }[];
   notifications_sent?: { event_type: string; channel: string; status: string }[];
 }
+
+interface TraceListResponse {
+  items: PublicTraceSummary[];
+  observability_configured: boolean;
+  observability_message: string;
+  privacy_policy: string;
+}
+
+const TRACES_LIST_PATH = "/api/v1/public/traces?limit=20&include_details=true";
 
 function StaffTracesContent() {
   const router = useRouter();
@@ -55,18 +67,76 @@ function StaffTracesContent() {
     : "/traces";
   const staffLoginHref = buildStaffLoginRedirect(currentPath);
 
-  const [authState, setAuthState] = useState<"checking" | "staff" | "blocked">("checking");
-  const [items, setItems] = useState<PublicTraceSummary[]>([]);
-  const [selected, setSelected] = useState<PublicTraceDetail | null>(null);
-  const [obsConfigured, setObsConfigured] = useState(false);
-  const [obsMessage, setObsMessage] = useState("Observability not configured");
-  const [privacyPolicy, setPrivacyPolicy] = useState(
-    "Authorised staff view. Sensitive and identity-hidden case text remains redacted.",
+  const sessionPreview = useSyncExternalStore(
+    subscribeSessionPreview,
+    getSessionPreview,
+    () => null,
   );
-  const [loading, setLoading] = useState(true);
+  const previewIsStaff = isStaffRole(sessionPreview?.role);
+
+  const cachedList =
+    peekApiCache<TraceListResponse>(TRACES_LIST_PATH)?.data ??
+    peekApiCache<TraceListResponse>("/api/v1/public/traces?limit=20")?.data;
+
+  // In-memory map of runId -> redacted trace detail for instant 0ms switching (works on slow/offline networks!)
+  const detailsCacheRef = useRef<Map<string, PublicTraceDetail>>(new Map());
+  const activeRunIdRef = useRef<string | null>(null);
+  const inFlightPrefetchRef = useRef<Set<string>>(new Set());
+
+  const [authState, setAuthState] = useState<"checking" | "staff" | "blocked">("checking");
+  const effectiveAuthState = previewIsStaff ? "staff" : authState;
+
+  const [items, setItems] = useState<PublicTraceSummary[]>(() => {
+    if (cachedList?.items) {
+      for (const it of cachedList.items) {
+        if (it.detail) detailsCacheRef.current.set(it.id, it.detail);
+      }
+      return cachedList.items;
+    }
+    return [];
+  });
+  const [selected, setSelected] = useState<PublicTraceDetail | null>(() => {
+    const list = cachedList?.items;
+    if (!list || list.length === 0) return null;
+    const match = requestedRunId ? list.find((it) => it.id === requestedRunId) : list[0];
+    const target = match ?? list[0];
+    if (!target) return null;
+    if (target.detail) {
+      detailsCacheRef.current.set(target.id, target.detail);
+      return target.detail;
+    }
+    const fallback = peekApiCache<PublicTraceDetail>(
+      `/api/v1/public/traces/${encodeURIComponent(target.id)}`,
+    )?.data;
+    if (fallback) detailsCacheRef.current.set(target.id, fallback);
+    return fallback ?? null;
+  });
+  const [activeRunId, setActiveRunId] = useState<string | null>(() => {
+    const list = cachedList?.items;
+    if (!list || list.length === 0) return requestedRunId ?? null;
+    const match = requestedRunId ? list.find((it) => it.id === requestedRunId) : list[0];
+    return match?.id ?? list[0]?.id ?? null;
+  });
+  const [loadingRunId, setLoadingRunId] = useState<string | null>(null);
+  const [obsConfigured, setObsConfigured] = useState<boolean>(
+    () => Boolean(cachedList?.observability_configured),
+  );
+  const [obsMessage, setObsMessage] = useState<string>(
+    () => cachedList?.observability_message ?? "Observability not configured",
+  );
+  const [privacyPolicy, setPrivacyPolicy] = useState<string>(
+    () =>
+      cachedList?.privacy_policy ??
+      "Authorised staff view. Sensitive and identity-hidden case text remains redacted.",
+  );
+  const [loading, setLoading] = useState<boolean>(() => !cachedList);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (previewIsStaff) {
+      setAuthState("staff");
+      return;
+    }
     let cancelled = false;
     void fetchMe({ skipIdleRefresh: true })
       .then((res) => {
@@ -87,31 +157,87 @@ function StaffTracesContent() {
     return () => {
       cancelled = true;
     };
-  }, [router, staffLoginHref]);
+  }, [previewIsStaff, router, staffLoginHref]);
 
-  const loadRun = useCallback(async (runId: string) => {
-    try {
-      const res = await apiRequest<PublicTraceDetail>(
-        `/api/v1/public/traces/${encodeURIComponent(runId)}`,
-      );
-      setSelected(res.data ?? null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load selected trace.");
+  const fetchRunDetail = useCallback(async (runId: string): Promise<PublicTraceDetail | null> => {
+    const mem = detailsCacheRef.current.get(runId);
+    if (mem) return mem;
+    const runPath = `/api/v1/public/traces/${encodeURIComponent(runId)}`;
+    const cached = peekApiCache<PublicTraceDetail>(runPath)?.data;
+    if (cached) {
+      detailsCacheRef.current.set(runId, cached);
+      return cached;
     }
+    const res = await apiRequest<PublicTraceDetail>(runPath, { cacheTtlMs: 60_000 });
+    if (res.data) {
+      detailsCacheRef.current.set(runId, res.data);
+      return res.data;
+    }
+    return null;
   }, []);
 
+  const prefetchRun = useCallback(
+    (runId: string) => {
+      if (detailsCacheRef.current.has(runId) || inFlightPrefetchRef.current.has(runId)) return;
+      inFlightPrefetchRef.current.add(runId);
+      void fetchRunDetail(runId)
+        .catch(() => {
+          // Best-effort prefetch; errors show cleanly on explicit click.
+        })
+        .finally(() => {
+          inFlightPrefetchRef.current.delete(runId);
+        });
+    },
+    [fetchRunDetail],
+  );
+
+  const loadRun = useCallback(
+    async (runId: string) => {
+      activeRunIdRef.current = runId;
+      setActiveRunId(runId);
+
+      // 0ms instant switch when trace is already cached in memory
+      const instant =
+        detailsCacheRef.current.get(runId) ??
+        peekApiCache<PublicTraceDetail>(`/api/v1/public/traces/${encodeURIComponent(runId)}`)?.data;
+      if (instant) {
+        detailsCacheRef.current.set(runId, instant);
+        setSelected(instant);
+        setLoadingRunId(null);
+        return;
+      }
+
+      setLoadingRunId(runId);
+      try {
+        const data = await fetchRunDetail(runId);
+        if (activeRunIdRef.current !== runId) return;
+        if (data) setSelected(data);
+      } catch (err) {
+        if (activeRunIdRef.current !== runId) return;
+        if (err instanceof ApiClientError && err.statusCode === 401) {
+          router.replace(staffLoginHref);
+          return;
+        }
+        setError(err instanceof Error ? err.message : "Could not load selected trace.");
+      } finally {
+        if (activeRunIdRef.current === runId) setLoadingRunId(null);
+      }
+    },
+    [fetchRunDetail, router, staffLoginHref],
+  );
+
   useEffect(() => {
-    if (authState !== "staff") return;
+    if (effectiveAuthState !== "staff") return;
     let cancelled = false;
-    apiRequest<{
-      items: PublicTraceSummary[];
-      observability_configured: boolean;
-      observability_message: string;
-      privacy_policy: string;
-    }>("/api/v1/public/traces?limit=20")
+    apiRequest<TraceListResponse>(TRACES_LIST_PATH, { cacheTtlMs: 30_000 })
       .then(async (res) => {
         if (cancelled) return;
         const list = res.data?.items ?? [];
+        for (const it of list) {
+          if (it.detail) {
+            detailsCacheRef.current.set(it.id, it.detail);
+          }
+        }
         setItems(list);
         setObsConfigured(Boolean(res.data?.observability_configured));
         setObsMessage(res.data?.observability_message ?? "Observability not configured");
@@ -126,9 +252,12 @@ function StaffTracesContent() {
         }
       })
       .catch((err) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Could not load live agent traces.");
+        if (cancelled) return;
+        if (err instanceof ApiClientError && err.statusCode === 401) {
+          router.replace(staffLoginHref);
+          return;
         }
+        setError(err instanceof Error ? err.message : "Could not load live agent traces.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -137,7 +266,7 @@ function StaffTracesContent() {
     return () => {
       cancelled = true;
     };
-  }, [authState, loadRun, requestedRunId]);
+  }, [effectiveAuthState, loadRun, requestedRunId, router, staffLoginHref]);
 
   const handleCopyStaffLink = (runId: string) => {
     if (typeof window === "undefined") return;
@@ -148,7 +277,7 @@ function StaffTracesContent() {
       .catch(() => showToast("info", url));
   };
 
-  if (authState === "checking") {
+  if (effectiveAuthState === "checking") {
     return (
       <div
         className="flex min-h-dvh items-center justify-center p-6"
@@ -164,7 +293,7 @@ function StaffTracesContent() {
     );
   }
 
-  if (authState === "blocked") {
+  if (effectiveAuthState === "blocked") {
     return (
       <div
         className="flex min-h-dvh items-center justify-center p-6"
@@ -278,23 +407,36 @@ function StaffTracesContent() {
       ) : (
         <div className="grid gap-5 lg:grid-cols-[290px_minmax(0,1fr)]">
           {/* Recent Runs List */}
-          <ul className="space-y-2">
+          <ul className="jm-shutter-scroll space-y-2 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-140px)] lg:overflow-y-auto lg:pr-1">
             {items.map((r) => {
-              const active = selected?.id === r.id;
+              const active = (activeRunId ?? selected?.id) === r.id;
+              const isLoadingThis = loadingRunId === r.id;
               return (
                 <li key={r.id}>
                   <button
                     type="button"
+                    onMouseEnter={() => prefetchRun(r.id)}
+                    onFocus={() => prefetchRun(r.id)}
                     onClick={() => void loadRun(r.id)}
-                    className="w-full rounded-xl border p-3 text-left text-xs transition-colors"
-                    style={{
-                      backgroundColor: active ? "var(--jm-bg-almond)" : "var(--jm-surface)",
-                      borderColor: active ? "var(--jm-primary)" : "var(--jm-border-subtle)",
-                    }}
+                    className={`w-full rounded-xl border p-3 text-left text-xs transition-colors ${
+                      active
+                        ? "border-[var(--jm-primary)] bg-[var(--jm-bg-almond)]"
+                        : "border-[var(--jm-border-subtle)] bg-[var(--jm-surface)] hover:bg-[#f4e9dc]"
+                    }`}
                   >
-                    <p className="tabular-nums font-bold">
-                      {r.grievance_public_reference ?? "Pipeline Run"}
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="tabular-nums font-bold">
+                        {r.grievance_public_reference ?? "Pipeline Run"}
+                      </p>
+                      {isLoadingThis && (
+                        <span
+                          className="text-[10px] font-bold"
+                          style={{ color: "var(--jm-primary)" }}
+                        >
+                          Loading…
+                        </span>
+                      )}
+                    </div>
                     <p className="mt-0.5 font-semibold" style={{ color: "var(--jm-primary)" }}>
                       {r.policy_decision ?? r.status}
                     </p>

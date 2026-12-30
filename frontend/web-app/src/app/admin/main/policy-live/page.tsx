@@ -17,7 +17,7 @@ import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { ShutterSelect } from "@/components/ui/ShutterSelect";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { formatStatusLabel } from "@/lib/formatLabels";
 import {
@@ -52,8 +52,10 @@ export default function PolicyLivePage() {
   );
   const isVerifiedStaff = isStaffRole(sessionPreview?.role);
 
-  const [perms, setPerms] = useState<string[]>([]);
-  const [versionsData, setVersionsData] = useState<PolicyVersionsPayload | null>(null);
+  const perms = sessionPreview?.permissions ?? [];
+  const [versionsData, setVersionsData] = useState<PolicyVersionsPayload | null>(
+    () => peekApiCache<PolicyVersionsPayload>("/api/v1/policy/versions")?.data ?? null,
+  );
   const [error, setError] = useState<string | null>(null);
 
   const [preview, setPreview] = useState<PolicyValidationResult | null>(null);
@@ -68,11 +70,7 @@ export default function PolicyLivePage() {
 
   const load = useCallback(async () => {
     try {
-      const [ov, vers] = await Promise.all([
-        apiRequest<{ permissions: string[] }>("/api/v1/admin/main/overview"),
-        fetchPolicyVersions(),
-      ]);
-      setPerms(ov.data?.permissions ?? []);
+      const vers = await fetchPolicyVersions();
       setVersionsData(vers.data ?? null);
       setError(null);
     } catch (err) {

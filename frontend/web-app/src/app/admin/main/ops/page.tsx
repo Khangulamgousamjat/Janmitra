@@ -8,7 +8,7 @@ import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { ShutterSelect } from "@/components/ui/ShutterSelect";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { formatStatusLabel } from "@/lib/formatLabels";
@@ -42,8 +42,10 @@ export default function MainOpsPage() {
     () => null,
   );
   const isVerifiedStaff = isStaffRole(sessionPreview?.role);
-  const [data, setData] = useState<TechHealthPayload | null>(null);
-  const [perms, setPerms] = useState<string[]>([]);
+  const [data, setData] = useState<TechHealthPayload | null>(
+    () => peekApiCache<TechHealthPayload>("/api/v1/admin/main/tech/health")?.data ?? null,
+  );
+  const perms = sessionPreview?.permissions ?? [];
   const [error, setError] = useState<string | null>(null);
 
   const [title, setTitle] = useState("");
@@ -53,11 +55,9 @@ export default function MainOpsPage() {
 
   const load = useCallback(async () => {
     try {
-      const [ov, ops] = await Promise.all([
-        apiRequest<{ permissions: string[] }>("/api/v1/admin/main/overview"),
-        apiRequest<TechHealthPayload>("/api/v1/admin/main/tech/health"),
-      ]);
-      setPerms(ov.data?.permissions ?? []);
+      const ops = await apiRequest<TechHealthPayload>("/api/v1/admin/main/tech/health", {
+        cacheTtlMs: 20_000,
+      });
       setData(ops.data ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Developer Main Admin access required.");

@@ -127,34 +127,30 @@ def state_overview(request: Request, db: DbDep, ctx: StateDep) -> dict[str, Any]
     grievances = db.execute(
         select(Grievance.jurisdiction_id, Grievance.department_id, Grievance.status)
     ).all()
-    open_escalations = int(
-        db.scalar(select(func.count(Escalation.id)).where(Escalation.status == "OPEN")) or 0
-    )
-    breached_slas = int(
-        db.scalar(select(func.count(SlaInstance.id)).where(SlaInstance.state == SlaState.BREACHED))
-        or 0
-    )
-    active_announcements = int(
-        db.scalar(
-            select(func.count(PortalAnnouncement.id)).where(PortalAnnouncement.is_active.is_(True))
-        )
-        or 0
-    )
-
-    local_role = db.scalar(select(Role).where(Role.code == RoleCode.DISTRICT_MUNICIPAL_ADMIN))
-    local_admin_count = (
-        int(
-            db.scalar(
-                select(func.count(UserRoleAssignment.id)).where(
-                    UserRoleAssignment.role_id == local_role.id,
-                    UserRoleAssignment.status == "ACTIVE",
-                )
+    counts = db.execute(
+        select(
+            select(func.count(Escalation.id))
+            .where(Escalation.status == "OPEN")
+            .scalar_subquery(),
+            select(func.count(SlaInstance.id))
+            .where(SlaInstance.state == SlaState.BREACHED)
+            .scalar_subquery(),
+            select(func.count(PortalAnnouncement.id))
+            .where(PortalAnnouncement.is_active.is_(True))
+            .scalar_subquery(),
+            select(func.count(UserRoleAssignment.id))
+            .join(Role, Role.id == UserRoleAssignment.role_id)
+            .where(
+                Role.code == RoleCode.DISTRICT_MUNICIPAL_ADMIN,
+                UserRoleAssignment.status == "ACTIVE",
             )
-            or 0
+            .scalar_subquery(),
         )
-        if local_role
-        else 0
-    )
+    ).one()
+    open_escalations = int(counts[0] or 0)
+    breached_slas = int(counts[1] or 0)
+    active_announcements = int(counts[2] or 0)
+    local_admin_count = int(counts[3] or 0)
 
     jur_ids = {jur_id for jur_id, _, _ in grievances if jur_id is not None}
     dept_ids = {dept_id for _, dept_id, _ in grievances if dept_id is not None}

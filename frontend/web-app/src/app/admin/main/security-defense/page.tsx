@@ -8,7 +8,7 @@ import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { formatEventLabel } from "@/lib/formatLabels";
@@ -80,9 +80,13 @@ export default function SecurityDefensePage() {
   );
   const isVerifiedStaff = isStaffRole(sessionPreview?.role);
 
-  const [perms, setPerms] = useState<string[]>([]);
-  const [events, setEvents] = useState<SecurityEventItem[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const perms = sessionPreview?.permissions ?? [];
+  const [events, setEvents] = useState<SecurityEventItem[]>(
+    () => peekApiCache<{ items: SecurityEventItem[] }>("/api/v1/security/defense/events")?.data?.items ?? [],
+  );
+  const [loaded, setLoaded] = useState(
+    () => Boolean(peekApiCache<{ items: SecurityEventItem[] }>("/api/v1/security/defense/events")),
+  );
   const [error, setError] = useState<string | null>(null);
 
   const [testText, setTestText] = useState(DEMO_PRESETS[0]!.text);
@@ -91,11 +95,9 @@ export default function SecurityDefensePage() {
 
   const load = useCallback(async () => {
     try {
-      const [ov, ev] = await Promise.all([
-        apiRequest<{ permissions: string[] }>("/api/v1/admin/main/overview"),
-        apiRequest<{ items: SecurityEventItem[] }>("/api/v1/security/defense/events"),
-      ]);
-      setPerms(ov.data?.permissions ?? []);
+      const ev = await apiRequest<{ items: SecurityEventItem[] }>("/api/v1/security/defense/events", {
+        cacheTtlMs: 20_000,
+      });
       setEvents(ev.data?.items ?? []);
       setError(null);
       setLoaded(true);

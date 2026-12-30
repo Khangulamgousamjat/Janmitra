@@ -7,7 +7,7 @@ import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { webEnv } from "@/lib/env";
 import { formatEventLabel, formatRoleLabel, formatStatusLabel } from "@/lib/formatLabels";
@@ -57,10 +57,20 @@ export default function MainAuditPage() {
       setTab(requested);
     }
   }, []);
-  const [audits, setAudits] = useState<AuditRow[]>([]);
-  const [sec, setSec] = useState<SecurityPayload>({ security_events: [], data_access_events: [] });
-  const [perms, setPerms] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [audits, setAudits] = useState<AuditRow[]>(
+    () => peekApiCache<{ items: AuditRow[] }>("/api/v1/admin/main/audit-logs")?.data?.items ?? [],
+  );
+  const [sec, setSec] = useState<SecurityPayload>(
+    () =>
+      peekApiCache<SecurityPayload>("/api/v1/admin/main/security-logs")?.data ?? {
+        security_events: [],
+        data_access_events: [],
+      },
+  );
+  const perms = sessionPreview?.permissions ?? [];
+  const [loading, setLoading] = useState(
+    () => !peekApiCache<{ items: AuditRow[] }>("/api/v1/admin/main/audit-logs"),
+  );
   const [error, setError] = useState<string | null>(null);
   const [actionFilter, setActionFilter] = useState("");
   const [actorFilter, setActorFilter] = useState<"" | "AI_SYSTEM" | "HUMAN">("");
@@ -71,12 +81,14 @@ export default function MainAuditPage() {
       if (actionFilter.trim()) params.set("action", actionFilter.trim());
       if (actorFilter) params.set("actor_type", actorFilter);
       const qs = params.toString() ? `?${params.toString()}` : "";
-      const [ov, aRes, sRes] = await Promise.all([
-        apiRequest<{ permissions: string[] }>("/api/v1/admin/main/overview"),
-        apiRequest<{ items: AuditRow[] }>(`/api/v1/admin/main/audit-logs${qs}`),
-        apiRequest<SecurityPayload>("/api/v1/admin/main/security-logs"),
+      const [aRes, sRes] = await Promise.all([
+        apiRequest<{ items: AuditRow[] }>(`/api/v1/admin/main/audit-logs${qs}`, {
+          cacheTtlMs: 15_000,
+        }),
+        apiRequest<SecurityPayload>("/api/v1/admin/main/security-logs", {
+          cacheTtlMs: 15_000,
+        }),
       ]);
-      setPerms(ov.data?.permissions ?? []);
       setAudits(aRes.data?.items ?? []);
       setSec(sRes.data ?? { security_events: [], data_access_events: [] });
     } catch (err) {

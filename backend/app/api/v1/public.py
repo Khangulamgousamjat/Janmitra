@@ -9,7 +9,11 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.agents.pipeline import get_agent_run_detail, redact_trace_for_public
+from app.agents.pipeline import (
+    get_agent_run_detail,
+    get_agent_run_details_batch,
+    redact_trace_for_public,
+)
 from app.api.deps import AuthContext, require_roles
 from app.core.config import get_settings
 from app.core.envelope import make_success_response
@@ -447,37 +451,52 @@ def list_public_agent_traces(
         ),
     ],
     limit: Annotated[int, Query(ge=1, le=30)] = 15,
+    include_details: Annotated[bool, Query()] = False,
 ) -> dict[str, Any]:
     """Staff-only read-only AI trace feed (hidden from public and citizen accounts)."""
     settings = get_settings()
     items: list[dict[str, Any]] = []
-    rows = db.scalars(select(AiRun).order_by(AiRun.started_at.desc()).limit(limit)).all()
+    rows = list(db.scalars(select(AiRun).order_by(AiRun.started_at.desc()).limit(limit)).all())
+    grv_ids = list({r.grievance_id for r in rows if r.grievance_id})
+    grvs_by_id = (
+        {
+            g.id: g
+            for g in db.scalars(select(Grievance).where(Grievance.id.in_(grv_ids))).all()
+        }
+        if grv_ids
+        else {}
+    )
+    details_by_id = get_agent_run_details_batch(db, rows, grvs_by_id=grvs_by_id)
     for r in rows:
-        grv = db.get(Grievance, r.grievance_id) if r.grievance_id else None
-        detail = redact_trace_for_public(get_agent_run_detail(db, r.id))
-        items.append(
-            {
-                "id": detail["id"],
-                "grievance_public_reference": (
-                    grv.public_reference if grv else detail["grievance_public_reference"]
-                ),
-                "workflow_version": detail["workflow_version"],
-                "provider": detail["provider"],
-                "model": detail["model"],
-                "status": detail["status"],
-                "started_at": detail["started_at"],
-                "completed_at": detail["completed_at"],
-                "redacted_for_privacy": detail["redacted_for_privacy"],
-                "adversarial_defense": detail.get("adversarial_defense"),
-                "policy_decision": (detail.get("policy_gate") or {}).get("decision"),
-                "rag_hits_count": len(detail.get("rag_retrievals") or []),
-                "retrieval_method": detail.get("retrieval_method"),
-                "autonomous_action_outcome": detail.get("autonomous_action_outcome"),
-                "trace_id": detail.get("trace_id"),
-                "trace_url": detail.get("trace_url"),
-                "ai_actor_log": detail.get("ai_actor_log"),
-            }
-        )
+        raw_detail = details_by_id.get(r.id)
+        if raw_detail is None:
+            continue
+        grv = grvs_by_id.get(r.grievance_id) if r.grievance_id else None
+        detail = redact_trace_for_public(raw_detail)
+        entry: dict[str, Any] = {
+            "id": detail["id"],
+            "grievance_public_reference": (
+                grv.public_reference if grv else detail["grievance_public_reference"]
+            ),
+            "workflow_version": detail["workflow_version"],
+            "provider": detail["provider"],
+            "model": detail["model"],
+            "status": detail["status"],
+            "started_at": detail["started_at"],
+            "completed_at": detail["completed_at"],
+            "redacted_for_privacy": detail["redacted_for_privacy"],
+            "adversarial_defense": detail.get("adversarial_defense"),
+            "policy_decision": (detail.get("policy_gate") or {}).get("decision"),
+            "rag_hits_count": len(detail.get("rag_retrievals") or []),
+            "retrieval_method": detail.get("retrieval_method"),
+            "autonomous_action_outcome": detail.get("autonomous_action_outcome"),
+            "trace_id": detail.get("trace_id"),
+            "trace_url": detail.get("trace_url"),
+            "ai_actor_log": detail.get("ai_actor_log"),
+        }
+        if include_details:
+            entry["detail"] = detail
+        items.append(entry)
     return make_success_response(
         data={
             "items": items,

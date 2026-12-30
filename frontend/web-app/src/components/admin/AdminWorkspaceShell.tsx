@@ -16,7 +16,7 @@ import { LanguageShutterDropdown } from "@/components/brand/LanguageShutterDropd
 import { ThemeSwatchPicker } from "@/components/brand/ThemeSwatchPicker";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { CommandPalette } from "@/components/ui/CommandPalette";
-import { ApiClientError } from "@/lib/apiClient";
+import { ApiClientError, apiRequest, peekApiCache } from "@/lib/apiClient";
 import { fetchMe, logoutAccount } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { broadcastLogout } from "@/lib/logoutChannel";
@@ -183,6 +183,49 @@ export function AdminWorkspaceShell({
     }
   };
 
+  const prefetchedPathsRef = useRef<Set<string>>(new Set());
+
+  const prefetchNavTarget = useCallback(
+    (href: string) => {
+      if (prefetchedPathsRef.current.has(href)) return;
+      prefetchedPathsRef.current.add(href);
+      router.prefetch(href);
+
+      // Warm key read-only API caches quietly on hover/focus so tab switches feel instant!
+      const warm = (path: string, ttl = 25_000) => {
+        if (peekApiCache(path)) return;
+        void apiRequest(path, { cacheTtlMs: ttl }).catch(() => {
+          // Best-effort warmup only.
+        });
+      };
+
+      if (href === "/admin/main") warm("/api/v1/admin/main/overview", 20_000);
+      else if (href === "/admin/state") warm("/api/v1/admin/state/overview", 20_000);
+      else if (href === "/admin/state/admins") warm("/api/v1/admin/state/local-admins", 20_000);
+      else if (href === "/admin/local") warm("/api/v1/officer/dashboard", 20_000);
+      else if (href === "/admin/local/grievances" || href === "/admin/local/queue")
+        warm("/api/v1/officer/queue?page_size=50", 15_000);
+      else if (href === "/admin/local/hotspots") warm("/api/v1/hotspots/analysis", 25_000);
+      else if (href === "/admin/local/insights") {
+        warm("/api/v1/officer/map-summary", 20_000);
+        warm("/api/v1/officer/duplicate-candidates", 20_000);
+        warm("/api/v1/officer/incidents", 20_000);
+      } else if (href === "/admin/observability")
+        warm("/api/v1/agents/runs?include_details=true", 30_000);
+      else if (href === "/traces") warm("/api/v1/public/traces?limit=20&include_details=true", 30_000);
+      else if (href === "/admin/main/users") warm("/api/v1/admin/main/users?", 15_000);
+      else if (href === "/admin/main/rbac") warm("/api/v1/admin/main/rbac", 25_000);
+      else if (href === "/admin/main/config") warm("/api/v1/admin/main/config", 25_000);
+      else if (href === "/admin/main/ops") warm("/api/v1/admin/main/tech/health", 20_000);
+      else if (href === "/admin/main/audit") {
+        warm("/api/v1/admin/main/audit-logs", 15_000);
+        warm("/api/v1/admin/main/security-logs", 15_000);
+      } else if (href === "/admin/main/policy-live") warm("/api/v1/policy/versions", 25_000);
+      else if (href === "/admin/main/security-defense") warm("/api/v1/security/defense/events", 20_000);
+    },
+    [router],
+  );
+
   const renderLinks = () => (
     <nav aria-label="Workspace navigation" className="space-y-1">
       {visibleItems.map((item, idx) => {
@@ -207,6 +250,8 @@ export function AdminWorkspaceShell({
             )}
             <Link
               href={item.href}
+              onMouseEnter={() => prefetchNavTarget(item.href)}
+              onFocus={() => prefetchNavTarget(item.href)}
               onClick={() => setDrawerOpen(false)}
               className={`flex min-h-10 items-center gap-2.5 rounded-xl px-3 text-[13px] font-semibold transition-colors ${
                 active
@@ -339,26 +384,24 @@ function statToneBorder(tone?: SidebarStatItem["tone"], isNonZero = true): strin
           >
             {effectiveRoleLabel}
           </span>
+          <Link
+            href="/"
+            className="flex min-h-10 w-full items-center gap-2 rounded-xl border border-[var(--jm-border-subtle)] bg-[var(--jm-bg-cream)] px-3 text-sm font-semibold text-[var(--jm-text-primary)] transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]"
+          >
+            <Home className="h-4 w-4 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
+            <span>Home Portal</span>
+          </Link>
         </div>
 
         <div className="jm-shutter-scroll min-h-0 flex-1 overflow-y-auto pr-1">
           {renderLinks()}
         </div>
 
-        <div className="shrink-0 space-y-2 border-t pt-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
-          <Link
-            href="/"
-            className="flex min-h-10 items-center gap-2 rounded-xl border px-3 text-sm font-semibold hover:bg-[#f4e9dc]"
-            style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-text-primary)" }}
-          >
-            <Home className="h-4 w-4" aria-hidden="true" />
-            <span>Home Portal</span>
-          </Link>
+        <div className="shrink-0 border-t pt-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
           <button
             type="button"
             onClick={() => void handleSignOut()}
-            className="flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-bold hover:bg-[#f4e9dc]"
-            style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-status-danger)" }}
+            className="flex min-h-10 w-full items-center gap-2 rounded-xl border border-[var(--jm-border-subtle)] px-3 text-sm font-bold text-[var(--jm-status-danger)] transition-colors hover:bg-[#f4e9dc]"
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
             <span>Sign Out</span>
@@ -382,22 +425,20 @@ function statToneBorder(tone?: SidebarStatItem["tone"], isNonZero = true): strin
             >
               {effectiveRoleLabel}
             </span>
+            <Link
+              href="/"
+              onClick={() => setDrawerOpen(false)}
+              className="flex min-h-10 w-full items-center gap-2 rounded-xl border border-[var(--jm-border-subtle)] bg-[var(--jm-bg-cream)] px-3 text-sm font-semibold text-[var(--jm-text-primary)] transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]"
+            >
+              <Home className="h-4 w-4 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
+              <span>Home Portal</span>
+            </Link>
             {renderLinks()}
-            <div className="space-y-2 border-t pt-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
-              <Link
-                href="/"
-                onClick={() => setDrawerOpen(false)}
-                className="flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-semibold"
-                style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-text-primary)" }}
-              >
-                <Home className="h-4 w-4" aria-hidden="true" />
-                <span>Home Portal</span>
-              </Link>
+            <div className="border-t pt-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
-                className="flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-bold"
-                style={{ borderColor: "var(--jm-border-subtle)", color: "var(--jm-status-danger)" }}
+                className="flex min-h-10 w-full items-center gap-2 rounded-xl border border-[var(--jm-border-subtle)] px-3 text-sm font-bold text-[var(--jm-status-danger)] transition-colors hover:bg-[#f4e9dc]"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
                 <span>Sign Out</span>

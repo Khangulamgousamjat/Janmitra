@@ -83,6 +83,18 @@ def agent_status(request: Request, _ctx: StaffAuthDep) -> dict[str, Any]:
 @agents_router.get("/data-assets")
 def get_hosted_data_assets(request: Request, db: DbDep, _ctx: StaffAuthDep) -> dict[str, Any]:
     """Inventory of mock backend datasets, agent CRUD endpoints & AI_SYSTEM audit spec."""
+    counts = db.execute(
+        select(
+            select(func.count(Category.id)).scalar_subquery(),
+            select(func.count(DemoHistoricalGrievance.id)).scalar_subquery(),
+            select(func.count(Department.id)).scalar_subquery(),
+            select(func.count(Grievance.id)).scalar_subquery(),
+            select(func.count(AiRun.id)).scalar_subquery(),
+            select(func.count(AuditEvent.id))
+            .where(AuditEvent.actor_type == ActorType.AI_SYSTEM)
+            .scalar_subquery(),
+        )
+    ).one()
     return make_success_response(
         data={
             "cms_provided": False,
@@ -90,31 +102,24 @@ def get_hosted_data_assets(request: Request, db: DbDep, _ctx: StaffAuthDep) -> d
             "data_origin": "SYNTHETIC_DEMO",
             "assets": {
                 "grievance_category_master": {
-                    "rows": int(db.scalar(select(func.count(Category.id))) or 0),
+                    "rows": int(counts[0] or 0),
                     "public_endpoint": "/api/v1/public/categories",
                     "staff_endpoint": "/api/v1/officer/categories",
                 },
                 "mock_grievance_history": {
-                    "rows": int(db.scalar(select(func.count(DemoHistoricalGrievance.id))) or 0),
+                    "rows": int(counts[1] or 0),
                     "staff_endpoint": "/api/v1/officer/history",
                 },
                 "department_directory": {
-                    "rows": int(db.scalar(select(func.count(Department.id))) or 0),
+                    "rows": int(counts[2] or 0),
                     "public_endpoint": "/api/v1/public/departments",
                     "staff_endpoint": "/api/v1/officer/departments",
                 },
             },
             "runtime_counts": {
-                "live_grievances": int(db.scalar(select(func.count(Grievance.id))) or 0),
-                "ai_runs": int(db.scalar(select(func.count(AiRun.id))) or 0),
-                "ai_system_audit_events": int(
-                    db.scalar(
-                        select(func.count(AuditEvent.id)).where(
-                            AuditEvent.actor_type == ActorType.AI_SYSTEM
-                        )
-                    )
-                    or 0
-                ),
+                "live_grievances": int(counts[3] or 0),
+                "ai_runs": int(counts[4] or 0),
+                "ai_system_audit_events": int(counts[5] or 0),
             },
             "agent_interaction_endpoints": {
                 "read_categories": "GET /api/v1/officer/categories",

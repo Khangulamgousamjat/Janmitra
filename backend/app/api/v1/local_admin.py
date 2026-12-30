@@ -622,13 +622,16 @@ def officer_grievance_detail(
                     IncidentGrievanceLink.active.is_(True),
                 )
             ).all()
-            peer_refs: list[str] = []
-            for ml in member_links:
-                if ml.grievance_id == grv.id:
-                    continue
-                peer = db.get(Grievance, ml.grievance_id)
-                if peer is not None:
-                    peer_refs.append(peer.public_reference)
+            peer_ids = [ml.grievance_id for ml in member_links if ml.grievance_id != grv.id]
+            peers_by_id = (
+                {
+                    p.id: p.public_reference
+                    for p in db.scalars(select(Grievance).where(Grievance.id.in_(peer_ids))).all()
+                }
+                if peer_ids
+                else {}
+            )
+            peer_refs = [peers_by_id[pid] for pid in peer_ids if pid in peers_by_id]
             incident_group_info = {
                 "incident_reference": grp.incident_reference,
                 "title": grp.title,
@@ -1269,16 +1272,43 @@ def _find_incident_group_for_grievance(
 @local_admin_router.get("/officer/duplicate-candidates")
 def list_duplicate_candidates(request: Request, db: DbDep, _ctx: ScopeLeadDep) -> dict[str, Any]:
     """Staff-lead-only multi-factor duplicate cluster review list (zero silent drops)."""
-    rows = db.scalars(
-        select(DuplicateCandidate).order_by(DuplicateCandidate.combined_score.desc()).limit(50)
-    ).all()
+    rows = list(
+        db.scalars(
+            select(DuplicateCandidate).order_by(DuplicateCandidate.combined_score.desc()).limit(50)
+        ).all()
+    )
+    grv_ids = {d.source_grievance_id for d in rows} | {d.candidate_grievance_id for d in rows}
+    grvs_by_id = (
+        {g.id: g for g in db.scalars(select(Grievance).where(Grievance.id.in_(grv_ids))).all()}
+        if grv_ids
+        else {}
+    )
+    link_grp_by_grv: dict[uuid.UUID, uuid.UUID] = {}
+    grp_by_id: dict[uuid.UUID, IncidentGroup] = {}
+    if grv_ids:
+        for lnk in db.scalars(
+            select(IncidentGrievanceLink).where(
+                IncidentGrievanceLink.grievance_id.in_(grv_ids),
+                IncidentGrievanceLink.active.is_(True),
+            )
+        ).all():
+            link_grp_by_grv.setdefault(lnk.grievance_id, lnk.incident_group_id)
+        grp_ids = set(link_grp_by_grv.values())
+        if grp_ids:
+            grp_by_id = {
+                g.id: g
+                for g in db.scalars(
+                    select(IncidentGroup).where(IncidentGroup.id.in_(grp_ids))
+                ).all()
+            }
     items = []
     for d in rows:
-        src = db.get(Grievance, d.source_grievance_id)
-        cand = db.get(Grievance, d.candidate_grievance_id)
-        grp = _find_incident_group_for_grievance(db, d.source_grievance_id) or (
-            _find_incident_group_for_grievance(db, d.candidate_grievance_id)
+        src = grvs_by_id.get(d.source_grievance_id)
+        cand = grvs_by_id.get(d.candidate_grievance_id)
+        grp_id = link_grp_by_grv.get(d.source_grievance_id) or link_grp_by_grv.get(
+            d.candidate_grievance_id
         )
+        grp = grp_by_id.get(grp_id) if grp_id else None
         items.append(
             {
                 "id": str(d.id),
@@ -1479,23 +1509,46 @@ def dismiss_duplicate_candidate(
 @local_admin_router.get("/officer/incidents")
 def list_incident_groups(request: Request, db: DbDep, _ctx: ScopeLeadDep) -> dict[str, Any]:
     """List root IncidentGroups with every preserved individual citizen Grievance ID."""
-    groups = db.scalars(
-        select(IncidentGroup).order_by(IncidentGroup.created_at.desc()).limit(50)
-    ).all()
-    items = []
-    for grp in groups:
-        links = db.scalars(
+    groups = list(
+        db.scalars(
+            select(IncidentGroup).order_by(IncidentGroup.created_at.desc()).limit(50)
+        ).all()
+    )
+    grp_ids = [g.id for g in groups]
+    links_by_grp: dict[uuid.UUID, list[IncidentGrievanceLink]] = {}
+    member_grv_ids: set[uuid.UUID] = set()
+    if grp_ids:
+        for lnk in db.scalars(
             select(IncidentGrievanceLink).where(
-                IncidentGrievanceLink.incident_group_id == grp.id,
+                IncidentGrievanceLink.incident_group_id.in_(grp_ids),
                 IncidentGrievanceLink.active.is_(True),
             )
-        ).all()
+        ).all():
+            links_by_grp.setdefault(lnk.incident_group_id, []).append(lnk)
+            member_grv_ids.add(lnk.grievance_id)
+    grvs_by_id = (
+        {
+            g.id: g
+            for g in db.scalars(select(Grievance).where(Grievance.id.in_(member_grv_ids))).all()
+        }
+        if member_grv_ids
+        else {}
+    )
+    dept_ids = {g.department_id for g in grvs_by_id.values() if g.department_id}
+    depts_by_id = (
+        {d.id: d for d in db.scalars(select(Department).where(Department.id.in_(dept_ids))).all()}
+        if dept_ids
+        else {}
+    )
+    items = []
+    for grp in groups:
+        links = links_by_grp.get(grp.id, [])
         members = []
         for lnk in links:
-            g = db.get(Grievance, lnk.grievance_id)
+            g = grvs_by_id.get(lnk.grievance_id)
             if g is None:
                 continue
-            dept = db.get(Department, g.department_id) if g.department_id else None
+            dept = depts_by_id.get(g.department_id) if g.department_id else None
             members.append(
                 {
                     "public_reference": g.public_reference,
@@ -1549,8 +1602,17 @@ def notify_incident_group_citizens(
     ).all()
     notified_refs: list[str] = []
     clean_msg = payload.message.strip()
+    link_grv_ids = [lnk.grievance_id for lnk in links]
+    grvs_by_id = (
+        {
+            g.id: g
+            for g in db.scalars(select(Grievance).where(Grievance.id.in_(link_grv_ids))).all()
+        }
+        if link_grv_ids
+        else {}
+    )
     for lnk in links:
-        g = db.get(Grievance, lnk.grievance_id)
+        g = grvs_by_id.get(lnk.grievance_id)
         if g is None:
             continue
         notified_refs.append(g.public_reference)

@@ -7,7 +7,7 @@ import { DistrictHotspotMap, type HotspotAreaItem } from "@/components/admin/Dis
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { isStaffRole } from "@/lib/safeRedirect";
@@ -55,23 +55,29 @@ export default function LocalInsightsPage() {
     () => null,
   );
   const isVerifiedStaff = isStaffRole(sessionPreview?.role);
-  const [areas, setAreas] = useState<HotspotAreaItem[]>([]);
-  const [dups, setDups] = useState<DupCandidateRow[]>([]);
-  const [incidents, setIncidents] = useState<IncidentGroupRow[]>([]);
+  const [areas, setAreas] = useState<HotspotAreaItem[]>(
+    () => peekApiCache<{ items: HotspotAreaItem[] }>("/api/v1/officer/map-summary")?.data?.items ?? [],
+  );
+  const [dups, setDups] = useState<DupCandidateRow[]>(
+    () => peekApiCache<{ items: DupCandidateRow[] }>("/api/v1/officer/duplicate-candidates")?.data?.items ?? [],
+  );
+  const [incidents, setIncidents] = useState<IncidentGroupRow[]>(
+    () => peekApiCache<{ items: IncidentGroupRow[] }>("/api/v1/officer/incidents")?.data?.items ?? [],
+  );
   const [notifyDrafts, setNotifyDrafts] = useState<Record<string, string>>({});
-  const [perms, setPerms] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
+  const perms = sessionPreview?.permissions ?? [];
+  const [loading, setLoading] = useState(
+    () => !peekApiCache<{ items: IncidentGroupRow[] }>("/api/v1/officer/incidents"),
+  );
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [dash, m, d, inc] = await Promise.all([
-        apiRequest<{ permissions: string[] }>("/api/v1/officer/dashboard"),
-        apiRequest<{ items: HotspotAreaItem[] }>("/api/v1/officer/map-summary"),
-        apiRequest<{ items: DupCandidateRow[] }>("/api/v1/officer/duplicate-candidates"),
-        apiRequest<{ items: IncidentGroupRow[] }>("/api/v1/officer/incidents"),
+      const [m, d, inc] = await Promise.all([
+        apiRequest<{ items: HotspotAreaItem[] }>("/api/v1/officer/map-summary", { cacheTtlMs: 20_000 }),
+        apiRequest<{ items: DupCandidateRow[] }>("/api/v1/officer/duplicate-candidates", { cacheTtlMs: 20_000 }),
+        apiRequest<{ items: IncidentGroupRow[] }>("/api/v1/officer/incidents", { cacheTtlMs: 20_000 }),
       ]);
-      setPerms(dash.data?.permissions ?? []);
       setAreas(m.data?.items ?? []);
       setDups(d.data?.items ?? []);
       setIncidents(inc.data?.items ?? []);

@@ -8,7 +8,7 @@ import { useAppUi } from "@/components/providers/AppUiProvider";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { ShutterSelect } from "@/components/ui/ShutterSelect";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { isStaffRole } from "@/lib/safeRedirect";
@@ -71,8 +71,10 @@ export default function MainConfigPage() {
     () => null,
   );
   const isVerifiedStaff = isStaffRole(sessionPreview?.role);
-  const [data, setData] = useState<MainConfigPayload | null>(null);
-  const [perms, setPerms] = useState<string[]>([]);
+  const [data, setData] = useState<MainConfigPayload | null>(
+    () => peekApiCache<MainConfigPayload>("/api/v1/admin/main/config")?.data ?? null,
+  );
+  const perms = sessionPreview?.permissions ?? [];
   const [error, setError] = useState<string | null>(null);
 
   const [leaderEdits, setLeaderEdits] = useState<Record<string, Pick<LeaderRow, "leader_name" | "portrait_asset_path" | "authorised_for_prod" | "is_active">>>({});
@@ -88,12 +90,10 @@ export default function MainConfigPage() {
 
   const load = useCallback(async () => {
     try {
-      const [ov, cfg] = await Promise.all([
-        apiRequest<{ permissions: string[] }>("/api/v1/admin/main/overview"),
-        apiRequest<MainConfigPayload>("/api/v1/admin/main/config"),
-      ]);
+      const cfg = await apiRequest<MainConfigPayload>("/api/v1/admin/main/config", {
+        cacheTtlMs: 25_000,
+      });
       const payload = cfg.data ?? null;
-      setPerms(ov.data?.permissions ?? []);
       setData(payload);
       if (payload) {
         const lMap: typeof leaderEdits = {};
