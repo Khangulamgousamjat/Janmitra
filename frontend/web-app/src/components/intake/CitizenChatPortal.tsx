@@ -572,7 +572,7 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
         const { voice, langTag } = pickBestVoice(chatLangRef.current);
         if (voice) utter.voice = voice;
         utter.lang = langTag;
-        utter.rate = chatLangRef.current === "en" ? 0.98 : 0.95;
+        utter.rate = chatLangRef.current === "en" ? 1.08 : 1.05;
         utter.pitch = 1.0;
         utter.onstart = () => setSpeakingMsgId(msgId);
         utter.onend = () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
@@ -642,12 +642,12 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
         }
         setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
         if (shouldListenAfter && callActiveRef.current && !callPausedRef.current) {
-          // 350ms gap after speaker stops so mic never catches speaker tail
+          // 120ms crisp gap after speaker stops so turn-taking feels live & echo-free
           afterSpeakTimerRef.current = window.setTimeout(() => {
             if (callActiveRef.current && !callPausedRef.current) {
               startListeningRef.current();
             }
-          }, 350);
+          }, 120);
         }
       };
 
@@ -657,7 +657,7 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
         const { voice, langTag } = pickBestVoice(chatLangRef.current);
         if (voice) utter.voice = voice;
         utter.lang = langTag;
-        utter.rate = chatLangRef.current === "en" ? 0.99 : 0.94;
+        utter.rate = chatLangRef.current === "en" ? 1.08 : 1.05;
         utter.pitch = 1.0;
         utter.onstart = () => {
           setSpeakingMsgId(msgId);
@@ -669,8 +669,8 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
         if (callActiveRef.current) setPhaseSafe("speaking");
         window.speechSynthesis.speak(utter);
 
-        // Chrome safety net in case `onend` never fires on a long utterance
-        const estMs = Math.min(Math.max(cleaned.length * 88, 2800), 22000);
+        // Tight safety net in case Chrome stalls `onend`
+        const estMs = Math.min(Math.max(cleaned.length * 68, 2000), 14000);
         ttsFallbackTimerRef.current = window.setTimeout(onFinish, estMs);
       } catch {
         onFinish();
@@ -810,10 +810,10 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
         setInterimTranscript(combined);
 
         if (silenceTimerRef.current !== null) window.clearTimeout(silenceTimerRef.current);
-        // Auto-finish after 2.1s pause so natural sentences don't get cut off mid-breath
+        // Snappy 950ms pause auto-submit for ultra-fast live voice replies
         silenceTimerRef.current = window.setTimeout(() => {
           finalizeListeningCapture();
-        }, 2100);
+        }, 950);
       };
 
       rec.onerror = (ev) => {
@@ -1160,26 +1160,29 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
 
         let injectionNote = "";
         try {
-          const turn = await sendConversationalChatTurn({
-            message: text,
-            language: lang,
-            history: [],
-            collected_text: collectedTextRef.current,
-            turn_count: turnCountRef.current,
-            interview_mode: true,
-            current_step: step,
-            is_logged_in: isLoggedInRef.current,
-            collected_fields: {
-              issue: f.issue,
-              title: f.title,
-              category_id: f.category_id,
-              taluka_code: f.taluka_code,
-              address: f.address,
-              landmark: f.landmark,
-              duration: f.duration,
-              impact: f.impact,
+          const turn = await sendConversationalChatTurn(
+            {
+              message: text,
+              language: lang,
+              history: [],
+              collected_text: collectedTextRef.current,
+              turn_count: turnCountRef.current,
+              interview_mode: true,
+              current_step: step,
+              is_logged_in: isLoggedInRef.current,
+              collected_fields: {
+                issue: f.issue,
+                title: f.title,
+                category_id: f.category_id,
+                taluka_code: f.taluka_code,
+                address: f.address,
+                landmark: f.landmark,
+                duration: f.duration,
+                impact: f.impact,
+              },
             },
-          });
+            5_000,
+          );
 
           if (turn.injection_blocked && turn.reply) {
             injectionNote = turn.reply;
@@ -1433,13 +1436,16 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
         .slice(-10)
         .map((m) => ({ role: m.role, text: m.text.slice(0, 800) }));
 
-      const turn = await sendConversationalChatTurn({
-        message: text,
-        language: chatLang,
-        history: historyPayload,
-        collected_text: collectedText,
-        turn_count: turnCount,
-      });
+      const turn = await sendConversationalChatTurn(
+        {
+          message: text,
+          language: chatLang,
+          history: historyPayload,
+          collected_text: collectedText,
+          turn_count: turnCount,
+        },
+        10_000,
+      );
 
       setCollectedText(turn.collected_text || "");
       setTurnCount(turn.turn_count || 0);

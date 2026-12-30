@@ -308,17 +308,20 @@ export interface ChatTurnResult {
   provider?: string;
 }
 
-export async function sendConversationalChatTurn(params: {
-  message: string;
-  language: "en" | "hi" | "mr" | "hinglish";
-  history: { role: "user" | "assistant"; text: string }[];
-  collected_text: string;
-  turn_count: number;
-  interview_mode?: boolean;
-  current_step?: string | null;
-  is_logged_in?: boolean;
-  collected_fields?: Record<string, string | null | undefined>;
-}): Promise<ChatTurnResult> {
+export async function sendConversationalChatTurn(
+  params: {
+    message: string;
+    language: "en" | "hi" | "mr" | "hinglish";
+    history: { role: "user" | "assistant"; text: string }[];
+    collected_text: string;
+    turn_count: number;
+    interview_mode?: boolean;
+    current_step?: string | null;
+    is_logged_in?: boolean;
+    collected_fields?: Record<string, string | null | undefined>;
+  },
+  timeoutMs = 12_000,
+): Promise<ChatTurnResult> {
   const response = await safeFetch(
     `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.intakeChat}`,
     {
@@ -331,7 +334,7 @@ export async function sendConversationalChatTurn(params: {
       },
       body: JSON.stringify(params),
     },
-    30_000,
+    timeoutMs,
   );
   const parsed = await response.json().catch(() => null);
   if (!response.ok || !parsed || parsed.status === "error") {

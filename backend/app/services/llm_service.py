@@ -193,6 +193,11 @@ def _call_groq_json(
 
 _DEFAULT_GEMINI_MODEL = "gemini-flash-lite-latest"
 _DEFAULT_GROQ_MODELS: tuple[str, ...] = ("qwen/qwen3.8-27b", "openai/gpt-oss-20b")
+_FAST_GROQ_MODELS: tuple[str, ...] = (
+    "llama-3.1-8b-instant",
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-20b",
+)
 
 
 def generate_structured_json(
@@ -221,9 +226,9 @@ def generate_structured_json(
             if gemini_model != _DEFAULT_GEMINI_MODEL and allow_fallback_provider:
                 dest.append(("gemini", _DEFAULT_GEMINI_MODEL))
 
-    def _add_groq(dest: list[tuple[str, str]]) -> None:
+    def _add_groq(dest: list[tuple[str, str]], *, fast: bool = False) -> None:
         if settings.groq_api_key:
-            for gm in _DEFAULT_GROQ_MODELS:
+            for gm in (_FAST_GROQ_MODELS if fast else _DEFAULT_GROQ_MODELS):
                 dest.append(("groq", gm))
 
     def _add_openai(dest: list[tuple[str, str]]) -> None:
@@ -232,9 +237,9 @@ def generate_structured_json(
 
     providers: list[tuple[str, str]] = []
     if prefer_fast and settings.groq_api_key:
-        # Interactive UI actions (e.g. Auto-Structure Draft) prefer sub-second Groq LPU first,
+        # Interactive chat & Live Voice Call prefer sub-300ms llama-3.1-8b-instant on Groq LPU,
         # falling back cleanly to Gemini / OpenAI if unavailable.
-        _add_groq(providers)
+        _add_groq(providers, fast=True)
         if allow_fallback_provider:
             _add_gemini(providers)
             _add_openai(providers)

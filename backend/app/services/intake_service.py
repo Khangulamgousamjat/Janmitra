@@ -365,6 +365,7 @@ def structure_conversational_complaint(
     has_gps: bool = False,
     has_evidence: bool = False,
     timeout: int = 5,
+    skip_llm: bool = False,
 ) -> dict[str, Any]:
     """Convert messy EN/HI/MR text or voice transcript into a structured advisory draft.
 
@@ -402,7 +403,7 @@ def structure_conversational_complaint(
     missing_from_llm: list[dict[str, str]] = []
     ai_status = "advisory_keyword_fallback"
 
-    if clean_text and all_cats:
+    if clean_text and all_cats and not skip_llm:
         cat_catalog = [{"id": c.source_category_id, "name": c.category_name} for c in all_cats[:40]]
         taluka_catalog = [{"code": t.source_code, "name": t.name} for t in talukas[:25]]
         system_instruction = (
@@ -439,7 +440,7 @@ def structure_conversational_complaint(
         parsed, provider_used, _model_used = generate_structured_json(
             system_instruction=system_instruction,
             user_payload=user_payload,
-            timeout=max(timeout, 12),
+            timeout=max(timeout, 3),
             max_attempts=1,
             allow_fallback_provider=True,
             prefer_fast=True,
@@ -741,6 +742,10 @@ def _run_interview_turn(
 
     analysis: dict[str, Any] | None = None
     if fields.get("issue") or _has_complaint_signal(combined):
+        # Ultra-low latency: call fast LLM ONLY once on the initial `issue` step (or if
+        # category isn't identified yet). Follow-up turns (location/landmark/duration/impact)
+        # run pure DB/regex extraction in ~15ms with ZERO LLM wait!
+        needs_llm = current_step in (None, "issue") or not fields.get("category_name")
         analysis = structure_conversational_complaint(
             db,
             raw_text=combined,
@@ -748,7 +753,8 @@ def _run_interview_turn(
             existing_taluka_code=str(fields.get("taluka_code") or "") or None,
             existing_address=str(fields.get("address") or ""),
             existing_landmark=str(fields.get("landmark") or ""),
-            timeout=9,
+            timeout=4,
+            skip_llm=not needs_llm,
         )
         ex_loc = analysis.get("extracted_location") or {}
         if ex_loc.get("taluka_code") and not fields.get("taluka_code"):
@@ -924,10 +930,33 @@ def run_conversational_chat_turn(
         },
         ensure_ascii=False,
     )
+    # Fast path for multi-turn follow-up answers: skip slow LLM call when citizen is
+    # simply supplying missing location/duration for an already-identified complaint!
+    if prior and has_issue and (has_context or submit_now or turn_count >= 1):
+        analysis = structure_conversational_complaint(
+            db,
+            raw_text=combined,
+            explicit_locale=lang,
+            timeout=4,
+            skip_llm=True,
+        )
+        prefix = f"{tpl['injection']} " if has_injection else ""
+        return {
+            "intent": "ready_to_submit",
+            "reply": f"{prefix}{tpl['ready']}".strip(),
+            "language": lang,
+            "collected_text": combined,
+            "turn_count": next_turns,
+            "ready_to_submit": True,
+            "analysis": analysis,
+            "provider": "fast_followup_structured",
+        }
+
+    # Single fast LLM call (4s cap) — NEVER chains a 2nd sequential LLM call!
     parsed, provider_used, _model = generate_structured_json(
         system_instruction=system_instruction,
         user_payload=user_payload,
-        timeout=10,
+        timeout=4,
         max_attempts=1,
         allow_fallback_provider=True,
         prefer_fast=True,
@@ -1001,12 +1030,14 @@ def run_conversational_chat_turn(
             "provider": provider_used,
         }
 
-    # Ready to structure the combined multi-turn complaint
+    # Ready to structure the combined multi-turn complaint — reuse fast DB/keyword structuring
+    # (skip_llm=True) so we NEVER pay for a slow 2nd sequential LLM call!
     analysis = structure_conversational_complaint(
         db,
         raw_text=combined,
         explicit_locale=lang,
-        timeout=8,
+        timeout=4,
+        skip_llm=True,
     )
     prefix = f"{tpl['injection']} " if has_injection else ""
     final_reply = f"{prefix}{reply or tpl['ready']}".strip()
