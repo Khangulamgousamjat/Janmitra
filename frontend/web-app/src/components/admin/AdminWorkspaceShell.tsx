@@ -75,9 +75,8 @@ export function AdminWorkspaceShell({
     getSessionPreview,
     () => null,
   );
-  const [authState, setAuthState] = useState<"checking" | "verified" | "offline">(() =>
-    isStaffRole(getSessionPreview()?.role) ? "verified" : "checking",
-  );
+  const [authState, setAuthState] = useState<"checking" | "verified" | "offline">("checking");
+  const effectiveAuthState = isStaffRole(sessionPreview?.role) ? "verified" : authState;
 
   // Use cached session permissions/role immediately so sidebars NEVER collapse while page API loads!
   const effectiveNavItems = navItems ?? getNavItemsForRole(sessionPreview?.role);
@@ -446,7 +445,7 @@ function statToneBorder(tone?: SidebarStatItem["tone"], isNonZero = true): strin
         </header>
 
         <main id="main-content" className="mx-auto w-full max-w-6xl flex-1 space-y-5 p-4 sm:p-6">
-          {authState === "checking" ? (
+          {effectiveAuthState === "checking" ? (
             <div
               className="rounded-2xl border p-6 text-sm font-semibold"
               style={{
@@ -457,7 +456,7 @@ function statToneBorder(tone?: SidebarStatItem["tone"], isNonZero = true): strin
             >
               Verifying official session…
             </div>
-          ) : authState === "offline" ? (
+          ) : effectiveAuthState === "offline" ? (
             <div
               className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-6"
               style={{

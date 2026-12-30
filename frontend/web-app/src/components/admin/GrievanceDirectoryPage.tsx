@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { EmptyState, SkeletonCard } from "@/components/state/DefensiveStates";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { formatStatusLabel } from "@/lib/formatLabels";
 import { isStaffRole } from "@/lib/safeRedirect";
@@ -65,15 +65,21 @@ export function GrievanceDirectoryPage({
   );
   const isVerifiedStaff = isStaffRole(sessionPreview?.role);
 
-  const [items, setItems] = useState<DirectoryRow[]>([]);
-  const [perms, setPerms] = useState<string[]>([]);
+  const [items, setItems] = useState<DirectoryRow[]>(
+    () =>
+      peekApiCache<{ items: DirectoryRow[] }>("/api/v1/officer/queue?page_size=50")?.data?.items ??
+      [],
+  );
+  const perms = sessionPreview?.permissions ?? [];
   const [status, setStatus] = useState("");
   const [priority, setPriority] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [chip, setChip] = useState<"" | "sensitive" | "sla" | "dup" | "reopened">("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () => !peekApiCache<{ items: DirectoryRow[] }>("/api/v1/officer/queue?page_size=50"),
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -90,7 +96,7 @@ export function GrievanceDirectoryPage({
       setError(null);
       try {
         const qs = new URLSearchParams();
-        qs.set("page_size", "200");
+        qs.set("page_size", "50");
         if (status) qs.set("status", status);
         if (priority) qs.set("priority", priority);
         if (debouncedSearch) qs.set("search", debouncedSearch);
@@ -99,11 +105,15 @@ export function GrievanceDirectoryPage({
         if (chip === "dup") qs.set("duplicate_only", "true");
         if (chip === "reopened") qs.set("reopened_only", "true");
 
-        const [dash, q] = await Promise.all([
-          apiRequest<{ permissions: string[] }>("/api/v1/officer/dashboard"),
-          apiRequest<{ items: DirectoryRow[] }>(`/api/v1/officer/queue?${qs.toString()}`),
-        ]);
-        setPerms(dash.data?.permissions ?? []);
+        const path = `/api/v1/officer/queue?${qs.toString()}`;
+        const cached = peekApiCache<{ items: DirectoryRow[] }>(path)?.data;
+        if (cached && !isManualRefresh) {
+          setItems(cached.items ?? []);
+          setLoading(false);
+        }
+        const q = await apiRequest<{ items: DirectoryRow[] }>(path, {
+          cacheTtlMs: isManualRefresh ? 0 : 15_000,
+        });
         setItems(q.data?.items ?? []);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not load grievances.");

@@ -7,7 +7,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, require_permissions, require_roles
@@ -260,81 +260,133 @@ def officer_queue(
     if reopened_only:
         rows = [r for r in rows if r.status == GrievanceStatus.REOPENED]
 
+    # Batch-load all related rows in flat IN(...) queries (eliminates ~10x N+1 round-trips!).
+    grv_ids = [r.id for r in rows]
+    dept_ids = {r.department_id for r in rows if r.department_id}
+    depts_by_id = (
+        {d.id: d for d in db.scalars(select(Department).where(Department.id.in_(dept_ids))).all()}
+        if dept_ids
+        else {}
+    )
+
+    sla_by_grv: dict[uuid.UUID, SlaInstance] = {}
+    rec_by_grv: dict[uuid.UUID, AiRecommendation] = {}
+    run_by_grv: dict[uuid.UUID, AiRun] = {}
+    ps_by_run: dict[uuid.UUID, AiAgentStep] = {}
+    rag_count_by_run: dict[uuid.UUID, int] = {}
+    dup_count_by_grv: dict[uuid.UUID, int] = {}
+    inc_link_by_grv: dict[uuid.UUID, IncidentGrievanceLink] = {}
+    inc_group_by_id: dict[uuid.UUID, IncidentGroup] = {}
+    inc_count_by_group: dict[uuid.UUID, int] = {}
+    open_escs_by_grv: dict[uuid.UUID, list[Escalation]] = {}
+
+    if grv_ids:
+        for s in db.scalars(
+            select(SlaInstance)
+            .where(SlaInstance.grievance_id.in_(grv_ids))
+            .order_by(SlaInstance.started_at.desc())
+        ).all():
+            sla_by_grv.setdefault(s.grievance_id, s)
+
+        for ar in db.scalars(
+            select(AiRecommendation)
+            .where(AiRecommendation.grievance_id.in_(grv_ids))
+            .order_by(AiRecommendation.id.desc())
+        ).all():
+            rec_by_grv.setdefault(ar.grievance_id, ar)
+
+        for run in db.scalars(
+            select(AiRun)
+            .where(AiRun.grievance_id.in_(grv_ids))
+            .order_by(AiRun.started_at.desc())
+        ).all():
+            run_by_grv.setdefault(run.grievance_id, run)
+
+        run_ids = [run.id for run in run_by_grv.values()]
+        if run_ids:
+            for ps in db.scalars(
+                select(AiAgentStep).where(
+                    AiAgentStep.ai_run_id.in_(run_ids),
+                    AiAgentStep.step_name == "priority_sla",
+                )
+            ).all():
+                ps_by_run.setdefault(ps.ai_run_id, ps)
+            for rid, cnt in db.execute(
+                select(RagRetrieval.ai_run_id, func.count(RagRetrieval.id))
+                .where(RagRetrieval.ai_run_id.in_(run_ids))
+                .group_by(RagRetrieval.ai_run_id)
+            ).all():
+                rag_count_by_run[rid] = int(cnt)
+
+        for gid, cnt in db.execute(
+            select(DuplicateCandidate.source_grievance_id, func.count(DuplicateCandidate.id))
+            .where(DuplicateCandidate.source_grievance_id.in_(grv_ids))
+            .group_by(DuplicateCandidate.source_grievance_id)
+        ).all():
+            dup_count_by_grv[gid] = int(cnt)
+
+        for lk in db.scalars(
+            select(IncidentGrievanceLink).where(
+                IncidentGrievanceLink.grievance_id.in_(grv_ids),
+                IncidentGrievanceLink.active.is_(True),
+            )
+        ).all():
+            inc_link_by_grv.setdefault(lk.grievance_id, lk)
+
+        grp_ids = {lk.incident_group_id for lk in inc_link_by_grv.values()}
+        if grp_ids:
+            inc_group_by_id = {
+                g.id: g
+                for g in db.scalars(
+                    select(IncidentGroup).where(IncidentGroup.id.in_(grp_ids))
+                ).all()
+            }
+            for grp_id, cnt in db.execute(
+                select(IncidentGrievanceLink.incident_group_id, func.count(IncidentGrievanceLink.id))
+                .where(
+                    IncidentGrievanceLink.incident_group_id.in_(grp_ids),
+                    IncidentGrievanceLink.active.is_(True),
+                )
+                .group_by(IncidentGrievanceLink.incident_group_id)
+            ).all():
+                inc_count_by_group[grp_id] = int(cnt)
+
+        for esc in db.scalars(
+            select(Escalation).where(
+                Escalation.grievance_id.in_(grv_ids),
+                Escalation.status == "OPEN",
+            )
+        ).all():
+            open_escs_by_grv.setdefault(esc.grievance_id, []).append(esc)
+
     enriched: list[dict[str, Any]] = []
     for r in rows:
-        dept = db.get(Department, r.department_id) if r.department_id else None
-        sla = db.scalar(
-            select(SlaInstance)
-            .where(SlaInstance.grievance_id == r.id)
-            .order_by(SlaInstance.started_at.desc())
-            .limit(1)
-        )
-        rec = db.scalar(
-            select(AiRecommendation)
-            .where(AiRecommendation.grievance_id == r.id)
-            .order_by(AiRecommendation.id.desc())
-            .limit(1)
-        )
-        latest_run = db.scalar(
-            select(AiRun)
-            .where(AiRun.grievance_id == r.id)
-            .order_by(AiRun.started_at.desc())
-            .limit(1)
-        )
+        dept = depts_by_id.get(r.department_id) if r.department_id else None
+        sla = sla_by_grv.get(r.id)
+        rec = rec_by_grv.get(r.id)
+        latest_run = run_by_grv.get(r.id)
         breach_risk = None
         holistic_priority = None
         rag_cases_count = 0
         if latest_run is not None:
-            ps_step = db.scalar(
-                select(AiAgentStep).where(
-                    AiAgentStep.ai_run_id == latest_run.id,
-                    AiAgentStep.step_name == "priority_sla",
-                )
-            )
+            ps_step = ps_by_run.get(latest_run.id)
             if ps_step and isinstance(ps_step.output_json, dict):
                 ps_data = ps_step.output_json.get("data") or {}
                 breach_risk = ps_data.get("breach_risk_forecast")
                 holistic_priority = ps_data.get("holistic_priority")
-            rag_cases_count = len(
-                db.scalars(
-                    select(RagRetrieval.id).where(RagRetrieval.ai_run_id == latest_run.id)
-                ).all()
-            )
+            rag_cases_count = rag_count_by_run.get(latest_run.id, 0)
 
-        dup_count = len(
-            db.scalars(
-                select(DuplicateCandidate.id).where(
-                    DuplicateCandidate.source_grievance_id == r.id
-                )
-            ).all()
-        )
-        inc_link = db.scalar(
-            select(IncidentGrievanceLink).where(
-                IncidentGrievanceLink.grievance_id == r.id,
-                IncidentGrievanceLink.active.is_(True),
-            )
-        )
+        dup_count = dup_count_by_grv.get(r.id, 0)
+        inc_link = inc_link_by_grv.get(r.id)
         inc_ref = None
         inc_count = 0
         if inc_link is not None:
-            inc_group = db.get(IncidentGroup, inc_link.incident_group_id)
+            inc_group = inc_group_by_id.get(inc_link.incident_group_id)
             if inc_group is not None:
                 inc_ref = inc_group.incident_reference
-                inc_count = len(
-                    db.scalars(
-                        select(IncidentGrievanceLink.id).where(
-                            IncidentGrievanceLink.incident_group_id == inc_group.id,
-                            IncidentGrievanceLink.active.is_(True),
-                        )
-                    ).all()
-                )
+                inc_count = inc_count_by_group.get(inc_group.id, 0)
 
-        open_escs = db.scalars(
-            select(Escalation).where(
-                Escalation.grievance_id == r.id,
-                Escalation.status == "OPEN",
-            )
-        ).all()
+        open_escs = open_escs_by_grv.get(r.id, [])
         sla_state_val = sla.state.value if sla else None
         has_sla_alert = (
             sla_state_val == SlaState.BREACHED.value
