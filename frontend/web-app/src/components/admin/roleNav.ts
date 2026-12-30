@@ -1,8 +1,10 @@
 import {
   Activity,
   BarChart3,
+  Flame,
   Inbox,
   LayoutDashboard,
+  Radio,
   ShieldCheck,
 } from "lucide-react";
 import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
@@ -13,14 +15,21 @@ export interface AdminNavItem {
   label: string;
   icon: typeof LayoutDashboard;
   requiredPerm?: string;
+  group?: string;
 }
 
 export const LOCAL_NAV_ITEMS: AdminNavItem[] = [
-  { href: "/admin/local", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/admin/local/queue", label: "Queue", icon: Inbox },
-  { href: "/admin/local/insights", label: "Area & Duplicates", icon: BarChart3, requiredPerm: "stats.scope.read" },
-  { href: "/admin/observability", label: "AI Trace (ADM-09)", icon: Activity, requiredPerm: "agent.traces.read" },
-  { href: "/profile/security", label: "Security & Password", icon: ShieldCheck },
+  // Overview
+  { href: "/admin/local", label: "System Overview", icon: LayoutDashboard, group: "Overview" },
+  // Extensions (1–7) right at top
+  { href: "/admin/local/queue", label: "Complaints & Cases (Ext 3·4·7)", icon: Inbox, group: "Extensions (1–7)" },
+  { href: "/admin/local/hotspots", label: "Repeat Problem Areas (Ext 6)", icon: Flame, group: "Extensions (1–7)" },
+  { href: "/admin/local/insights", label: "Area & Duplicate Stats", icon: BarChart3, requiredPerm: "stats.scope.read", group: "Extensions (1–7)" },
+  // Logs & AI
+  { href: "/admin/observability", label: "AI Decision Steps", icon: Activity, requiredPerm: "agent.traces.read", group: "Logs & AI" },
+  { href: "/traces", label: "Live AI Traces", icon: Radio, group: "Logs & AI" },
+  // Account
+  { href: "/profile/security", label: "My Password & Security", icon: ShieldCheck, group: "Account" },
 ];
 
 export function getNavItemsForRole(role: string | null | undefined): AdminNavItem[] {

@@ -186,23 +186,39 @@ export function AdminWorkspaceShell({
 
   const renderLinks = () => (
     <nav aria-label="Workspace navigation" className="space-y-1">
-      {visibleItems.map((item) => {
+      {visibleItems.map((item, idx) => {
         const Icon = item.icon;
-        const active = pathname === item.href;
+        const prevGroup = idx > 0 ? visibleItems[idx - 1]?.group : undefined;
+        const showGroupHeader = Boolean(item.group && item.group !== prevGroup);
+        const active =
+          pathname === item.href ||
+          (item.href === "/admin/local/queue" &&
+            Boolean(pathname?.startsWith("/admin/local/grievances/")));
         return (
-          <Link
-            key={item.href}
-            href={item.href}
-            onClick={() => setDrawerOpen(false)}
-            className="flex min-h-11 items-center gap-2.5 rounded-xl px-3.5 text-sm font-semibold transition-colors"
-            style={{
-              backgroundColor: active ? "var(--jm-primary)" : "transparent",
-              color: active ? "#ffffff" : "var(--jm-text-primary)",
-            }}
-          >
-            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{item.label}</span>
-          </Link>
+          <div key={item.href}>
+            {showGroupHeader && (
+              <p
+                className={`px-3 text-[10px] font-extrabold uppercase tracking-widest ${
+                  idx === 0 ? "pb-1 pt-0.5" : "pb-1 pt-3.5"
+                }`}
+                style={{ color: "var(--jm-text-muted)" }}
+              >
+                {item.group}
+              </p>
+            )}
+            <Link
+              href={item.href}
+              onClick={() => setDrawerOpen(false)}
+              className="flex min-h-10 items-center gap-2.5 rounded-xl px-3 text-[13px] font-semibold transition-colors hover:bg-[#f4e9dc]"
+              style={{
+                backgroundColor: active ? "var(--jm-primary)" : "transparent",
+                color: active ? "#ffffff" : "var(--jm-text-primary)",
+              }}
+            >
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="leading-tight">{item.label}</span>
+            </Link>
+          </div>
         );
       })}
     </nav>
