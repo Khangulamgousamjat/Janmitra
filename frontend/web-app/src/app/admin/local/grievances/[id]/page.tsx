@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useParams } from "next/navigation";
-import { Sparkles } from "lucide-react";
+import { Sparkles, Download, FileText } from "lucide-react";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
+import { ThemedAudioPlayer, downloadAuthenticatedMedia } from "@/components/media/ThemedAudioPlayer";
+import { ThemedVideoPlayer } from "@/components/media/ThemedVideoPlayer";
 import { CaseTraceabilityChain } from "@/components/workflow/CaseTraceabilityChain";
 import { EscalationLadderCard } from "@/components/workflow/EscalationLadderCard";
 import { FieldVerificationPanel } from "@/components/workflow/FieldVerificationPanel";
@@ -279,7 +281,7 @@ export default function StaffGrievanceDetailPage() {
         }}
       />
 
-      {/* Citizen Voice Note Audio Attachments (playable directly by officer) */}
+      {/* Citizen Voice Note Audio Attachments — custom JanMitra Audio Player + Download */}
       {(detail.evidence ?? []).some((e) => e.file_kind === "AUDIO") && (
         <section
           className="space-y-3 rounded-2xl border p-5"
@@ -289,25 +291,70 @@ export default function StaffGrievanceDetailPage() {
             Citizen Voice Note ({(detail.evidence ?? []).filter((e) => e.file_kind === "AUDIO").length})
           </h2>
           <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
-            Original audio recording submitted by the citizen (private authenticated stream).
+            Original audio recording submitted by the citizen (private authenticated stream with download).
           </p>
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {(detail.evidence ?? [])
               .filter((e) => e.file_kind === "AUDIO")
               .map((aud) => (
-                <div
+                <ThemedAudioPlayer
                   key={aud.id}
-                  className="flex flex-wrap items-center gap-3 rounded-xl border p-3"
+                  src={`${webEnv.apiBaseUrl}${aud.download_url}`}
+                  filename={aud.original_filename}
+                />
+              ))}
+          </div>
+        </section>
+      )}
+
+      {/* Citizen Videos & Attached Documents — custom JanMitra Video Player + Download */}
+      {(detail.evidence ?? []).some((e) => e.file_kind === "VIDEO" || e.file_kind === "PDF") && (
+        <section
+          className="space-y-3 rounded-2xl border p-5"
+          style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+        >
+          <h2 className="font-display text-base font-bold">
+            Attached Videos &amp; Documents (
+            {(detail.evidence ?? []).filter((e) => e.file_kind === "VIDEO" || e.file_kind === "PDF").length})
+          </h2>
+          <div className="space-y-3">
+            {(detail.evidence ?? [])
+              .filter((e) => e.file_kind === "VIDEO")
+              .map((vid) => (
+                <ThemedVideoPlayer
+                  key={vid.id}
+                  src={`${webEnv.apiBaseUrl}${vid.download_url}`}
+                  filename={vid.original_filename}
+                />
+              ))}
+            {(detail.evidence ?? [])
+              .filter((e) => e.file_kind === "PDF")
+              .map((doc) => (
+                <div
+                  key={doc.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3"
                   style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
                 >
-                  <span className="text-xs font-semibold">{aud.original_filename}</span>
-                  <audio
-                    controls
-                    preload="metadata"
-                    src={`${webEnv.apiBaseUrl}${aud.download_url}`}
-                    className="h-9 flex-1 min-w-[220px]"
-                    aria-label={`Voice note ${aud.original_filename}`}
-                  />
+                  <span className="inline-flex min-w-0 items-center gap-2 text-xs font-bold">
+                    <FileText className="h-4 w-4 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
+                    <span className="truncate">{doc.original_filename}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void downloadAuthenticatedMedia(
+                        `${webEnv.apiBaseUrl}${doc.download_url}`,
+                        doc.original_filename,
+                      ).catch(() => {
+                        window.open(`${webEnv.apiBaseUrl}${doc.download_url}`, "_blank", "noopener,noreferrer");
+                      });
+                    }}
+                    className="inline-flex h-8 items-center gap-1 rounded-full border bg-white px-3 text-[11px] font-bold hover:bg-[#f4e9dc]"
+                    style={{ borderColor: "var(--jm-primary)", color: "var(--jm-primary)" }}
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Download PDF</span>
+                  </button>
                 </div>
               ))}
           </div>
