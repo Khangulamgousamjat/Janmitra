@@ -20,12 +20,12 @@ import type { AdminNavItem } from "@/components/admin/roleNav";
 export const MAIN_NAV_ITEMS: AdminNavItem[] = [
   // Overview first
   { href: "/admin/main", label: "System Overview", icon: LayoutDashboard, group: "Overview" },
-  // Extensions (1–7) right at top for instant access
-  { href: "/admin/main/policy-live", label: "Rule Updates (Ext 1)", icon: GitCompareArrows, requiredPerm: "policy.config.manage", group: "Extensions (1–7)" },
-  { href: "/admin/main/security-defense", label: "AI Safety Guard (Ext 2)", icon: ShieldAlert, requiredPerm: "audit.read", group: "Extensions (1–7)" },
-  { href: "/admin/local/queue", label: "Complaints & Cases (Ext 3·4·7)", icon: Inbox, group: "Extensions (1–7)" },
-  { href: "/admin/local/hotspots", label: "Repeat Problem Areas (Ext 6)", icon: Flame, group: "Extensions (1–7)" },
-  { href: "/admin/local/insights", label: "Area & Duplicate Stats", icon: BarChart3, requiredPerm: "stats.scope.read", group: "Extensions (1–7)" },
+  // Governance & Cases right at top for instant access
+  { href: "/admin/main/policy-live", label: "Policy & Rules", icon: GitCompareArrows, requiredPerm: "policy.config.manage", group: "Governance & Cases" },
+  { href: "/admin/main/security-defense", label: "AI Safety Guard", icon: ShieldAlert, requiredPerm: "audit.read", group: "Governance & Cases" },
+  { href: "/admin/local/queue", label: "Complaints & Cases", icon: Inbox, group: "Governance & Cases" },
+  { href: "/admin/local/hotspots", label: "Repeat Problem Areas", icon: Flame, group: "Governance & Cases" },
+  { href: "/admin/local/insights", label: "Area & Duplicate Stats", icon: BarChart3, requiredPerm: "stats.scope.read", group: "Governance & Cases" },
   // System & Content
   { href: "/admin/main/users", label: "Staff & Users", icon: Users, requiredPerm: "account.global.manage", group: "System & Content" },
   { href: "/admin/main/rbac", label: "User Permissions", icon: KeyRound, requiredPerm: "policy.config.manage", group: "System & Content" },

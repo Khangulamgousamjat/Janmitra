@@ -87,7 +87,7 @@ export function AdminWorkspaceShell({
       : (sessionPreview?.permissions ?? []);
   const effectiveRoleLabel =
     roleLabel && roleLabel !== "Staff"
-      ? roleLabel
+      ? formatRoleLabel(roleLabel)
       : formatRoleLabel(sessionPreview?.role);
   const permSet = new Set(effectivePermissions);
   const visibleItems = effectiveNavItems.filter(
