@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { Clock, Printer, Star } from "lucide-react";
+import { Clock, Star } from "lucide-react";
+import { ReceiptDownloadButtons } from "@/components/ui/ReceiptDownloadButtons";
 import { CitizenWorkspaceShell } from "@/components/citizen/CitizenWorkspaceShell";
 import { DynamicFollowUpCard } from "@/components/policy/DynamicFollowUpCard";
 import { TaskCoordinationPanel } from "@/components/workflow/TaskCoordinationPanel";
@@ -161,10 +162,35 @@ export default function CitizenGrievanceDetailPage() {
               </ActionButton>
             </>
           )}
-          <ActionButton variant="outline" size="sm" onClick={() => window.print()}>
-            <Printer className="h-4 w-4" aria-hidden="true" />
-            <span>Print Report</span>
-          </ActionButton>
+          <ReceiptDownloadButtons
+            size="sm"
+            data={{
+              filenameBase: `JanMitra-Report-${detail.public_reference}`,
+              heading: "Grievance Case Report",
+              subheading: "JanMitra AI · Citizen Copy",
+              referenceId: detail.public_reference,
+              status: detail.status,
+              rows: [
+                { label: "Title", value: detail.title },
+                { label: "Department", value: detail.department_name },
+                { label: "Category", value: detail.category_name },
+                {
+                  label: "Description",
+                  value: (detail.description ?? "").slice(0, 360),
+                },
+                {
+                  label: "Target SLA Date",
+                  value: detail.resolution_due_at
+                    ? new Date(detail.resolution_due_at).toLocaleDateString()
+                    : "Pending",
+                },
+                {
+                  label: "Evidence Files",
+                  value: `${detail.evidence.length} file(s) attached`,
+                },
+              ],
+            }}
+          />
           {detail.can_confirm_or_dispute && (
             <ActionButton
               size="sm"

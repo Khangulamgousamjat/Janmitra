@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Printer, Search } from "lucide-react";
+import { FileDown, Search } from "lucide-react";
+import { ReceiptDownloadButtons } from "@/components/ui/ReceiptDownloadButtons";
 import { CitizenWorkspaceShell } from "@/components/citizen/CitizenWorkspaceShell";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
 import { useAppUi } from "@/components/providers/AppUiProvider";
@@ -114,8 +115,8 @@ export default function MyGrievancesPage() {
                 }
               }}
             >
-              <Printer className="h-4 w-4" aria-hidden="true" />
-              <span>Export Combined PDF ({selected.length})</span>
+              <FileDown className="h-4 w-4" aria-hidden="true" />
+              <span>Export Report ({selected.length})</span>
             </ActionButton>
           )}
         </div>
@@ -214,14 +215,27 @@ export default function MyGrievancesPage() {
                 </div>
               ))}
             </div>
-            <div className="flex justify-end gap-2 print:hidden">
+            <div className="flex flex-wrap justify-end gap-2 print:hidden">
               <ActionButton variant="outline" onClick={() => setExportReport(null)}>
                 Close
               </ActionButton>
-              <ActionButton onClick={() => window.print()}>
-                <Printer className="h-4 w-4" aria-hidden="true" />
-                <span>Print / Save PDF</span>
-              </ActionButton>
+              <ReceiptDownloadButtons
+                data={{
+                  filenameBase: `JanMitra-Combined-Report-${new Date().toISOString().slice(0, 10)}`,
+                  heading: "Combined Grievance Report",
+                  subheading: `JanMitra AI · ${exportReport.items.length} Grievance(s)`,
+                  referenceId: `REPORT-${exportReport.items.length}-CASES`,
+                  rows: [
+                    { label: "Total Cases", value: String(exportReport.items.length) },
+                    { label: "Generated On", value: new Date().toLocaleString() },
+                  ],
+                  items: exportReport.items.map((it) => ({
+                    ref: it.public_reference,
+                    title: it.title,
+                    meta: `${it.department_name} · ${it.category_name} · ${it.status.replace(/_/g, " ")}`,
+                  })),
+                }}
+              />
             </div>
           </div>
         )}

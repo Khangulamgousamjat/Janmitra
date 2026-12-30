@@ -8,11 +8,11 @@ import {
   CheckCircle2,
   Loader2,
   MapPin,
-  Printer,
   ShieldCheck,
   Sparkles,
   X,
 } from "lucide-react";
+import { ReceiptDownloadButtons } from "@/components/ui/ReceiptDownloadButtons";
 import { isValidEmail, isValidIndianMobile } from "@janmitra/shared";
 import { EvidenceUploader } from "@/components/intake/EvidenceUploader";
 import { OfflinePendingBanner } from "@/components/intake/OfflinePendingBanner";
@@ -1243,10 +1243,28 @@ export function GrievanceIntakeWizard({
           )}
 
           <div className="flex flex-wrap gap-2 print:hidden">
-            <ActionButton variant="outline" onClick={() => window.print()}>
-              <Printer className="h-4 w-4" aria-hidden="true" />
-              <span lang={locale}>{i.printReceipt}</span>
-            </ActionButton>
+            <ReceiptDownloadButtons
+              data={{
+                filenameBase: `JanMitra-Receipt-${receipt.public_reference}`,
+                heading: "Grievance Receipt",
+                subheading: "JanMitra AI · Official Acknowledgement",
+                referenceId: receipt.public_reference,
+                status: receipt.status,
+                rows: [
+                  { label: "Title", value: receipt.title },
+                  { label: "Department", value: receipt.department_name },
+                  { label: "Category", value: receipt.category_name },
+                  { label: "Submitted On", value: new Date(receipt.submitted_at).toLocaleString() },
+                  { label: "Target SLA Date", value: new Date(receipt.resolution_due_at).toLocaleDateString() },
+                  {
+                    label: "Evidence Attached",
+                    value: `${receipt.evidence_counts.IMAGE} Photo(s) · ${receipt.evidence_counts.VIDEO} Video(s) · ${receipt.evidence_counts.PDF} PDF(s)`,
+                  },
+                  { label: "Submission Mode", value: receipt.submission_mode.replace(/_/g, " ") },
+                ],
+                note: receipt.guest_receipt_warning ?? undefined,
+              }}
+            />
             <Link
               href="/"
               lang={locale}
