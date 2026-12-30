@@ -1,15 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, FilePlus2, Search, UserCheck } from "lucide-react";
-import { CitizenChatPortal } from "@/components/intake/CitizenChatPortal";
+import { ArrowRight, Bot, Mic } from "lucide-react";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 
 /**
  * IGOD-inspired full-width Red Fort (Lal Qila) hero banner (APR-048):
- * - Warm sandstone monument backdrop with subtle cream readability gradient wash (NO blur!)
- * - Front-and-center LIVE Talking JanMitra AI Chatbot right in place of the old search/track bar
- *   (supports hands-free voice interview, EN/HI/MR/Hinglish speech, grievance filing & GRV-ID tracking!)
+ * - Clean majestic sandstone monument backdrop (NO blur, NO heavy box covering the fort!)
+ * - Centered clickable solid #FFFFFF pill bar right in place of the old search bar:
+ *   tapping anywhere opens the full Talking AI Chatbot & Live Voice Call at /chat.
  */
 export function MonumentHeroBanner() {
   const { locale } = useAppUi();
@@ -17,34 +16,31 @@ export function MonumentHeroBanner() {
   const copy =
     locale === "mr"
       ? {
-          badge: "थेट बोलणारा AI सहाय्यक · इंग्रजी, हिंदी, मराठी व Hinglish",
+          eyebrow: "बोलणारा AI सहाय्यक · इंग्रजी, हिंदी, मराठी व Hinglish",
           heading: "एकदा सांगा. आम्ही योग्य विभागापर्यंत पोहोचवतो.",
-          fullChat: "पूर्ण स्क्रीन चॅट + मदत मार्गदर्शक",
-          guestForm: "अतिथी पूर्ण फॉर्म (10 फोटो / 3 व्हिडिओ / 3 PDF)",
-          trackId: "तक्रार आयडीने ट्रॅक करा",
-          citizenLogin: "नागरिक लॉगिन",
+          barText: "जनमित्र AI शी बोला — तुमची तक्रार सांगा किंवा स्थिती तपासा…",
+          barAction: "AI चॅट उघडा",
+          liveHint: "थेट व्हॉइस कॉलद्वारे एक-एक प्रश्नाचे उत्तर देऊन तक्रार नोंदवा",
         }
       : locale === "hi"
         ? {
-            badge: "लाइव बोलने वाला AI सहायक · अंग्रेज़ी, हिंदी, मराठी व Hinglish",
+            eyebrow: "बोलने वाला AI सहायक · अंग्रेज़ी, हिंदी, मराठी व Hinglish",
             heading: "एक बार बताइए। हम सही विभाग तक पहुँचाते हैं।",
-            fullChat: "फुल स्क्रीन चैट + मदद गाइड",
-            guestForm: "अतिथि पूरा फ़ॉर्म (10 फ़ोटो / 3 वीडियो / 3 PDF)",
-            trackId: "शिकायत आईडी से ट्रैक करें",
-            citizenLogin: "नागरिक लॉगिन",
+            barText: "जनमित्र AI से बात करें — अपनी शिकायत बताएँ या स्थिति जानें…",
+            barAction: "AI चैट खोलें",
+            liveHint: "लाइव वॉइस कॉल पर बोलकर एक-एक सवाल का जवाब दें और शिकायत दर्ज करें",
           }
         : {
-            badge: "Live Talking AI Assistant · EN, हिंदी, मराठी & Hinglish",
+            eyebrow: "Talking AI Assistant · EN, हिंदी, मराठी & Hinglish",
             heading: "Say it once. We take it to the right office.",
-            fullChat: "Full Screen Chat + Help Guide",
-            guestForm: "Guest Full Form (10/3/3 Media)",
-            trackId: "Track by Grievance ID",
-            citizenLogin: "Citizen Login",
+            barText: "Talk to JanMitra AI — speak or type your grievance…",
+            barAction: "Open AI Chat",
+            liveHint: "Click to start a live talking AI call or chat in EN, हिंदी, मराठी & Hinglish",
           };
 
   return (
     <section
-      aria-label="JanMitra Hero Banner with Live AI Chatbot"
+      aria-label="JanMitra Hero Banner"
       className="relative w-full overflow-hidden border-b"
       style={{ borderColor: "var(--jm-border-subtle)" }}
     >
@@ -61,76 +57,75 @@ export function MonumentHeroBanner() {
         className="absolute inset-0"
         style={{
           background:
-            "linear-gradient(180deg, rgba(252,248,243,0.88) 0%, rgba(252,248,243,0.72) 45%, rgba(252,248,243,0.92) 100%)",
+            "linear-gradient(180deg, rgba(252,248,243,0.82) 0%, rgba(252,248,243,0.60) 48%, rgba(252,248,243,0.88) 100%)",
         }}
       />
 
-      <div className="relative z-10 mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
-        <div className="text-center">
-          <p
-            lang={locale}
-            className="inline-flex items-center rounded-full border px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider"
-            style={{
-              backgroundColor: "var(--jm-surface)",
-              borderColor: "var(--jm-primary)",
-              color: "var(--jm-primary)",
-            }}
-          >
-            {copy.badge}
-          </p>
-          <h1
-            lang={locale}
-            className="font-display mx-auto mt-3 max-w-3xl text-2xl font-extrabold leading-tight tracking-tight sm:text-4xl"
-            style={{ color: "var(--jm-text-primary)" }}
-          >
-            {copy.heading}
-          </h1>
-        </div>
+      <div className="relative z-10 mx-auto max-w-5xl px-4 py-14 text-center sm:px-6 sm:py-20">
+        <p
+          lang={locale}
+          className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider"
+          style={{
+            backgroundColor: "var(--jm-surface)",
+            borderColor: "var(--jm-border-subtle)",
+            color: "var(--jm-primary)",
+          }}
+        >
+          <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{copy.eyebrow}</span>
+        </p>
 
-        {/* Main Live Talking AI Chatbot — directly front & center in the hero */}
-        <div className="mt-6">
-          <CitizenChatPortal embedded />
-        </div>
+        <h1
+          lang={locale}
+          className="font-display mx-auto mt-3 max-w-3xl text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl"
+          style={{ color: "var(--jm-text-primary)" }}
+        >
+          {copy.heading}
+        </h1>
 
-        {/* Compact quick-access links below the hero chatbot */}
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-          <Link
-            href="/chat"
-            lang={locale}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-4 text-xs font-bold text-white transition-opacity hover:opacity-95"
+        {/* Single clean clickable pill bar -> opens full Talking AI Chatbot (/chat) */}
+        <Link
+          href="/chat"
+          aria-label={`${copy.barText} — ${copy.barAction}`}
+          className="group mx-auto mt-8 flex max-w-2xl items-center gap-3 rounded-full border-2 p-2 pl-2.5 text-left transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0"
+          style={{
+            backgroundColor: "var(--jm-surface)",
+            borderColor: "var(--jm-primary)",
+            boxShadow: "var(--jm-shadow-md)",
+          }}
+        >
+          <span
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-transform duration-150 group-hover:scale-105"
             style={{ backgroundColor: "var(--jm-primary)" }}
           >
-            <span>{copy.fullChat}</span>
-            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </Link>
-          <Link
-            href="/submit/guest"
+            <Mic className="h-5 w-5" aria-hidden="true" />
+          </span>
+
+          <span
             lang={locale}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border bg-white px-4 text-xs font-bold transition-colors hover:bg-[#f4e9dc]"
-            style={{ borderColor: "var(--jm-border-strong)", color: "var(--jm-text-primary)" }}
+            className="min-w-0 flex-1 truncate px-1 text-sm font-semibold sm:text-base"
+            style={{ color: "var(--jm-text-secondary)" }}
           >
-            <FilePlus2 className="h-3.5 w-3.5" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
-            <span>{copy.guestForm}</span>
-          </Link>
-          <Link
-            href="/track"
+            {copy.barText}
+          </span>
+
+          <span
             lang={locale}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border bg-white px-4 text-xs font-bold transition-colors hover:bg-[#f4e9dc]"
-            style={{ borderColor: "var(--jm-border-strong)", color: "var(--jm-text-primary)" }}
+            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-5 text-sm font-bold text-white transition-opacity group-hover:opacity-95"
+            style={{ backgroundColor: "#0f7a53" }}
           >
-            <Search className="h-3.5 w-3.5" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
-            <span>{copy.trackId}</span>
-          </Link>
-          <Link
-            href="/login"
-            lang={locale}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border bg-white px-4 text-xs font-bold transition-colors hover:bg-[#f4e9dc]"
-            style={{ borderColor: "var(--jm-border-strong)", color: "var(--jm-text-primary)" }}
-          >
-            <UserCheck className="h-3.5 w-3.5" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
-            <span>{copy.citizenLogin}</span>
-          </Link>
-        </div>
+            <span className="hidden sm:inline">{copy.barAction}</span>
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+          </span>
+        </Link>
+
+        <p
+          lang={locale}
+          className="mt-3 text-xs font-semibold"
+          style={{ color: "var(--jm-text-secondary)" }}
+        >
+          {copy.liveHint}
+        </p>
       </div>
     </section>
   );
