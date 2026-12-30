@@ -26,7 +26,7 @@ from app.models.identity import AuthIdentity, Role, User, UserRoleAssignment
 from app.models.reference import Category, CategoryPolicyVersion
 from app.services.workflow_service import apply_staff_action
 
-MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "mock data"
+MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test_Cases" / "Sample_Test_Data"
 
 
 @pytest.fixture()

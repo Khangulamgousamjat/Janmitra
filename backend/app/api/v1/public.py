@@ -56,7 +56,7 @@ def _public_cache_set(key: str, value: Any) -> Any:
     _PUBLIC_CACHE[key] = (time.monotonic() + _PUBLIC_CACHE_TTL_SECONDS, value)
     return value
 
-_MOCK_ROOT = Path(__file__).resolve().parents[4] / "mock data"
+_MOCK_ROOT = Path(__file__).resolve().parents[4] / "Test_Cases" / "Sample_Test_Data"
 MOCK_DATA_DIR = (
     _MOCK_ROOT
     if (_MOCK_ROOT / "department_directory.csv").is_file()

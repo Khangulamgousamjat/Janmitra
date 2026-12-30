@@ -16,7 +16,7 @@ from app.db.seed.seed_runner import run_seed
 from app.db.session import get_db
 from app.main import create_app
 
-MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "mock data"
+MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test_Cases" / "Sample_Test_Data"
 
 
 @pytest.fixture()

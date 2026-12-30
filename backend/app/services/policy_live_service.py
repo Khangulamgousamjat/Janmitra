@@ -111,8 +111,8 @@ _ESC_HOURS_RE = re.compile(r"^\s*(\d+)\s*\|\s*(\d+)\s*$")
 
 
 def mock_data_root() -> Path:
-    """Resolve `<repo>/mock data/extention 1 updated files` cleanly."""
-    return Path(__file__).resolve().parents[3] / "mock data" / "extention 1 updated files"
+    """Resolve `<repo>/Test_Cases/Sample_Test_Data/extention 1 updated files` cleanly."""
+    return Path(__file__).resolve().parents[3] / "Test_Cases" / "Sample_Test_Data" / "extention 1 updated files"
 
 
 def _sha256_text(text: str) -> str:

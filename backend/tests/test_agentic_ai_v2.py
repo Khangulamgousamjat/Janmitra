@@ -44,7 +44,7 @@ from app.services.embedding_service import (
 )
 from app.services.workflow_service import run_idempotent_sla_escalations
 
-MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "mock data"
+MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test_Cases" / "Sample_Test_Data"
 
 
 def _extract_otp(email: str) -> str:

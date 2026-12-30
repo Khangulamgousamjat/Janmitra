@@ -20,7 +20,7 @@ from app.main import create_app
 from app.models.grievance import Grievance
 from app.services.email_service import clear_mock_outbox
 
-MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "mock data"
+MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test_Cases" / "Sample_Test_Data"
 
 
 class _FakeHttpResponse(io.BytesIO):
