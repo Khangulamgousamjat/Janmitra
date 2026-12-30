@@ -113,7 +113,7 @@ export default function MainAdminOverviewPage() {
   return (
     <AdminWorkspaceShell
       title="Developer Main Admin Overview"
-      subtitle={`System Governance & Ops · v${data.app_version} · Live KPIs in sidebar`}
+      subtitle={`System Governance & Ops · v${data.app_version} · Live overview metrics`}
       permissions={data.permissions}
       roleLabel={data.role}
       navItems={MAIN_NAV_ITEMS}

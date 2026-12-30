@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  ArrowUpRight,
   Home,
   LogOut,
   Menu,
@@ -207,50 +208,92 @@ export function AdminWorkspaceShell({
     </nav>
   );
 
-  const renderStats = () => {
+function statToneBg(tone?: SidebarStatItem["tone"], isNonZero = true): string {
+  if (!isNonZero) return "var(--jm-surface)";
+  if (tone === "danger") return "var(--jm-status-danger-bg)";
+  if (tone === "warning") return "var(--jm-status-warn-bg)";
+  if (tone === "ok") return "var(--jm-status-ok-bg)";
+  return "var(--jm-surface)";
+}
+
+function statToneBorder(tone?: SidebarStatItem["tone"], isNonZero = true): string {
+  if (!isNonZero) return "var(--jm-border-subtle)";
+  if (tone === "danger") return "var(--jm-status-danger)";
+  if (tone === "warning") return "var(--jm-status-warn)";
+  if (tone === "ok") return "var(--jm-status-ok-border)";
+  return "var(--jm-border-subtle)";
+}
+
+  const renderDashboardStats = () => {
     if (!sidebarStats || sidebarStats.length === 0) return null;
     return (
-      <div className="space-y-2">
-        <p
-          className="px-1 text-[10px] font-bold uppercase tracking-wider"
-          style={{ color: "var(--jm-text-muted)" }}
-        >
-          Live Summary
-        </p>
-        <div className="grid grid-cols-2 gap-1.5">
-          {sidebarStats.map((stat, idx) => {
-            const spanFull = sidebarStats.length % 2 === 1 && idx === 0;
+      <section
+        aria-label="Live Summary KPIs"
+        className="space-y-3 rounded-2xl border p-4 sm:p-5"
+        style={{
+          backgroundColor: "var(--jm-surface)",
+          borderColor: "var(--jm-border-subtle)",
+          boxShadow: "var(--jm-shadow-sm)",
+        }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p
+            className="text-xs font-extrabold uppercase tracking-widest"
+            style={{ color: "var(--jm-primary)" }}
+          >
+            Live Summary
+          </p>
+          <span
+            className="rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums"
+            style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}
+          >
+            {sidebarStats.length} metrics
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+          {sidebarStats.map((stat) => {
+            const numericVal = typeof stat.value === "number" ? stat.value : Number(stat.value);
+            const hasAlert = !Number.isNaN(numericVal) && numericVal > 0 && (stat.tone === "danger" || stat.tone === "warning");
             const inner = (
               <>
+                <div className="flex items-start justify-between gap-2">
+                  <span
+                    className="tabular-nums font-display text-2xl font-extrabold leading-none sm:text-3xl"
+                    style={{
+                      color:
+                        stat.tone === "danger" && numericVal === 0
+                          ? "var(--jm-text-primary)"
+                          : statToneColor(stat.tone),
+                    }}
+                  >
+                    {stat.value}
+                  </span>
+                  {stat.href && (
+                    <ArrowUpRight
+                      className="h-4 w-4 shrink-0 opacity-60 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:opacity-100"
+                      style={{ color: "var(--jm-primary)" }}
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
                 <span
-                  className="tabular-nums font-display text-base font-extrabold leading-tight"
-                  style={{ color: statToneColor(stat.tone) }}
-                >
-                  {stat.value}
-                </span>
-                <span
-                  className="line-clamp-1 text-[10px] font-semibold uppercase tracking-wide"
-                  style={{ color: "var(--jm-text-muted)" }}
+                  className="mt-2 text-[11px] font-bold uppercase leading-snug tracking-wide"
+                  style={{ color: "var(--jm-text-secondary)" }}
                 >
                   {stat.label}
                 </span>
               </>
             );
-            const cls = `flex flex-col rounded-xl border px-2.5 py-2 transition-colors ${
-              spanFull ? "col-span-2 flex-row items-baseline justify-between gap-2" : ""
-            } ${stat.href ? "hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]" : ""}`;
+            const cls = `group flex min-w-0 flex-col justify-between rounded-xl border p-3.5 transition-all ${
+              stat.href ? "hover:-translate-y-0.5 hover:border-[var(--jm-primary)] hover:shadow-sm" : ""
+            }`;
             const style = {
-              backgroundColor: "var(--jm-bg-cream)",
-              borderColor: "var(--jm-border-subtle)",
+              backgroundColor: hasAlert ? statToneBg(stat.tone, true) : "var(--jm-bg-cream)",
+              borderColor: hasAlert ? statToneBorder(stat.tone, true) : "var(--jm-border-subtle)",
             };
             return stat.href ? (
-              <Link
-                key={stat.label}
-                href={stat.href}
-                onClick={() => setDrawerOpen(false)}
-                className={cls}
-                style={style}
-              >
+              <Link key={stat.label} href={stat.href} className={cls} style={style}>
                 {inner}
               </Link>
             ) : (
@@ -260,7 +303,7 @@ export function AdminWorkspaceShell({
             );
           })}
         </div>
-      </div>
+      </section>
     );
   };
 
@@ -283,8 +326,7 @@ export function AdminWorkspaceShell({
           </span>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-0.5">
-          {renderStats()}
+        <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
           {renderLinks()}
         </div>
 
@@ -325,7 +367,6 @@ export function AdminWorkspaceShell({
             >
               {effectiveRoleLabel}
             </span>
-            {renderStats()}
             {renderLinks()}
             <div className="space-y-2 border-t pt-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
               <Link
@@ -421,7 +462,10 @@ export function AdminWorkspaceShell({
               </button>
             </div>
           ) : (
-            children
+            <>
+              {renderDashboardStats()}
+              {children}
+            </>
           )}
         </main>
       </div>

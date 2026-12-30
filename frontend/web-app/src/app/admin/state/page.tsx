@@ -147,7 +147,7 @@ export default function StateAdminOverviewPage() {
   return (
     <AdminWorkspaceShell
       title="Statewide Oversight Dashboard"
-      subtitle="Live KPIs in sidebar · District/department comparisons & escalated cases."
+      subtitle="Live oversight metrics · District/department comparisons & escalated cases."
       permissions={data.permissions}
       roleLabel={data.role}
       navItems={STATE_NAV_ITEMS}

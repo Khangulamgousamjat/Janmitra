@@ -88,8 +88,8 @@ export default function LocalAdminDashboardPage() {
       title="Local Operations Dashboard"
       subtitle={
         data.scope_mode === "PERSONAL_ONLY"
-          ? "Field Worker Mode — Personal KPIs in sidebar"
-          : "Scoped Lead / Admin Overview — Live KPIs in sidebar"
+          ? "Field Worker Mode — Personal KPIs"
+          : "Scoped Lead / Admin Overview — Live KPIs"
       }
       permissions={data.permissions}
       roleLabel={data.role}
@@ -109,7 +109,7 @@ export default function LocalAdminDashboardPage() {
               : "Scoped Aggregate Overview (Lead / Admin)"}
           </span>
           <p className="mt-2 text-xs" style={{ color: "var(--jm-text-muted)" }}>
-            All live counts are pinned inside the left sidebar for quick access while you work through cases.
+            All live counts are shown above for quick access while you work through cases.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
