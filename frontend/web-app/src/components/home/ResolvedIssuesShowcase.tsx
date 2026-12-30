@@ -29,7 +29,7 @@ const SHOWCASE_COPY: Record<
   en: {
     eyebrow: "Public Service in Action",
     heading: "Real civic issues routed, tracked, and resolved across departments",
-    note: "Illustrative civic service photography · Prototype showcase",
+    note: "Real Indian civic photography · Wikimedia Commons (CC BY 3.0 / CC BY-SA 4.0)",
     reportCta: "Report similar issue",
     cards: [
       {
@@ -81,7 +81,7 @@ const SHOWCASE_COPY: Record<
   hi: {
     eyebrow: "ज़मीनी स्तर पर लोक सेवा",
     heading: "विभागों के समन्वय से नागरिक समस्याओं का समयबद्ध समाधान",
-    note: "उदाहरणार्थ नागरिक सेवा फ़ोटोग्राफ़ी · प्रोटोटाइप प्रदर्शन",
+    note: "वास्तविक भारतीय नागरिक सेवा फ़ोटोग्राफ़ी · Wikimedia Commons (CC BY 3.0 / CC BY-SA 4.0)",
     reportCta: "ऐसी शिकायत दर्ज करें",
     cards: [
       {
@@ -133,7 +133,7 @@ const SHOWCASE_COPY: Record<
   mr: {
     eyebrow: "प्रत्यक्ष लोकसेवा कार्यात",
     heading: "विविध विभागांच्या समन्वयाने नागरी समस्यांचे वेळेवर निवारण",
-    note: "प्रातिनिधिक नागरी सेवा छायाचित्रे · प्रोटोटाइप सादरीकरण",
+    note: "वास्तविक भारतीय नागरी सेवा छायाचित्रे · Wikimedia Commons (CC BY 3.0 / CC BY-SA 4.0)",
     reportCta: "अशी तक्रार नोंदवा",
     cards: [
       {
@@ -315,6 +315,13 @@ export function ResolvedIssuesShowcase() {
             </article>
           ))}
         </div>
+
+        <p
+          className="mt-4 text-center text-[11px]"
+          style={{ color: "var(--jm-text-muted)" }}
+        >
+          Photo credits (Wikimedia Commons): Biswarup Ganguly (CC BY 3.0) · Pournnamasi sahu (CC BY-SA 4.0)
+        </p>
       </div>
     </section>
   );
