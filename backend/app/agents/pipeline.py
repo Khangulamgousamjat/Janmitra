@@ -2215,57 +2215,19 @@ def execute_eight_node_pipeline(
     return detail
 
 
-def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
-    settings = get_settings()
-    run = db.get(AiRun, run_id)
-    if run is None:
-        raise ValueError("AI run not found.")
-
-    steps = db.scalars(
-        select(AiAgentStep)
-        .where(AiAgentStep.ai_run_id == run.id)
-        .order_by(AiAgentStep.sequence_no.asc())
-    ).all()
-    rags = db.scalars(
-        select(RagRetrieval)
-        .where(RagRetrieval.ai_run_id == run.id)
-        .order_by(RagRetrieval.rank.asc())
-    ).all()
-    recs = db.scalars(select(AiRecommendation).where(AiRecommendation.ai_run_id == run.id)).all()
-    actions = db.scalars(
-        select(AiActionExecution).where(AiActionExecution.ai_run_id == run.id)
-    ).all()
-    dups = (
-        db.scalars(
-            select(DuplicateCandidate).where(
-                DuplicateCandidate.source_grievance_id == run.grievance_id
-            )
-        ).all()
-        if run.grievance_id
-        else []
-    )
-    grv = db.get(Grievance, run.grievance_id) if run.grievance_id else None
-    work_orders = (
-        db.scalars(
-            select(WorkOrder)
-            .where(WorkOrder.grievance_id == run.grievance_id)
-            .order_by(WorkOrder.created_at.desc())
-            .limit(10)
-        ).all()
-        if run.grievance_id
-        else []
-    )
-    notifs = (
-        db.scalars(
-            select(Notification)
-            .where(Notification.grievance_id == run.grievance_id)
-            .order_by(Notification.created_at.desc())
-            .limit(10)
-        ).all()
-        if run.grievance_id
-        else []
-    )
-
+def _assemble_agent_run_detail(
+    *,
+    settings: Any,
+    run: AiRun,
+    steps: list[AiAgentStep],
+    rags: list[RagRetrieval],
+    recs: list[AiRecommendation],
+    actions: list[AiActionExecution],
+    dup_count: int,
+    grv: Grievance | None,
+    work_orders: list[WorkOrder],
+    notifs: list[Notification],
+) -> dict[str, Any]:
     delay_forecast = None
     retrieval_method = None
     policy_gate = None
@@ -2360,7 +2322,7 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
         work_orders=work_orders_payload,
         notifications_sent=notifs_payload,
         ai_actor_log=ai_actor_log,
-        duplicate_candidates_count=len(dups),
+        duplicate_candidates_count=dup_count,
         run_status=run.status,
     )
 
@@ -2414,5 +2376,182 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
             }
             for rec in recs
         ],
-        "duplicate_candidates_count": len(dups),
+        "duplicate_candidates_count": dup_count,
     }
+
+
+def get_agent_run_details_batch(
+    db: Session,
+    runs: list[AiRun],
+    grvs_by_id: dict[uuid.UUID, Grievance] | None = None,
+) -> dict[uuid.UUID, dict[str, Any]]:
+    """Batch-load full trace details for many AiRuns in ~8 flat IN(...) queries (no N+1!)."""
+    if not runs:
+        return {}
+    settings = get_settings()
+    run_ids = [r.id for r in runs]
+    grv_ids = list({r.grievance_id for r in runs if r.grievance_id})
+
+    steps_by_run: dict[uuid.UUID, list[AiAgentStep]] = {}
+    for s in db.scalars(
+        select(AiAgentStep)
+        .where(AiAgentStep.ai_run_id.in_(run_ids))
+        .order_by(AiAgentStep.sequence_no.asc())
+    ).all():
+        steps_by_run.setdefault(s.ai_run_id, []).append(s)
+
+    rags_by_run: dict[uuid.UUID, list[RagRetrieval]] = {}
+    for rg in db.scalars(
+        select(RagRetrieval)
+        .where(RagRetrieval.ai_run_id.in_(run_ids))
+        .order_by(RagRetrieval.rank.asc())
+    ).all():
+        rags_by_run.setdefault(rg.ai_run_id, []).append(rg)
+
+    recs_by_run: dict[uuid.UUID, list[AiRecommendation]] = {}
+    for rc in db.scalars(
+        select(AiRecommendation).where(AiRecommendation.ai_run_id.in_(run_ids))
+    ).all():
+        recs_by_run.setdefault(rc.ai_run_id, []).append(rc)
+
+    actions_by_run: dict[uuid.UUID, list[AiActionExecution]] = {}
+    for ac in db.scalars(
+        select(AiActionExecution).where(AiActionExecution.ai_run_id.in_(run_ids))
+    ).all():
+        actions_by_run.setdefault(ac.ai_run_id, []).append(ac)
+
+    if grvs_by_id is None:
+        grvs_by_id = (
+            {
+                g.id: g
+                for g in db.scalars(select(Grievance).where(Grievance.id.in_(grv_ids))).all()
+            }
+            if grv_ids
+            else {}
+        )
+
+    dup_count_by_grv: dict[uuid.UUID, int] = {}
+    wo_by_grv: dict[uuid.UUID, list[WorkOrder]] = {}
+    notifs_by_grv: dict[uuid.UUID, list[Notification]] = {}
+    if grv_ids:
+        for gid, cnt in db.execute(
+            select(DuplicateCandidate.source_grievance_id, func.count(DuplicateCandidate.id))
+            .where(DuplicateCandidate.source_grievance_id.in_(grv_ids))
+            .group_by(DuplicateCandidate.source_grievance_id)
+        ).all():
+            dup_count_by_grv[gid] = int(cnt)
+
+        for wo in db.scalars(
+            select(WorkOrder)
+            .where(WorkOrder.grievance_id.in_(grv_ids))
+            .order_by(WorkOrder.created_at.desc())
+        ).all():
+            bucket = wo_by_grv.setdefault(wo.grievance_id, [])
+            if len(bucket) < 10:
+                bucket.append(wo)
+
+        for nf in db.scalars(
+            select(Notification)
+            .where(Notification.grievance_id.in_(grv_ids))
+            .order_by(Notification.created_at.desc())
+        ).all():
+            if nf.grievance_id is None:
+                continue
+            bucket_n = notifs_by_grv.setdefault(nf.grievance_id, [])
+            if len(bucket_n) < 10:
+                bucket_n.append(nf)
+
+    result: dict[uuid.UUID, dict[str, Any]] = {}
+    for run in runs:
+        gid = run.grievance_id
+        result[run.id] = _assemble_agent_run_detail(
+            settings=settings,
+            run=run,
+            steps=steps_by_run.get(run.id, []),
+            rags=rags_by_run.get(run.id, []),
+            recs=recs_by_run.get(run.id, []),
+            actions=actions_by_run.get(run.id, []),
+            dup_count=dup_count_by_grv.get(gid, 0) if gid else 0,
+            grv=grvs_by_id.get(gid) if gid else None,
+            work_orders=wo_by_grv.get(gid, []) if gid else [],
+            notifs=notifs_by_grv.get(gid, []) if gid else [],
+        )
+    return result
+
+
+def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
+    settings = get_settings()
+    run = db.get(AiRun, run_id)
+    if run is None:
+        raise ValueError("AI run not found.")
+
+    steps = list(
+        db.scalars(
+            select(AiAgentStep)
+            .where(AiAgentStep.ai_run_id == run.id)
+            .order_by(AiAgentStep.sequence_no.asc())
+        ).all()
+    )
+    rags = list(
+        db.scalars(
+            select(RagRetrieval)
+            .where(RagRetrieval.ai_run_id == run.id)
+            .order_by(RagRetrieval.rank.asc())
+        ).all()
+    )
+    recs = list(
+        db.scalars(select(AiRecommendation).where(AiRecommendation.ai_run_id == run.id)).all()
+    )
+    actions = list(
+        db.scalars(select(AiActionExecution).where(AiActionExecution.ai_run_id == run.id)).all()
+    )
+    dup_count = (
+        int(
+            db.scalar(
+                select(func.count(DuplicateCandidate.id)).where(
+                    DuplicateCandidate.source_grievance_id == run.grievance_id
+                )
+            )
+            or 0
+        )
+        if run.grievance_id
+        else 0
+    )
+    grv = db.get(Grievance, run.grievance_id) if run.grievance_id else None
+    work_orders = (
+        list(
+            db.scalars(
+                select(WorkOrder)
+                .where(WorkOrder.grievance_id == run.grievance_id)
+                .order_by(WorkOrder.created_at.desc())
+                .limit(10)
+            ).all()
+        )
+        if run.grievance_id
+        else []
+    )
+    notifs = (
+        list(
+            db.scalars(
+                select(Notification)
+                .where(Notification.grievance_id == run.grievance_id)
+                .order_by(Notification.created_at.desc())
+                .limit(10)
+            ).all()
+        )
+        if run.grievance_id
+        else []
+    )
+
+    return _assemble_agent_run_detail(
+        settings=settings,
+        run=run,
+        steps=steps,
+        rags=rags,
+        recs=recs,
+        actions=actions,
+        dup_count=dup_count,
+        grv=grv,
+        work_orders=work_orders,
+        notifs=notifs,
+    )

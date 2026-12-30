@@ -3,11 +3,15 @@
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.agents.pipeline import execute_eight_node_pipeline, get_agent_run_detail
+from app.agents.pipeline import (
+    execute_eight_node_pipeline,
+    get_agent_run_detail,
+    get_agent_run_details_batch,
+)
 from app.api.deps import AuthContext, require_roles
 from app.core.config import get_settings
 from app.core.envelope import make_success_response
@@ -157,21 +161,41 @@ def run_pipeline_for_grievance(
 
 
 @agents_router.get("/runs")
-def list_agent_runs(request: Request, db: DbDep, _ctx: StaffAuthDep) -> dict[str, Any]:
-    rows = db.scalars(select(AiRun).order_by(AiRun.started_at.desc()).limit(25)).all()
+def list_agent_runs(
+    request: Request,
+    db: DbDep,
+    _ctx: StaffAuthDep,
+    include_details: Annotated[bool, Query()] = False,
+) -> dict[str, Any]:
+    rows = list(db.scalars(select(AiRun).order_by(AiRun.started_at.desc()).limit(25)).all())
+    grv_ids = list({r.grievance_id for r in rows if r.grievance_id})
+    grvs_by_id = (
+        {
+            g.id: g
+            for g in db.scalars(select(Grievance).where(Grievance.id.in_(grv_ids))).all()
+        }
+        if grv_ids
+        else {}
+    )
+    details_by_id = (
+        get_agent_run_details_batch(db, rows, grvs_by_id=grvs_by_id)
+        if include_details
+        else {}
+    )
     items = []
     for r in rows:
-        grv = db.get(Grievance, r.grievance_id) if r.grievance_id else None
-        items.append(
-            {
-                "id": str(r.id),
-                "grievance_public_reference": grv.public_reference if grv else None,
-                "workflow_version": r.workflow_version,
-                "provider": r.provider,
-                "status": r.status,
-                "started_at": ensure_utc(r.started_at).isoformat(),  # type: ignore[union-attr]
-            }
-        )
+        grv = grvs_by_id.get(r.grievance_id) if r.grievance_id else None
+        entry: dict[str, Any] = {
+            "id": str(r.id),
+            "grievance_public_reference": grv.public_reference if grv else None,
+            "workflow_version": r.workflow_version,
+            "provider": r.provider,
+            "status": r.status,
+            "started_at": ensure_utc(r.started_at).isoformat(),  # type: ignore[union-attr]
+        }
+        if include_details and r.id in details_by_id:
+            entry["detail"] = details_by_id[r.id]
+        items.append(entry)
     return make_success_response(
         data={"items": items, "total": len(items)},
         message="Agent runs loaded.",
