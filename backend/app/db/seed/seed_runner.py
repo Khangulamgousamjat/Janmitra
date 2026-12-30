@@ -565,7 +565,7 @@ def run_seed(db: Session, mock_data_dir: Path) -> SeedSummary:
 if __name__ == "__main__":
     from app.db.session import get_session_factory
 
-    default_mock_dir = Path(__file__).resolve().parents[4] / "Test_Cases" / "Sample_Test_Data"
+    default_mock_dir = Path(__file__).resolve().parents[4] / "Test Cases" / "Sample_Test_Data"
     session_factory = get_session_factory()
     with session_factory() as session:
         summary = run_seed(session, default_mock_dir)

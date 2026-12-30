@@ -38,7 +38,7 @@ from app.services.field_verification_service import (
     generate_demo_sample_photos,
 )
 
-OLD_MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test_Cases" / "Sample_Test_Data" / "old data"
+OLD_MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test Cases" / "Sample_Test_Data" / "old data"
 
 
 def _extract_otp(email: str) -> str:

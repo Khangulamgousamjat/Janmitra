@@ -31,7 +31,7 @@ from app.models.governance import AuditEvent
 from app.models.identity import AuthIdentity, Role, User, UserRoleAssignment
 from app.services.email_service import clear_mock_outbox, get_mock_outbox
 
-OLD_MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test_Cases" / "Sample_Test_Data" / "old data"
+OLD_MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test Cases" / "Sample_Test_Data" / "old data"
 
 
 def _extract_otp(email: str) -> str:

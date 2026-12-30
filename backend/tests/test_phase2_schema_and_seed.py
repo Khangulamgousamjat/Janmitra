@@ -22,7 +22,7 @@ from app.models.grievance import Assignment, Grievance
 from app.models.identity import Department, DepartmentChannel, Jurisdiction, Permission, Role, User
 from app.models.reference import Category, CategoryPolicyVersion, DemoHistoricalGrievance
 
-MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test_Cases" / "Sample_Test_Data"
+MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test Cases" / "Sample_Test_Data"
 
 
 def _make_memory_session():

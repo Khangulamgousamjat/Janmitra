@@ -22,7 +22,7 @@ from app.models.identity import AuthIdentity, Role, User, UserRoleAssignment
 from app.models.workflow import Escalation, WorkOrder
 from app.services.email_service import clear_mock_outbox, get_mock_outbox
 
-MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test_Cases" / "Sample_Test_Data"
+MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test Cases" / "Sample_Test_Data"
 
 # Minimal valid 1x1 PNG header + body for magic-byte upload tests
 _VALID_PNG = (

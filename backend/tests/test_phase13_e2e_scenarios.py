@@ -23,7 +23,7 @@ from app.models.grievance import Grievance, SlaInstance
 from app.models.identity import AuthIdentity, Role, User, UserRoleAssignment
 from app.services.email_service import clear_mock_outbox, get_mock_outbox
 
-MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test_Cases" / "Sample_Test_Data"
+MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test Cases" / "Sample_Test_Data"
 FAKE_JPG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"
 FAKE_MP4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom\x00\x00\x00\x08free"
 FAKE_PDF = b"%PDF-1.4\n1 0 obj <<>> endobj\n%%EOF"

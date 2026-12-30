@@ -1,0 +1,88 @@
+# =============================================================================
+# JanMitra AI — Full Stack Requirements & Dependencies
+# =============================================================================
+# Note: Python packages below mirror backend/requirements.txt verbatim.
+# To install Python packages directly, run:
+#   pip install -r backend/requirements.txt
+# (Or: pip install -r Setup_Instructions/Requirements.txt)
+# =============================================================================
+
+# --- Core Backend Python Dependencies (Python 3.12+ / 3.13 recommended) ---
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.32.0,<1.0.0
+pydantic>=2.9.0,<3.0.0
+pydantic-settings>=2.6.0,<3.0.0
+sqlalchemy>=2.0.36,<3.0.0
+alembic>=1.14.0,<2.0.0
+psycopg[binary]>=3.2.0,<4.0.0
+argon2-cffi>=23.1.0,<26.0.0
+python-multipart>=0.0.12,<1.0.0
+httpx>=0.27.0,<1.0.0
+boto3>=1.35.0,<2.0.0
+pillow>=11.0.0,<13.0.0
+numpy>=2.0.0,<3.0.0
+
+# --- Recommended Backend Dev & Test Tools (install separately if running QA) ---
+# pytest>=8.3.0
+# ruff>=0.7.0
+
+# =============================================================================
+# System Prerequisites (install once on your machine)
+# =============================================================================
+# - Python 3.12 or 3.13 (64-bit) with pip
+# - Node.js 20 LTS or 22/24 LTS + npm
+# - Git 2.40+
+# - PostgreSQL 15/16 with pgvector (local Docker OR Supabase/Neon managed DB)
+# - Optional for mobile development:
+#     * Expo Go app on Android/iOS phone, OR Android Studio Emulator
+#     * EAS CLI (npm install -g eas-cli) for APK preview builds
+#
+# =============================================================================
+# Web App Dependencies (frontend/web-app/package.json) — install via `npm install`
+# =============================================================================
+# Runtime:
+#   next@^15.2.0          react@^19.0.0        react-dom@^19.0.0
+#   lucide-react@^1.96.0
+# Dev / Test:
+#   typescript@^5.8.3     tailwindcss@^4.0.0   @tailwindcss/postcss@^4.0.0
+#   vitest@^3.0.0         jsdom@^31.3.0        eslint@^9.0.0
+#   eslint-config-next@^15.2.0
+#   @testing-library/react@^16.3.3             @testing-library/jest-dom@^6.6.3
+#   @testing-library/user-event@^14.6.15
+#   @types/node@^22.0.0   @types/react@^19.0.0 @types/react-dom@^19.0.0
+#
+# =============================================================================
+# Mobile App Dependencies (frontend/mobile-app/package.json) — `npm install`
+# =============================================================================
+# Runtime:
+#   expo@~51.0.28         react@18.2.0         react-native@0.74.5
+#   expo-av@~14.0.7       expo-clipboard@~6.0.3
+#   expo-document-picker@~12.0.2               expo-file-system@~17.0.1
+#   expo-font@12.0.10     expo-image-picker@~15.0.7
+#   expo-local-authentication@~14.0.1          expo-notifications@~0.28.19
+#   expo-print@~13.0.1    expo-secure-store@~13.0.2
+#   expo-sharing@~12.0.1  expo-status-bar@~1.12.1
+#   react-native-safe-area-context@4.10.5      react-native-screens@~3.31.1
+#   react-native-svg@^15.2.0                   react-native-webview@13.8.6
+#   @expo-google-fonts/lato@^0.4.1             @expo-google-fonts/manrope@^0.4.3
+#   @expo/vector-icons@^14.0.3
+#   @react-native-async-storage/async-storage@1.23.1
+#   @react-native-community/netinfo@11.3.1
+# Dev:
+#   @babel/core@^7.25.2   @types/react@~18.2.79   typescript@~5.3.3
+#
+# =============================================================================
+# External Cloud Services (Required vs Optional)
+# =============================================================================
+# REQUIRED (for full cloud deployment):
+#   1. PostgreSQL + pgvector database (e.g., Supabase or Neon)
+#   2. Email delivery (Brevo or Resend HTTPS API on Render Free; or SMTP)
+#
+# OPTIONAL (graceful fallbacks built in when unset):
+#   3. Groq API key       — fast conversational chat & Whisper speech-to-text
+#   4. Gemini API key     — primary 8-step AI classification & embeddings
+#   5. OpenAI API key     — fallback LLM & embeddings
+#   6. Langfuse Cloud     — live OTel AI pipeline traces (shows notice if unset)
+#   7. Google OAuth ID    — Citizen "Continue with Google" sign-in
+#   8. Cloudflare Turnstile — bot protection CAPTCHA on public/guest forms
+#   9. S3 / Neon Object Storage — persistent file uploads for evidence media

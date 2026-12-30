@@ -14,7 +14,7 @@ from app.main import create_app
 from app.models.grievance import Declaration, Grievance, SlaInstance
 from app.services.email_service import clear_mock_outbox, get_mock_outbox
 
-MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test_Cases" / "Sample_Test_Data"
+MOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "Test Cases" / "Sample_Test_Data"
 
 # Minimal valid magic-byte payloads
 FAKE_JPG = b"\xff\xd8\xff\xe0\x00\x10JFIF" + b"\x00" * 32
