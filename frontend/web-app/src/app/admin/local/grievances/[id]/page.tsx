@@ -20,7 +20,7 @@ import { ApiClientError, apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { webEnv } from "@/lib/env";
-import { formatStatusLabel } from "@/lib/formatLabels";
+import { formatEventLabel, formatStatusLabel, humanizeText } from "@/lib/formatLabels";
 import { isStaffRole } from "@/lib/safeRedirect";
 
 interface RagPrecedent {
@@ -433,10 +433,10 @@ export default function StaffGrievanceDetailPage() {
         <p className="tabular-nums mt-2 text-xs" style={{ color: "var(--jm-text-muted)" }}>
           Confidence: {detail.ai_advisory.confidence != null ? `${Math.round(detail.ai_advisory.confidence * 100)}%` : "—"}
           {" "}· Rule refs: {detail.ai_advisory.policy_rule_ref ?? "—"}
-          {detail.ai_advisory.sentiment ? ` · Sentiment: ${detail.ai_advisory.sentiment.replace(/_/g, " ")}` : ""}
+          {detail.ai_advisory.sentiment ? ` · Sentiment: ${formatStatusLabel(detail.ai_advisory.sentiment)}` : ""}
           {" "}· Duplicate candidates: {detail.ai_advisory.duplicate_candidates_count}
           {detail.ai_advisory.rag_retrieval_method
-            ? ` · RAG: ${detail.ai_advisory.rag_retrieval_method.replace(/_/g, " ")}`
+            ? ` · RAG: ${formatEventLabel(detail.ai_advisory.rag_retrieval_method)}`
             : ""}
         </p>
 
@@ -455,7 +455,7 @@ export default function StaffGrievanceDetailPage() {
             </div>
             {detail.ai_advisory.rag_evidence_rationale && (
               <p style={{ color: "var(--jm-text-secondary)" }}>
-                {detail.ai_advisory.rag_evidence_rationale}
+                {humanizeText(detail.ai_advisory.rag_evidence_rationale)}
               </p>
             )}
             <ul className="space-y-2">
@@ -469,7 +469,7 @@ export default function StaffGrievanceDetailPage() {
                     <span className="tabular-nums">
                       #{p.rank} · {p.source_record_id}
                       {p.taluka ? ` · ${p.taluka}` : ""}
-                      {p.status ? ` · ${p.status}` : ""}
+                      {p.status ? ` · ${formatStatusLabel(p.status)}` : ""}
                     </span>
                     <span className="tabular-nums" style={{ color: "var(--jm-primary)" }}>
                       {Math.round(p.similarity_score * 100)}% match
@@ -477,7 +477,7 @@ export default function StaffGrievanceDetailPage() {
                   </div>
                   <p className="mt-1" style={{ color: "var(--jm-text-secondary)" }}>
                     {p.resolution_text
-                      ? `Past resolution (${p.resolution_actor ?? "STAFF"}): ${p.resolution_text}`
+                      ? `Past resolution (${formatEventLabel(p.resolution_actor ?? "STAFF")}): ${humanizeText(p.resolution_text)}`
                       : p.evidence_summary}
                   </p>
                   {p.citizen_feedback && (
@@ -613,7 +613,7 @@ export default function StaffGrievanceDetailPage() {
               >
                 <span>{w.external_reference}</span>
                 <span className="font-bold" style={{ color: w.mock_mode ? "var(--jm-primary)" : "var(--jm-status-ok)" }}>
-                  {w.status} ({w.mock_mode ? "MOCK" : "LIVE"})
+                  {formatStatusLabel(w.status)} ({w.mock_mode ? "Mock" : "Live"})
                 </span>
               </li>
             ))}
@@ -627,7 +627,7 @@ export default function StaffGrievanceDetailPage() {
                 className="rounded-full border px-2.5 py-0.5 font-semibold"
                 style={{ borderColor: "var(--jm-border-subtle)" }}
               >
-                {n.channel}: {n.event_type.replace(/_/g, " ")} ({n.status})
+                {formatEventLabel(n.channel)}: {formatEventLabel(n.event_type)} ({formatStatusLabel(n.status)})
               </span>
             ))}
           </div>

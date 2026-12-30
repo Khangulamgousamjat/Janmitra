@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { ShutterSelect } from "@/components/ui/ShutterSelect";
+import { formatEventLabel } from "@/lib/formatLabels";
 import {
   fetchActivePolicy,
   type PolicyFieldSpec,
@@ -79,7 +80,7 @@ export function DynamicSchemaFields({
         <span className="font-mono text-[11px]" style={{ color: "var(--jm-text-muted)" }}>
           {rule.department_id} {rule.department_name} · {rule.sla_days}d SLA
           {rule.require_review ? " · Human review" : ""}
-          {rule.evidence_mode ? ` · ${rule.evidence_mode}` : ""}
+          {rule.evidence_mode ? ` · ${formatEventLabel(rule.evidence_mode)}` : ""}
           {rule.escalation_hours ? ` · esc ${rule.escalation_hours.raw}h` : ""}
         </span>
       </div>

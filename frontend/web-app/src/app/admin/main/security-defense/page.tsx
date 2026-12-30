@@ -231,7 +231,7 @@ export default function SecurityDefensePage() {
               >
                 <p className="font-bold">
                   {inspectResult.threat_detected
-                    ? `Blocked: ${inspectResult.blocked_actions.join(", ")}`
+                    ? `Blocked: ${inspectResult.blocked_actions.map((a) => formatEventLabel(a)).join(", ")}`
                     : "Clean — no unauthorized instructions detected"}
                 </p>
                 <div className="flex flex-wrap gap-4 font-mono text-[11px]">
@@ -281,7 +281,7 @@ export default function SecurityDefensePage() {
                         <td className="py-2 pr-3 font-bold text-red-800">{formatEventLabel(ev.event_type)}</td>
                         <td className="py-2 pr-3 font-mono">{ev.metadata?.public_reference ?? "—"}</td>
                         <td className="py-2 pr-3">
-                          {(ev.metadata?.blocked_actions ?? []).join(", ") || "—"}
+                          {(ev.metadata?.blocked_actions ?? []).map((a) => formatEventLabel(a)).join(", ") || "—"}
                         </td>
                         <td className="py-2 pr-3 font-bold text-emerald-700">
                           {ev.metadata?.permissions_changed ? "YES" : "NO"}

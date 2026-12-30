@@ -6,6 +6,7 @@ import { useAppUi } from "@/components/providers/AppUiProvider";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
+import { formatStatusLabel } from "@/lib/formatLabels";
 
 interface TaskTransferItem {
   hop_no: number;
@@ -319,7 +320,7 @@ export function TaskCoordinationPanel({
                   {t.transfers.map((tr) => (
                     <li key={tr.hop_no}>
                       Hop {tr.hop_no}: {tr.from_department_code} → {tr.to_department_code} ·{" "}
-                      <strong>{tr.outcome}</strong>
+                      <strong>{formatStatusLabel(tr.outcome)}</strong>
                       {tr.progress_made ? " (with progress)" : " (unchanged)"}
                     </li>
                   ))}

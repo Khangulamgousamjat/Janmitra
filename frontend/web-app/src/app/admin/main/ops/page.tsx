@@ -107,7 +107,7 @@ export default function MainOpsPage() {
                         color: isHealthy ? "var(--jm-status-ok)" : isUnset ? "var(--jm-text-muted)" : "var(--jm-primary)",
                       }}
                     >
-                      {c.status}
+                      {formatStatusLabel(c.status)}
                     </span>
                   </div>
                   <p className="mt-1 text-xs" style={{ color: "var(--jm-text-muted)" }}>{c.detail}</p>

@@ -153,7 +153,7 @@ describe("PublicTracesPage (/traces) live judge dashboard", () => {
         "https://cloud.langfuse.com/trace/jm-trace-abc123",
       );
       expect(screen.getByText(/HIST-0042/)).toBeInTheDocument();
-      expect(screen.getByText(/AI_SYSTEM Audit Actor Log/i)).toBeInTheDocument();
+      expect(screen.getByText(/AI System Audit Actor Log/i)).toBeInTheDocument();
     });
   });
 });

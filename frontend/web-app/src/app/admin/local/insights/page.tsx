@@ -10,6 +10,7 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { formatStatusLabel } from "@/lib/formatLabels";
 import { isStaffRole } from "@/lib/safeRedirect";
 
 interface DupCandidateRow {
@@ -238,7 +239,7 @@ export default function LocalInsightsPage() {
                           href={`/admin/local/grievances/${encodeURIComponent(m.public_reference)}`}
                           className="rounded-lg border border-[var(--jm-border-subtle)] bg-[var(--jm-surface)] px-2.5 py-1 font-mono font-semibold transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]"
                         >
-                          {m.public_reference} · {m.status.replace(/_/g, " ")}
+                          {m.public_reference} · {formatStatusLabel(m.status)}
                         </Link>
                       ))}
                     </div>

@@ -19,7 +19,7 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { ShutterSelect } from "@/components/ui/ShutterSelect";
 import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
-import { formatStatusLabel } from "@/lib/formatLabels";
+import { formatEventLabel, formatStatusLabel } from "@/lib/formatLabels";
 import {
   applyPolicyBundle,
   fetchCasePolicyRequirements,
@@ -399,12 +399,12 @@ export default function PolicyLivePage() {
               <p>
                 <strong>Missing questions:</strong>{" "}
                 {inspectData.missing_fields.length > 0
-                  ? inspectData.missing_fields.map((f) => f.field_id).join(", ")
+                  ? inspectData.missing_fields.map((f) => formatEventLabel(f.field_id)).join(", ")
                   : "None"}
                 {" · "}
                 <strong>Invalid answers:</strong>{" "}
                 {inspectData.invalid_fields.length > 0
-                  ? inspectData.invalid_fields.map((f) => `${f.field_id} (${f.error})`).join(", ")
+                  ? inspectData.invalid_fields.map((f) => `${formatEventLabel(f.field_id)} (${f.error})`).join(", ")
                   : "None"}
               </p>
               {inspectData.migrations.length > 0 && (
@@ -413,7 +413,7 @@ export default function PolicyLivePage() {
                     <li key={`${m.version_tag}-${i}`}>
                       {m.version_tag}: {m.old_department_code} → {m.new_department_code} | due{" "}
                       {m.old_due_at?.slice(0, 10) ?? "?"} → {m.new_due_at?.slice(0, 10) ?? "?"} | rule:{" "}
-                      {m.rule_source}
+                      {formatEventLabel(m.rule_source)}
                     </li>
                   ))}
                 </ul>
@@ -506,8 +506,8 @@ export default function PolicyLivePage() {
                         <td className="py-1.5 pr-2 font-mono">{it.submitted_on} → {it.due_on}</td>
                         <td className="py-1.5 pr-2 font-bold">{formatStatusLabel(it.outcome)}</td>
                         <td className="py-1.5">
-                          {it.missing_fields.length > 0 ? `missing: ${it.missing_fields.join(", ")} ` : ""}
-                          {it.invalid_fields.length > 0 ? `invalid: ${it.invalid_fields.map((x) => x.field_id).join(", ")}` : ""}
+                          {it.missing_fields.length > 0 ? `missing: ${it.missing_fields.map((f) => formatEventLabel(f)).join(", ")} ` : ""}
+                          {it.invalid_fields.length > 0 ? `invalid: ${it.invalid_fields.map((x) => formatEventLabel(x.field_id)).join(", ")}` : ""}
                         </td>
                       </tr>
                     ))}

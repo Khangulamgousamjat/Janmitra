@@ -25,6 +25,7 @@ import {
   type CitizenGrievanceDetail,
 } from "@/lib/citizenApi";
 import { webEnv } from "@/lib/env";
+import { formatEventLabel, formatStatusLabel } from "@/lib/formatLabels";
 
 function formatCountdown(targetIso: string | null): string {
   if (!targetIso) return "00:00";
@@ -136,7 +137,7 @@ export default function CitizenGrievanceDetailPage() {
             className="rounded-full px-3 py-1 text-xs font-bold"
             style={{ backgroundColor: "var(--jm-bg-ginger-cream)", color: "var(--jm-primary)" }}
           >
-            {detail.status.replace(/_/g, " ")}
+            {formatStatusLabel(detail.status)}
           </span>
         </div>
 
@@ -319,7 +320,7 @@ export default function CitizenGrievanceDetailPage() {
                   className="rounded-full border px-2.5 py-0.5 font-semibold"
                   style={{ borderColor: "var(--jm-border-subtle)" }}
                 >
-                  {n.channel}: {n.event_type.replace(/_/g, " ")} ({n.status})
+                  {formatEventLabel(n.channel)}: {formatEventLabel(n.event_type)} ({formatStatusLabel(n.status)})
                 </span>
               ))}
             </div>
@@ -328,7 +329,7 @@ export default function CitizenGrievanceDetailPage() {
             <ul className="space-y-1 font-mono text-[11px]" style={{ color: "var(--jm-text-muted)" }}>
               {detail.work_orders.slice(0, 4).map((w) => (
                 <li key={w.external_reference}>
-                  {w.external_reference} · {w.status} ({w.mock_mode ? "MOCK" : "LIVE"})
+                  {w.external_reference} · {formatStatusLabel(w.status)} ({w.mock_mode ? "Mock" : "Live"})
                 </li>
               ))}
             </ul>

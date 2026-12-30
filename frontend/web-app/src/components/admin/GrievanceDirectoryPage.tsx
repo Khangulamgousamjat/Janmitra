@@ -17,7 +17,7 @@ import { EmptyState, SkeletonCard } from "@/components/state/DefensiveStates";
 import { ShutterSelect } from "@/components/ui/ShutterSelect";
 import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
-import { formatStatusLabel } from "@/lib/formatLabels";
+import { formatStatusLabel, humanizeText } from "@/lib/formatLabels";
 import { isStaffRole } from "@/lib/safeRedirect";
 
 interface DirectoryRow {
@@ -371,7 +371,7 @@ export function GrievanceDirectoryPage({
 
                 {row.ai_summary && (
                   <p className="line-clamp-2 text-xs leading-relaxed" style={{ color: "var(--jm-text-secondary)" }}>
-                    {row.ai_summary}
+                    {humanizeText(row.ai_summary)}
                   </p>
                 )}
 

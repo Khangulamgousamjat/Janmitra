@@ -14,6 +14,7 @@ import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ApiClientError, apiRequest, peekApiCache } from "@/lib/apiClient";
 import { fetchMe } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { formatStatusLabel } from "@/lib/formatLabels";
 import { buildStaffLoginRedirect, isStaffRole } from "@/lib/safeRedirect";
 
 interface PublicTraceSummary {
@@ -438,7 +439,7 @@ function StaffTracesContent() {
                       )}
                     </div>
                     <p className="mt-0.5 font-semibold" style={{ color: "var(--jm-primary)" }}>
-                      {r.policy_decision ?? r.status}
+                      {formatStatusLabel(r.policy_decision ?? r.status)}
                     </p>
                     <p className="mt-0.5 text-[11px]" style={{ color: "var(--jm-text-muted)" }}>
                       {r.provider} · RAG: {r.rag_hits_count}
@@ -491,7 +492,7 @@ function StaffTracesContent() {
                         >
                           <span>{w.external_reference}</span>
                           <span className="font-bold" style={{ color: "var(--jm-primary)" }}>
-                            {w.status} ({w.mock_mode ? "MOCK" : "LIVE"})
+                            {formatStatusLabel(w.status)} ({w.mock_mode ? "Mock" : "Live"})
                           </span>
                         </li>
                       ))}
@@ -505,7 +506,7 @@ function StaffTracesContent() {
                           className="rounded-full border px-2.5 py-0.5 font-semibold"
                           style={{ borderColor: "var(--jm-border-subtle)" }}
                         >
-                          {n.channel}: {n.status}
+                          {formatStatusLabel(n.channel)}: {formatStatusLabel(n.status)}
                         </span>
                       ))}
                     </div>

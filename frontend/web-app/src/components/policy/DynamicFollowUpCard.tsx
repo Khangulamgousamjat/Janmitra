@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { ShutterSelect } from "@/components/ui/ShutterSelect";
+import { formatEventLabel } from "@/lib/formatLabels";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import {
   fetchCasePolicyRequirements,
@@ -93,7 +94,7 @@ export function DynamicFollowUpCard({
         Your Case ID (<strong>{req.public_reference}</strong>) and full history are preserved.
         Deadline is counted from your original submission date
         {req.resolution_due_at ? ` (${req.resolution_due_at.slice(0, 10)})` : ""}.
-        {req.evidence_mode ? ` Evidence mode: ${req.evidence_mode.replace("_", " ")}.` : ""}
+        {req.evidence_mode ? ` Evidence mode: ${formatEventLabel(req.evidence_mode)}.` : ""}
       </p>
 
       {needed.length > 0 && (

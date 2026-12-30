@@ -182,7 +182,7 @@ export default function MainAuditPage() {
                   {(
                     [
                       ["", "All Actors"],
-                      ["AI_SYSTEM", "AI_SYSTEM"],
+                      ["AI_SYSTEM", "AI System"],
                       ["HUMAN", "Human Officers"],
                     ] as const
                   ).map(([val, label]) => (

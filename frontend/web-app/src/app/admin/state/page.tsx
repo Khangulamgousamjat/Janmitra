@@ -10,6 +10,7 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { formatEventLabel, formatStatusLabel } from "@/lib/formatLabels";
 import { isStaffRole } from "@/lib/safeRedirect";
 
 interface StateOverview {
@@ -294,8 +295,8 @@ export default function StateAdminOverviewPage() {
             {escalations.map((esc) => (
               <li key={esc.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
                 <div className="tabular-nums">
-                  <p className="font-bold">{esc.grievance_public_reference ?? esc.id.slice(0, 8)} · {esc.escalation_type}</p>
-                  <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>{esc.trigger_rule} · {esc.status}</p>
+                  <p className="font-bold">{esc.grievance_public_reference ?? esc.id.slice(0, 8)} · {formatEventLabel(esc.escalation_type)}</p>
+                  <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>{formatEventLabel(esc.trigger_rule)} · {formatStatusLabel(esc.status)}</p>
                 </div>
                 {esc.status === "OPEN" && (
                   <ActionButton

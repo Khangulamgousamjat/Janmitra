@@ -1,6 +1,12 @@
 "use client";
 
 import { ArrowRight, CheckCircle2, Copy, ExternalLink, ShieldAlert, Sparkles } from "lucide-react";
+import {
+  formatAgentLabel,
+  formatRoleLabel,
+  formatStatusLabel,
+  humanizeText,
+} from "@/lib/formatLabels";
 
 export interface TracePipelineStage {
   stage: number;
@@ -170,7 +176,7 @@ export function AgenticTracePipelineView({
           </span>
           {trace.holistic_priority && (
             <span className="tabular-nums rounded-full border px-2 py-0.5" style={{ borderColor: "var(--jm-primary)", color: "var(--jm-primary)" }}>
-              Holistic Priority: {trace.holistic_priority.score}/100 ({trace.holistic_priority.level}) · 0% raw volume
+              Holistic Priority: {trace.holistic_priority.score}/100 ({formatStatusLabel(trace.holistic_priority.level)}) · 0% raw volume
             </span>
           )}
         </div>
@@ -241,16 +247,16 @@ export function AgenticTracePipelineView({
                             ? "var(--jm-status-danger)"
                             : "var(--jm-primary)",
                         }}
-                        title={st.status}
+                        title={formatStatusLabel(st.status)}
                       >
-                        {st.status}
+                        {formatStatusLabel(st.status)}
                       </span>
                     </div>
                     <p
                       className="break-words text-[13px] font-bold leading-snug"
                       style={{ color: "var(--jm-text-primary)" }}
                     >
-                      {st.title}
+                      {humanizeText(st.title)}
                     </p>
                   </div>
 
@@ -259,7 +265,7 @@ export function AgenticTracePipelineView({
                       className="break-words text-xs leading-relaxed"
                       style={{ color: "var(--jm-text-secondary)" }}
                     >
-                      {st.summary}
+                      {humanizeText(st.summary)}
                     </p>
                     {st.details.length > 0 && (
                       <ul className="flex flex-wrap gap-1.5 text-[11px]">
@@ -273,7 +279,7 @@ export function AgenticTracePipelineView({
                               color: "var(--jm-text-muted)",
                             }}
                           >
-                            {d}
+                            {humanizeText(d)}
                           </li>
                         ))}
                       </ul>
@@ -320,11 +326,11 @@ export function AgenticTracePipelineView({
                 }}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex flex-wrap items-center gap-1.5 font-mono font-bold">
+                  <span className="inline-flex flex-wrap items-center gap-1.5 font-bold">
                     <span>{h.seq}.</span>
-                    <span style={{ color: "var(--jm-primary)" }}>{h.from_agent}</span>
+                    <span style={{ color: "var(--jm-primary)" }}>{formatAgentLabel(h.from_agent)}</span>
                     <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                    <span style={{ color: "var(--jm-primary)" }}>{h.to_agent}</span>
+                    <span style={{ color: "var(--jm-primary)" }}>{formatAgentLabel(h.to_agent)}</span>
                   </span>
                   {h.confidence != null && (
                     <span
@@ -339,10 +345,10 @@ export function AgenticTracePipelineView({
                   )}
                 </div>
                 <p className="mt-1 break-words font-semibold" style={{ color: "var(--jm-text-primary)" }}>
-                  {h.payload_summary}
+                  {humanizeText(h.payload_summary)}
                 </p>
                 <p className="mt-0.5 break-words leading-relaxed" style={{ color: "var(--jm-text-secondary)" }}>
-                  {h.decision_note}
+                  {humanizeText(h.decision_note)}
                 </p>
                 {h.rule_ids.length > 0 && (
                   <p className="mt-1 break-all font-mono text-[10px] font-bold" style={{ color: "var(--jm-primary)" }}>
@@ -367,13 +373,13 @@ export function AgenticTracePipelineView({
               }}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-display text-base font-bold">AI_SYSTEM Audit Actor Log</h3>
+                <h3 className="font-display text-base font-bold">AI System Audit Actor Log</h3>
                 <span
                   className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white"
                   style={{ backgroundColor: "var(--jm-primary)" }}
                 >
                   <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                  <span>{trace.ai_actor_log.actor}</span>
+                  <span>{formatRoleLabel(trace.ai_actor_log.actor)}</span>
                 </span>
               </div>
               <div
@@ -438,7 +444,7 @@ export function AgenticTracePipelineView({
                       </span>
                     </div>
                     <p className="mt-1" style={{ color: "var(--jm-text-secondary)" }}>
-                      {rag.evidence_summary}
+                      {humanizeText(rag.evidence_summary)}
                     </p>
                   </li>
                 ))}

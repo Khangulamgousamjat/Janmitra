@@ -10,6 +10,7 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { formatEventLabel, formatStatusLabel } from "@/lib/formatLabels";
 import { isStaffRole } from "@/lib/safeRedirect";
 
 interface CitedCase {
@@ -81,8 +82,8 @@ function HotspotCard({
           <span className="text-sm font-bold">
             {item.label ?? `${item.locality}, ${item.taluka}`}
           </span>
-          <span className="rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold">
-            {item.pattern_type}
+          <span className="rounded-full border px-2 py-0.5 text-[10px] font-bold">
+            {formatEventLabel(item.pattern_type)}
           </span>
         </div>
         <span className="font-mono text-[11px]">
@@ -104,7 +105,7 @@ function HotspotCard({
             {item.cited_cases.slice(0, 8).map((c) => (
               <li key={c.case_id}>
                 {c.case_id} · {c.submitted_on}
-                {c.resolved_on ? ` → repaired ${c.resolved_on}` : ""} · {c.status} · {c.category_name} ·{" "}
+                {c.resolved_on ? ` → repaired ${c.resolved_on}` : ""} · {formatStatusLabel(c.status)} · {c.category_name} ·{" "}
                 {c.location}
               </li>
             ))}
@@ -115,7 +116,7 @@ function HotspotCard({
       {item.preventive_inspection?.scope && (
         <div className="rounded-lg border p-2.5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
           <p className="font-bold">
-            Proposed Preventive Inspection ({item.preventive_inspection.priority ?? "MEDIUM"})
+            Proposed Preventive Inspection ({formatStatusLabel(item.preventive_inspection.priority ?? "MEDIUM")})
           </p>
           <p className="mt-0.5">{item.preventive_inspection.scope}</p>
           {item.preventive_inspection.target_departments && (
@@ -126,7 +127,7 @@ function HotspotCard({
           {item.id && onReview && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-semibold">
-                Status: <strong>{item.review_status ?? "PENDING_REVIEW"}</strong>
+                Status: <strong>{formatStatusLabel(item.review_status ?? "PENDING_REVIEW")}</strong>
               </span>
               <ActionButton size="sm" onAction={() => onReview(item.id!, "INSPECTION_APPROVED")}>
                 <CheckCircle2 className="mr-1 h-3 w-3" aria-hidden /> Approve Inspection

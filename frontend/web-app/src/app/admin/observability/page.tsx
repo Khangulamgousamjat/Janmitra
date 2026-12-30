@@ -17,7 +17,12 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { ApiClientError, apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
-import { formatStatusLabel } from "@/lib/formatLabels";
+import {
+  formatAgentLabel,
+  formatEventLabel,
+  formatStatusLabel,
+  humanizeText,
+} from "@/lib/formatLabels";
 import {
   buildStaffLoginRedirect,
   isStaffRole,
@@ -593,7 +598,7 @@ export default function AgentObservabilityPage() {
                     )}
                   </div>
                   <p className="mt-0.5 font-semibold" style={{ color: "var(--jm-primary)" }}>
-                    {r.status}
+                    {formatStatusLabel(r.status)}
                   </p>
                 </button>
               );
@@ -636,7 +641,7 @@ export default function AgentObservabilityPage() {
                         className="rounded-full px-2.5 py-0.5"
                         style={{ backgroundColor: "var(--jm-bg-ginger-cream)", color: "var(--jm-text-primary)" }}
                       >
-                        RAG: {selected.retrieval_method.replace(/_/g, " ")}
+                        RAG: {formatEventLabel(selected.retrieval_method)}
                       </span>
                     )}
                     <span className="tabular-nums text-xs font-semibold" style={{ color: "var(--jm-text-muted)" }}>
@@ -670,14 +675,14 @@ export default function AgentObservabilityPage() {
                       <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>
                         Gatekeeper:{" "}
-                        {(
+                        {formatStatusLabel(
                           selected.policy_gate.decision ??
-                          (selected.policy_gate.sensitive
-                            ? "SENSITIVE_NEVER_AUTO_CLOSE"
-                            : selected.policy_gate.human_review_required
-                              ? "HUMAN_REVIEW_REQUIRED"
-                              : "ELIGIBLE_FOR_SAFE_ROUTING")
-                        ).replace(/_/g, " ")}
+                            (selected.policy_gate.sensitive
+                              ? "SENSITIVE_NEVER_AUTO_CLOSE"
+                              : selected.policy_gate.human_review_required
+                                ? "HUMAN_REVIEW_REQUIRED"
+                                : "ELIGIBLE_FOR_SAFE_ROUTING"),
+                        )}
                         {selected.policy_gate.identity_hiding ? " · IDENTITY HIDDEN" : ""}
                       </span>
                     </span>
@@ -715,7 +720,9 @@ export default function AgentObservabilityPage() {
                         Delay Risk
                       </p>
                       <p className="tabular-nums mt-0.5 text-sm font-extrabold" style={{ color: "var(--jm-primary)" }}>
-                        {selected.delay_forecast.breach_risk_forecast ?? "—"}
+                        {selected.delay_forecast.breach_risk_forecast
+                          ? formatStatusLabel(selected.delay_forecast.breach_risk_forecast)
+                          : "—"}
                         {typeof selected.delay_forecast.breach_probability === "number"
                           ? ` · ${Math.round(selected.delay_forecast.breach_probability * 100)}%`
                           : ""}
@@ -792,15 +799,15 @@ export default function AgentObservabilityPage() {
                               <CheckCircle2 className="h-4 w-4" style={{ color: "var(--jm-status-ok)" }} aria-hidden="true" />
                             )}
                             <span className="tabular-nums">
-                              {step.sequence_no}. {step.agent_name}
+                              {step.sequence_no}. {formatAgentLabel(step.agent_name)}
                             </span>
                           </span>
                           <span className="tabular-nums text-[11px] font-bold">
-                            {step.status} · conf {step.confidence ?? "—"}
+                            {formatStatusLabel(step.status)} · conf {step.confidence ?? "—"}
                           </span>
                         </div>
                         <p className="mt-1 text-xs" style={{ color: "var(--jm-text-secondary)" }}>
-                          {step.output?.summary ?? ""}
+                          {humanizeText(step.output?.summary ?? "")}
                         </p>
                         {refs.length > 0 && (
                           <p className="mt-1 flex min-w-0 items-start gap-1.5 text-[11px] font-semibold" style={{ color: "var(--jm-primary)" }}>
@@ -836,13 +843,13 @@ export default function AgentObservabilityPage() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-display text-base font-bold">
-                      AI_SYSTEM Audit Actor Log
+                      AI System Audit Actor Log
                     </h3>
                     <span
                       className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white"
                       style={{ backgroundColor: "var(--jm-primary)" }}
                     >
-                      {selected.ai_actor_log.actor}
+                      {formatRoleLabel(selected.ai_actor_log.actor)}
                     </span>
                   </div>
                   <div
@@ -881,7 +888,7 @@ export default function AgentObservabilityPage() {
                           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2"
                           style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
                         >
-                          <span className="font-mono font-bold">{t.action_type}</span>
+                          <span className="font-semibold">{formatEventLabel(t.action_type)}</span>
                           <span className="rounded-full px-2 py-0.5 font-bold" style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}>
                             {formatStatusLabel(t.outcome)}
                           </span>
@@ -899,7 +906,7 @@ export default function AgentObservabilityPage() {
                           <li key={w.external_reference} className="flex flex-wrap justify-between gap-2 font-mono">
                             <span>{w.external_reference}</span>
                             <span className="font-bold" style={{ color: w.mock_mode ? "var(--jm-primary)" : "var(--jm-status-ok)" }}>
-                              {w.status} ({w.mock_mode ? "MOCK" : "LIVE"})
+                              {formatStatusLabel(w.status)} ({w.mock_mode ? "Mock" : "Live"})
                             </span>
                           </li>
                         ))}
