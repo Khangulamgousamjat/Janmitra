@@ -288,6 +288,58 @@ def generate_structured_json(
     return None, "deterministic_fallback", "rule-engine-v1"
 
 
+def _to_otel_hex(raw: str, length: int) -> str:
+    """Deterministically derive a valid lowercase hex OTel trace/span ID."""
+    import hashlib
+
+    clean = (raw or "").strip().lower()
+    if len(clean) == length and all(c in "0123456789abcdef" for c in clean):
+        return clean
+    return hashlib.sha256(clean.encode("utf-8")).hexdigest()[:length]
+
+
+def _iso_to_unix_ns(val: Any, fallback_ns: int) -> str:
+    if not val:
+        return str(fallback_ns)
+    s = str(val).strip()
+    if not s:
+        return str(fallback_ns)
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return str(int(dt.timestamp() * 1_000_000_000))
+    except ValueError:
+        return str(fallback_ns)
+
+
+def _otel_attr(key: str, value: Any) -> dict[str, Any]:
+    if isinstance(value, bool):
+        return {"key": key, "value": {"boolValue": value}}
+    if isinstance(value, int):
+        return {"key": key, "value": {"intValue": str(value)}}
+    if isinstance(value, float):
+        return {"key": key, "value": {"doubleValue": value}}
+    if isinstance(value, list) and all(isinstance(x, str) for x in value):
+        return {
+            "key": key,
+            "value": {"arrayValue": {"values": [{"stringValue": x} for x in value]}},
+        }
+    if isinstance(value, (dict, list)):
+        return {"key": key, "value": {"stringValue": json.dumps(value, ensure_ascii=False)}}
+    return {"key": key, "value": {"stringValue": str(value)}}
+
+
+def langfuse_trace_url(host: str, trace_id: str) -> str:
+    """Build direct Langfuse v4 trace URL using the deterministic 32-hex OTel trace ID."""
+    base = host.rstrip("/")
+    if "/project/" in base:
+        base = base.split("/project/", 1)[0].rstrip("/")
+    return f"{base}/trace/{_to_otel_hex(trace_id, 32)}"
+
+
 def emit_langfuse_trace(
     *,
     trace_id: str,
@@ -299,7 +351,7 @@ def emit_langfuse_trace(
     tags: list[str] | None = None,
     generation: dict[str, Any] | None = None,
 ) -> bool:
-    """Best-effort HTTPS trace + per-span push to Langfuse (zero PII; never fails pipeline)."""
+    """Best-effort OpenTelemetry OTLP/HTTP JSON trace push to Langfuse v4 (zero PII; never fails pipeline)."""
     settings = get_settings()
     if not settings.observability_configured:
         return False
@@ -311,85 +363,133 @@ def emit_langfuse_trace(
     auth_raw = f"{settings.langfuse_public_key}:{settings.langfuse_secret_key}".encode()
     auth_hdr = "Basic " + base64.b64encode(auth_raw).decode("ascii")
 
-    def _iso_z(val: Any, fallback: str) -> str:
-        s = str(val or fallback).strip()
-        if not s:
-            return fallback
-        if s.endswith("+00:00"):
-            return s[:-6] + "Z"
-        return s
+    now_ns = int(datetime.now(UTC).timestamp() * 1_000_000_000)
+    otel_trace_id = _to_otel_hex(trace_id, 32)
+    trace_tags = tags or ["janmitra", "agentic-redressal", "ai-system"]
 
-    now_iso = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    # Determine root span window from child spans (or fall back to now)
+    start_candidates: list[int] = []
+    end_candidates: list[int] = []
+    for sp in spans or []:
+        st_ns = int(_iso_to_unix_ns(sp.get("start_time"), now_ns))
+        et_ns = int(_iso_to_unix_ns(sp.get("end_time"), st_ns + 50_000_000))
+        start_candidates.append(st_ns)
+        end_candidates.append(max(et_ns, st_ns + 1_000_000))
+    root_start_ns = min(start_candidates) if start_candidates else now_ns
+    root_end_ns = max(end_candidates) if end_candidates else (now_ns + 100_000_000)
+    root_span_id = _to_otel_hex(f"root:{trace_id}", 16)
 
-    batch: list[dict[str, Any]] = [
+    root_attrs: list[dict[str, Any]] = [
+        _otel_attr("langfuse.trace.name", name),
+        _otel_attr("langfuse.trace.tags", trace_tags),
+        _otel_attr("langfuse.trace.input", input_summary or {}),
+        _otel_attr("langfuse.trace.output", output_summary),
+        _otel_attr("langfuse.observation.type", "span"),
+        _otel_attr("langfuse.observation.input", input_summary or {}),
+        _otel_attr("langfuse.observation.output", output_summary),
+        _otel_attr("janmitra.external_trace_id", trace_id),
+    ]
+    for mk, mv in (metadata or {}).items():
+        if mv is not None:
+            root_attrs.append(_otel_attr(f"langfuse.trace.metadata.{mk}", mv))
+
+    otel_spans: list[dict[str, Any]] = [
         {
-            "id": str(uuid.uuid4()),
-            "timestamp": now_iso,
-            "type": "trace-create",
-            "body": {
-                "id": trace_id,
-                "name": name,
-                "timestamp": now_iso,
-                "input": input_summary or {},
-                "metadata": metadata,
-                "output": output_summary,
-                "tags": tags or ["janmitra", "agentic-redressal", "ai-system"],
-            },
+            "traceId": otel_trace_id,
+            "spanId": root_span_id,
+            "name": name,
+            "kind": 1,
+            "startTimeUnixNano": str(root_start_ns),
+            "endTimeUnixNano": str(root_end_ns),
+            "attributes": root_attrs,
+            "status": {"code": 1},
         }
     ]
 
-    for span in spans or []:
-        span_id = str(span.get("id") or uuid.uuid4())
-        event_body: dict[str, Any] = {
-            "id": span_id,
-            "traceId": trace_id,
-            "name": str(span.get("name") or "agent_step"),
-            "startTime": _iso_z(span.get("start_time"), now_iso),
-            "endTime": _iso_z(span.get("end_time"), now_iso),
-            "input": span.get("input") or {},
-            "output": span.get("output") or {},
-            "metadata": span.get("metadata") or {},
-            "level": str(span.get("level") or "DEFAULT"),
-        }
-        if span.get("parent_id"):
-            event_body["parentObservationId"] = str(span["parent_id"])
-        batch.append(
+    span_id_map: dict[str, str] = {}
+    for sp in spans or []:
+        raw_sid = str(sp.get("id") or uuid.uuid4())
+        sid = _to_otel_hex(raw_sid, 16)
+        span_id_map[raw_sid] = sid
+        st_ns = int(_iso_to_unix_ns(sp.get("start_time"), root_start_ns))
+        et_ns = max(int(_iso_to_unix_ns(sp.get("end_time"), st_ns + 50_000_000)), st_ns + 1_000_000)
+        level = str(sp.get("level") or "DEFAULT").upper()
+        sp_attrs: list[dict[str, Any]] = [
+            _otel_attr("langfuse.observation.type", "span"),
+            _otel_attr("langfuse.observation.level", level),
+            _otel_attr("langfuse.observation.input", sp.get("input") or {}),
+            _otel_attr("langfuse.observation.output", sp.get("output") or {}),
+        ]
+        for mk, mv in (sp.get("metadata") or {}).items():
+            if mv is not None:
+                sp_attrs.append(_otel_attr(f"langfuse.observation.metadata.{mk}", mv))
+        otel_spans.append(
             {
-                "id": str(uuid.uuid4()),
-                "timestamp": now_iso,
-                "type": "span-create",
-                "body": event_body,
+                "traceId": otel_trace_id,
+                "spanId": sid,
+                "parentSpanId": root_span_id,
+                "name": str(sp.get("name") or "agent_step"),
+                "kind": 1,
+                "startTimeUnixNano": str(st_ns),
+                "endTimeUnixNano": str(et_ns),
+                "attributes": sp_attrs,
+                "status": {"code": 2 if level == "ERROR" else 1},
             }
         )
 
     if generation:
-        gen_body: dict[str, Any] = {
-            "id": str(generation.get("id") or uuid.uuid4()),
-            "traceId": trace_id,
-            "name": str(generation.get("name") or "llm_structured_classification"),
-            "model": str(generation.get("model") or "rule-engine-v1"),
-            "startTime": _iso_z(generation.get("start_time"), now_iso),
-            "endTime": _iso_z(generation.get("end_time"), now_iso),
-            "input": generation.get("input") or {},
-            "output": generation.get("output") or {},
-            "metadata": generation.get("metadata") or {},
-        }
-        if generation.get("parent_id"):
-            gen_body["parentObservationId"] = str(generation["parent_id"])
-        batch.append(
+        gen_sid = _to_otel_hex(str(generation.get("id") or f"gen:{trace_id}"), 16)
+        raw_parent = str(generation.get("parent_id") or "")
+        parent_sid = span_id_map.get(raw_parent) or (
+            _to_otel_hex(raw_parent, 16) if raw_parent else root_span_id
+        )
+        g_st = int(_iso_to_unix_ns(generation.get("start_time"), root_start_ns))
+        g_et = max(int(_iso_to_unix_ns(generation.get("end_time"), g_st + 250_000_000)), g_st + 1_000_000)
+        gen_attrs: list[dict[str, Any]] = [
+            _otel_attr("langfuse.observation.type", "generation"),
+            _otel_attr("langfuse.observation.model.name", str(generation.get("model") or "rule-engine-v1")),
+            _otel_attr("langfuse.observation.input", generation.get("input") or {}),
+            _otel_attr("langfuse.observation.output", generation.get("output") or {}),
+        ]
+        for mk, mv in (generation.get("metadata") or {}).items():
+            if mv is not None:
+                gen_attrs.append(_otel_attr(f"langfuse.observation.metadata.{mk}", mv))
+        otel_spans.append(
             {
-                "id": str(uuid.uuid4()),
-                "timestamp": now_iso,
-                "type": "generation-create",
-                "body": gen_body,
+                "traceId": otel_trace_id,
+                "spanId": gen_sid,
+                "parentSpanId": parent_sid,
+                "name": str(generation.get("name") or "llm_structured_classification"),
+                "kind": 1,
+                "startTimeUnixNano": str(g_st),
+                "endTimeUnixNano": str(g_et),
+                "attributes": gen_attrs,
+                "status": {"code": 1},
             }
         )
 
-    payload = json.dumps({"batch": batch}).encode("utf-8")
+    otlp_payload = {
+        "resourceSpans": [
+            {
+                "resource": {
+                    "attributes": [
+                        _otel_attr("service.name", "janmitra-backend"),
+                        _otel_attr("deployment.environment", settings.app_env),
+                    ]
+                },
+                "scopeSpans": [
+                    {
+                        "scope": {"name": "janmitra.agentic_pipeline", "version": "2.0.0"},
+                        "spans": otel_spans,
+                    }
+                ],
+            }
+        ]
+    }
 
     req = urllib.request.Request(
-        f"{base}/api/public/ingestion",
-        data=payload,
+        f"{base}/api/public/otel/v1/traces",
+        data=json.dumps(otlp_payload).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
             "Authorization": auth_hdr,
@@ -399,30 +499,11 @@ def emit_langfuse_trace(
     )
     try:
         with urllib.request.urlopen(req, timeout=8) as resp:  # noqa: S310
-            raw_body = resp.read().decode("utf-8", errors="ignore")
-            if not (200 <= resp.status < 300):
-                logger.warning(
-                    "langfuse_emit_rejected status=%s body=%s",
-                    resp.status,
-                    raw_body[:300],
-                )
-                return False
-            try:
-                parsed = json.loads(raw_body) if raw_body else {}
-            except ValueError:
-                parsed = {}
-            errors = parsed.get("errors") if isinstance(parsed, dict) else None
-            successes = parsed.get("successes") if isinstance(parsed, dict) else None
-            if errors:
-                logger.warning(
-                    "langfuse_emit_partial_errors status=%s ok=%s err_count=%s first=%s",
-                    resp.status,
-                    len(successes or []),
-                    len(errors),
-                    str(errors[0])[:250],
-                )
-                return bool(successes)
-            return True
+            if 200 <= resp.status < 300:
+                return True
+            raw_body = resp.read().decode("utf-8", errors="ignore")[:300]
+            logger.warning("langfuse_otel_rejected status=%s body=%s", resp.status, raw_body)
+            return False
     except urllib.error.HTTPError as exc:
         err_body = ""
         try:
@@ -430,12 +511,12 @@ def emit_langfuse_trace(
         except OSError:
             pass
         logger.warning(
-            "langfuse_emit_http_error status=%s host=%s body=%s",
+            "langfuse_otel_http_error status=%s host=%s body=%s",
             exc.code,
             base,
             err_body,
         )
         return False
     except OSError as exc:
-        logger.warning("langfuse_emit_skipped host=%s error=%s", base, type(exc).__name__)
+        logger.warning("langfuse_otel_skipped host=%s error=%s", base, type(exc).__name__)
         return False

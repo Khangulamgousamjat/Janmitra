@@ -75,7 +75,7 @@ from app.services.embedding_service import (
     haversine_meters,
     persist_inbound_embedding,
 )
-from app.services.llm_service import emit_langfuse_trace, generate_structured_json
+from app.services.llm_service import emit_langfuse_trace, generate_structured_json, langfuse_trace_url
 from app.services.tool_dispatch_service import (
     dispatch_whatsapp_simulation,
     dispatch_workflow_webhook,
@@ -2376,7 +2376,7 @@ def get_agent_run_detail(db: Session, run_id: uuid.UUID) -> dict[str, Any]:
         "observability_configured": settings.observability_configured,
         "trace_id": run.trace_id,
         "trace_url": (
-            f"{settings.langfuse_host.rstrip('/')}/trace/{run.trace_id}"
+            langfuse_trace_url(settings.langfuse_host, run.trace_id)
             if settings.observability_configured and run.trace_id
             else None
         ),
