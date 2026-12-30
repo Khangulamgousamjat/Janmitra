@@ -195,7 +195,8 @@ export function parseSpokenEmail(raw: string): string {
   let s = replaceDevanagariDigits(raw.trim().toLowerCase());
   // If already contains a valid email substring, extract it directly!
   const direct = s.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/);
-  if (direct && isValidEmail(direct[0])) return direct[0];
+  const directEmail = direct?.[0];
+  if (directEmail && isValidEmail(directEmail)) return directEmail;
 
   s = s
     .replace(/\b(at the rate of|at the rate|at sign|add the rate)\b/g, "@")
