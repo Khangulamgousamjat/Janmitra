@@ -10,6 +10,7 @@ import { InFocusPortalGrid } from "@/components/home/InFocusPortalGrid";
 import { LeadershipBanner } from "@/components/home/LeadershipBanner";
 import { MonumentHeroBanner } from "@/components/home/MonumentHeroBanner";
 import { PortalEntryHub } from "@/components/home/PortalEntryHub";
+import { ResolvedIssuesShowcase } from "@/components/home/ResolvedIssuesShowcase";
 import { FooterBar } from "@/components/layout/FooterBar";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { OfflineBanner } from "@/components/state/DefensiveStates";
@@ -168,6 +169,7 @@ export default function PublicMainPage() {
       <main id="main-content" className="relative z-10 flex-1">
         <MonumentHeroBanner />
         <LeadershipBanner items={leadership} />
+        <ResolvedIssuesShowcase />
         <PortalEntryHub />
         <InFocusPortalGrid
           departments={departments}
