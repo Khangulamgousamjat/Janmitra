@@ -614,9 +614,12 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
       stopMediaCapture();
       clearTimers();
 
-      if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      if (typeof window === "undefined") {
+        return;
+      }
+      if (!("speechSynthesis" in window)) {
         if (shouldListenAfter && callActiveRef.current && !callPausedRef.current) {
-          afterSpeakTimerRef.current = window.setTimeout(() => startListeningRef.current(), 250);
+          afterSpeakTimerRef.current = globalThis.setTimeout(() => startListeningRef.current(), 250) as unknown as number;
         }
         return;
       }
