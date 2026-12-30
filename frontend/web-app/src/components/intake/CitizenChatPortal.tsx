@@ -384,7 +384,12 @@ function buildRichDescription(f: InterviewFields, lang: ChatLanguage): string {
   return `${pad}: ${joined || f.title}`.slice(0, 4000);
 }
 
-export function CitizenChatPortal() {
+export interface CitizenChatPortalProps {
+  /** Compact embedded mode for the main homepage hero (hides side help guide & keeps balanced height). */
+  embedded?: boolean;
+}
+
+export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps = {}) {
   const { locale, showToast } = useAppUi();
   const [chatLang, setChatLang] = useState<ChatLanguage>(locale);
   const c = CHAT_COPY[chatLang];
@@ -398,6 +403,7 @@ export function CitizenChatPortal() {
   const [turnCount, setTurnCount] = useState(0);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const feedRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   // Live Hands-Free Voice Interview State
@@ -1359,8 +1365,16 @@ export function CitizenChatPortal() {
   }, [chatLang, stopSpeaking]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView?.({ behavior: "smooth" });
-  }, [messages, busy]);
+    // Scroll ONLY inside the chat feed container so embedded hero mode never jumps the whole page!
+    if (feedRef.current) {
+      feedRef.current.scrollTo({
+        top: feedRef.current.scrollHeight,
+        behavior: "smooth",
+      });
+    } else if (!embedded) {
+      endRef.current?.scrollIntoView?.({ behavior: "smooth" });
+    }
+  }, [messages, busy, embedded]);
 
   const handleSend = async (rawOverride?: string) => {
     const text = (rawOverride ?? input).trim();
@@ -1569,10 +1583,12 @@ export function CitizenChatPortal() {
   };
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-12">
+    <div className={embedded ? "text-left" : "grid items-start gap-6 lg:grid-cols-12"}>
       {/* Main Big Talking AI Chatbot */}
       <div
-        className="flex min-w-0 flex-col overflow-hidden rounded-3xl border-2 lg:col-span-8"
+        className={`flex min-w-0 flex-col overflow-hidden rounded-3xl border-2 ${
+          embedded ? "w-full" : "lg:col-span-8"
+        }`}
         style={{
           backgroundColor: "var(--jm-surface)",
           borderColor: "var(--jm-primary)",
@@ -1614,33 +1630,54 @@ export function CitizenChatPortal() {
               </div>
             </div>
 
-            <button
-              type="button"
-              data-no-translate="true"
-              onClick={() => {
-                if (voiceEnabled) {
-                  stopSpeaking();
-                  setVoiceEnabled(false);
-                } else {
-                  setVoiceEnabled(true);
-                  speakText(c.greeting, "welcome", true);
-                }
-              }}
-              aria-label={voiceEnabled ? c.voiceOn : c.voiceMuted}
-              className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border-2 px-4 text-xs font-bold transition-colors"
-              style={{
-                backgroundColor: voiceEnabled ? "var(--jm-primary)" : "var(--jm-surface)",
-                borderColor: voiceEnabled ? "var(--jm-primary)" : "var(--jm-border-strong)",
-                color: voiceEnabled ? "#fff" : "var(--jm-text-secondary)",
-              }}
-            >
-              {voiceEnabled ? (
-                <Volume2 className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <VolumeX className="h-4 w-4" aria-hidden="true" />
+            <div className="flex flex-wrap items-center gap-2">
+              {embedded && (
+                <Link
+                  href="/chat"
+                  data-no-translate="true"
+                  className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-full border bg-white px-3.5 text-xs font-bold transition-colors hover:bg-[#f4e9dc]"
+                  style={{
+                    borderColor: "var(--jm-border-strong)",
+                    color: "var(--jm-primary)",
+                  }}
+                >
+                  <span>
+                    {chatLang === "hi"
+                      ? "फुल स्क्रीन →"
+                      : chatLang === "mr"
+                        ? "पूर्ण स्क्रीन →"
+                        : "Full Screen →"}
+                  </span>
+                </Link>
               )}
-              <span>{voiceEnabled ? c.voiceOn : c.voiceMuted}</span>
-            </button>
+              <button
+                type="button"
+                data-no-translate="true"
+                onClick={() => {
+                  if (voiceEnabled) {
+                    stopSpeaking();
+                    setVoiceEnabled(false);
+                  } else {
+                    setVoiceEnabled(true);
+                    speakText(c.greeting, "welcome", true);
+                  }
+                }}
+                aria-label={voiceEnabled ? c.voiceOn : c.voiceMuted}
+                className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border-2 px-4 text-xs font-bold transition-colors"
+                style={{
+                  backgroundColor: voiceEnabled ? "var(--jm-primary)" : "var(--jm-surface)",
+                  borderColor: voiceEnabled ? "var(--jm-primary)" : "var(--jm-border-strong)",
+                  color: voiceEnabled ? "#fff" : "var(--jm-text-secondary)",
+                }}
+              >
+                {voiceEnabled ? (
+                  <Volume2 className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <VolumeX className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>{voiceEnabled ? c.voiceOn : c.voiceMuted}</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Chat language">
@@ -1690,7 +1727,16 @@ export function CitizenChatPortal() {
         />
 
         {/* Messages Feed */}
-        <div className="max-h-[62vh] min-h-[400px] space-y-4 overflow-y-auto p-4 sm:min-h-[460px] sm:p-6">
+        <div
+          ref={feedRef}
+          className={`space-y-4 overflow-y-auto p-4 sm:p-6 ${
+            embedded
+              ? callActive
+                ? "max-h-[400px] min-h-[200px]"
+                : "max-h-[280px] min-h-[190px]"
+              : "max-h-[62vh] min-h-[400px] sm:min-h-[460px]"
+          }`}
+        >
           {messages.map((m) => (
             <div
               key={m.id}
@@ -2028,9 +2074,11 @@ export function CitizenChatPortal() {
       </div>
 
       {/* Multilingual Side Help Guide (Guest Login, Citizen Login, Voice Tips & Tracking) */}
-      <div className="min-w-0 lg:col-span-4">
-        <ChatHelpSidebar chatLang={chatLang} />
-      </div>
+      {!embedded && (
+        <div className="min-w-0 lg:col-span-4">
+          <ChatHelpSidebar chatLang={chatLang} />
+        </div>
+      )}
     </div>
   );
 }

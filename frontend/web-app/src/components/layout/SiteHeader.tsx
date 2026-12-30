@@ -39,8 +39,10 @@ export function SiteHeader() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  const chatNavLabel = locale === "hi" ? "AI चैट" : locale === "mr" ? "AI चॅट" : "AI Chat";
   const navItems = [
     { href: "/", label: t.navHome },
+    { href: "/chat", label: chatNavLabel },
     { href: "/submit/guest", label: t.navSubmit },
     { href: "/track", label: t.navTrack },
     { href: "/help", label: t.navHelp },

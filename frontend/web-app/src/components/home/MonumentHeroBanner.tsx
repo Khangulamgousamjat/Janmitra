@@ -1,64 +1,50 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
-import { Mic, Search } from "lucide-react";
-import { sanitizeGrievanceId } from "@janmitra/shared";
+import Link from "next/link";
+import { ArrowUpRight, FilePlus2, Search, UserCheck } from "lucide-react";
+import { CitizenChatPortal } from "@/components/intake/CitizenChatPortal";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 
 /**
  * IGOD-inspired full-width Red Fort (Lal Qila) hero banner (APR-048):
  * - Warm sandstone monument backdrop with subtle cream readability gradient wash (NO blur!)
- * - Centered solid #FFFFFF pill search/intake bar with 2px primary border
+ * - Front-and-center LIVE Talking JanMitra AI Chatbot right in place of the old search/track bar
+ *   (supports hands-free voice interview, EN/HI/MR/Hinglish speech, grievance filing & GRV-ID tracking!)
  */
 export function MonumentHeroBanner() {
-  const router = useRouter();
-  const { locale, showToast } = useAppUi();
-  const [query, setQuery] = useState("");
+  const { locale } = useAppUi();
 
   const copy =
     locale === "mr"
       ? {
-          eyebrow: "बोला · लिहा · स्थिती तपासा",
+          badge: "थेट बोलणारा AI सहाय्यक · इंग्रजी, हिंदी, मराठी व Hinglish",
           heading: "एकदा सांगा. आम्ही योग्य विभागापर्यंत पोहोचवतो.",
-          placeholder: "तक्रार आयडी (उदा. GRV-...) किंवा तुमची समस्या लिहा…",
-          action: "शोध / पुढे जा",
-          micLabel: "आवाजाने तक्रार सांगा",
+          fullChat: "पूर्ण स्क्रीन चॅट + मदत मार्गदर्शक",
+          guestForm: "अतिथी पूर्ण फॉर्म (10 फोटो / 3 व्हिडिओ / 3 PDF)",
+          trackId: "तक्रार आयडीने ट्रॅक करा",
+          citizenLogin: "नागरिक लॉगिन",
         }
       : locale === "hi"
         ? {
-            eyebrow: "बोलें · लिखें · ट्रैक करें",
+            badge: "लाइव बोलने वाला AI सहायक · अंग्रेज़ी, हिंदी, मराठी व Hinglish",
             heading: "एक बार बताइए। हम सही विभाग तक पहुँचाते हैं।",
-            placeholder: "शिकायत आईडी (जैसे GRV-...) या अपनी समस्या लिखें…",
-            action: "खोजें / आगे बढ़ें",
-            micLabel: "आवाज़ में शिकायत बोलें",
+            fullChat: "फुल स्क्रीन चैट + मदद गाइड",
+            guestForm: "अतिथि पूरा फ़ॉर्म (10 फ़ोटो / 3 वीडियो / 3 PDF)",
+            trackId: "शिकायत आईडी से ट्रैक करें",
+            citizenLogin: "नागरिक लॉगिन",
           }
         : {
-            eyebrow: "Speak · Type · Track",
+            badge: "Live Talking AI Assistant · EN, हिंदी, मराठी & Hinglish",
             heading: "Say it once. We take it to the right office.",
-            placeholder: "Track Grievance ID (e.g. GRV-...) or describe your issue…",
-            action: "Search / Continue",
-            micLabel: "Speak your complaint",
+            fullChat: "Full Screen Chat + Help Guide",
+            guestForm: "Guest Full Form (10/3/3 Media)",
+            trackId: "Track by Grievance ID",
+            citizenLogin: "Citizen Login",
           };
-
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    const cleaned = query.trim();
-    if (!cleaned) {
-      showToast("warning", "Enter a Grievance ID to track or briefly describe your issue.");
-      return;
-    }
-    const maybeId = sanitizeGrievanceId(cleaned);
-    if (maybeId.startsWith("GRV-")) {
-      router.push(`/track?id=${encodeURIComponent(maybeId)}`);
-      return;
-    }
-    router.push(`/submit/guest?q=${encodeURIComponent(cleaned.slice(0, 1500))}`);
-  };
 
   return (
     <section
-      aria-label="JanMitra Hero Banner"
+      aria-label="JanMitra Hero Banner with Live AI Chatbot"
       className="relative w-full overflow-hidden border-b"
       style={{ borderColor: "var(--jm-border-subtle)" }}
     >
@@ -75,103 +61,76 @@ export function MonumentHeroBanner() {
         className="absolute inset-0"
         style={{
           background:
-            "linear-gradient(180deg, rgba(252,248,243,0.82) 0%, rgba(252,248,243,0.62) 48%, rgba(252,248,243,0.88) 100%)",
+            "linear-gradient(180deg, rgba(252,248,243,0.88) 0%, rgba(252,248,243,0.72) 45%, rgba(252,248,243,0.92) 100%)",
         }}
       />
 
-      <div className="relative z-10 mx-auto max-w-5xl px-4 py-14 text-center sm:px-6 sm:py-20">
-        <h1
-          lang={locale}
-          className="font-display mx-auto max-w-3xl text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl"
-          style={{ color: "var(--jm-text-primary)" }}
-        >
-          {copy.heading}
-        </h1>
-
-        <form
-          onSubmit={handleSubmit}
-          className="mx-auto mt-8 flex max-w-2xl items-center gap-2 rounded-full border-2 p-1.5 pl-3"
-          style={{
-            backgroundColor: "var(--jm-surface)",
-            borderColor: "var(--jm-primary)",
-            boxShadow: "var(--jm-shadow-md)",
-          }}
-        >
-          <button
-            type="button"
-            aria-label={copy.micLabel}
-            onClick={() => {
-              const w =
-                typeof window !== "undefined"
-                  ? (window as unknown as {
-                      SpeechRecognition?: new () => {
-                        lang: string;
-                        onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
-                        onerror: (() => void) | null;
-                        start: () => void;
-                      };
-                      webkitSpeechRecognition?: new () => {
-                        lang: string;
-                        onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
-                        onerror: (() => void) | null;
-                        start: () => void;
-                      };
-                    })
-                  : null;
-              const Ctor = w?.SpeechRecognition ?? w?.webkitSpeechRecognition;
-              if (!Ctor) {
-                router.push("/submit/guest");
-                return;
-              }
-              try {
-                const rec = new Ctor();
-                rec.lang = locale === "mr" ? "mr-IN" : locale === "hi" ? "hi-IN" : "en-IN";
-                rec.onresult = (e) => {
-                  const text = e.results[0]?.[0]?.transcript?.trim();
-                  if (text) setQuery(text);
-                };
-                rec.onerror = () => {
-                  showToast("warning", "Microphone unavailable — use the complaint form.");
-                  router.push("/submit/guest");
-                };
-                rec.start();
-                showToast("info", copy.micLabel);
-              } catch {
-                router.push("/submit/guest");
-              }
-            }}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-opacity hover:opacity-90"
+      <div className="relative z-10 mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+        <div className="text-center">
+          <p
+            lang={locale}
+            className="inline-flex items-center rounded-full border px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider"
             style={{
-              backgroundColor: "var(--jm-bg-ginger-cream)",
+              backgroundColor: "var(--jm-surface)",
+              borderColor: "var(--jm-primary)",
               color: "var(--jm-primary)",
             }}
           >
-            <Mic className="h-5 w-5" aria-hidden="true" />
-          </button>
-
-          <label htmlFor="hero-grievance-search" className="sr-only">
-            {copy.placeholder}
-          </label>
-          <input
-            id="hero-grievance-search"
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={copy.placeholder}
-            className="min-w-0 flex-1 bg-transparent px-1 text-sm font-medium outline-none sm:text-base"
+            {copy.badge}
+          </p>
+          <h1
+            lang={locale}
+            className="font-display mx-auto mt-3 max-w-3xl text-2xl font-extrabold leading-tight tracking-tight sm:text-4xl"
             style={{ color: "var(--jm-text-primary)" }}
-          />
+          >
+            {copy.heading}
+          </h1>
+        </div>
 
-          <button
-            type="submit"
-            aria-label={copy.action}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-bold text-white transition-opacity hover:opacity-95 sm:px-5"
+        {/* Main Live Talking AI Chatbot — directly front & center in the hero */}
+        <div className="mt-6">
+          <CitizenChatPortal embedded />
+        </div>
+
+        {/* Compact quick-access links below the hero chatbot */}
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <Link
+            href="/chat"
+            lang={locale}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-4 text-xs font-bold text-white transition-opacity hover:opacity-95"
             style={{ backgroundColor: "var(--jm-primary)" }}
           >
-            <Search className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">{copy.action}</span>
-          </button>
-        </form>
+            <span>{copy.fullChat}</span>
+            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+          <Link
+            href="/submit/guest"
+            lang={locale}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border bg-white px-4 text-xs font-bold transition-colors hover:bg-[#f4e9dc]"
+            style={{ borderColor: "var(--jm-border-strong)", color: "var(--jm-text-primary)" }}
+          >
+            <FilePlus2 className="h-3.5 w-3.5" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
+            <span>{copy.guestForm}</span>
+          </Link>
+          <Link
+            href="/track"
+            lang={locale}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border bg-white px-4 text-xs font-bold transition-colors hover:bg-[#f4e9dc]"
+            style={{ borderColor: "var(--jm-border-strong)", color: "var(--jm-text-primary)" }}
+          >
+            <Search className="h-3.5 w-3.5" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
+            <span>{copy.trackId}</span>
+          </Link>
+          <Link
+            href="/login"
+            lang={locale}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border bg-white px-4 text-xs font-bold transition-colors hover:bg-[#f4e9dc]"
+            style={{ borderColor: "var(--jm-border-strong)", color: "var(--jm-text-primary)" }}
+          >
+            <UserCheck className="h-3.5 w-3.5" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
+            <span>{copy.citizenLogin}</span>
+          </Link>
+        </div>
       </div>
     </section>
   );
