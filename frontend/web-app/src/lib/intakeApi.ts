@@ -295,13 +295,16 @@ export interface ChatTurnResult {
     | "help"
     | "need_details"
     | "ready_to_submit"
-    | "security_blocked";
+    | "security_blocked"
+    | "interview_update";
   reply: string;
   language: "en" | "hi" | "mr" | "hinglish";
   collected_text: string;
   turn_count: number;
   ready_to_submit: boolean;
   analysis: AdvisoryAnalysis | null;
+  collected_fields?: Record<string, string | null | undefined>;
+  injection_blocked?: boolean;
   provider?: string;
 }
 
@@ -311,6 +314,10 @@ export async function sendConversationalChatTurn(params: {
   history: { role: "user" | "assistant"; text: string }[];
   collected_text: string;
   turn_count: number;
+  interview_mode?: boolean;
+  current_step?: string | null;
+  is_logged_in?: boolean;
+  collected_fields?: Record<string, string | null | undefined>;
 }): Promise<ChatTurnResult> {
   const response = await safeFetch(
     `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.intakeChat}`,

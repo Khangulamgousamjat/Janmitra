@@ -649,6 +649,139 @@ def _has_location_or_duration_signal(db: Session, text: str) -> bool:
     return any(re.search(pat, low) for pat in _DURATION_PATTERNS)
 
 
+def _extract_duration_fallback(text: str) -> str | None:
+    low = text.strip()
+    for pat in _DURATION_PATTERNS:
+        m = re.search(pat, low, re.I)
+        if m:
+            # Capture a clean phrase around the match (e.g., "3 days" or "3 din se" / "३ दिवसांपासून")
+            start = max(0, m.start() - 6)
+            end = min(len(low), m.end() + 12)
+            snippet = low[start:end].strip(" .,;:")
+            # Prefer exact match if already clean and compact
+            return m.group(0).strip() if len(m.group(0).strip()) >= 4 else snippet[:60]
+    m_hi = re.search(r"(\d+|[०-९]+)\s*(?:दिन|दिनों|दिवस|दिवसांपासून|हफ्ते|आठवडे|महीने|महिने|घंटे|तास|din|days?|weeks?|months?|hours?)", low, re.I)
+    if m_hi:
+        return m_hi.group(0).strip()
+    return None
+
+
+def _run_interview_turn(
+    db: Session,
+    *,
+    message: str,
+    lang: str,
+    current_step: str | None,
+    is_logged_in: bool,
+    collected_fields: dict[str, Any],
+    collected_text: str,
+    turn_count: int,
+) -> dict[str, Any]:
+    """Deep step-by-step live voice interview extractor (Ext 02 safe, multi-field aware)."""
+    tpl = _CHAT_REPLIES[lang]
+    msg = message.strip()
+    fields = dict(collected_fields or {})
+    has_injection = bool(_CHAT_INJECTION_RE.search(msg))
+    if has_injection and not _has_complaint_signal(msg) and current_step in (None, "issue"):
+        return {
+            "intent": "security_blocked",
+            "reply": tpl["injection"],
+            "language": lang,
+            "collected_text": collected_text,
+            "turn_count": turn_count,
+            "ready_to_submit": False,
+            "analysis": None,
+            "collected_fields": fields,
+            "injection_blocked": True,
+            "provider": "security_guardrail",
+        }
+
+    # Combine safe citizen text across turns so structuring gets full context
+    if current_step in (None, "issue") or _has_complaint_signal(msg):
+        clean_msg = _CHAT_INJECTION_RE.sub("", msg).strip() or msg
+        combined = (
+            f"{collected_text}. {clean_msg}".strip(". ")
+            if collected_text and clean_msg not in collected_text
+            else (collected_text or clean_msg)
+        )
+    else:
+        combined = collected_text or msg
+
+    # Populate current field cleanly if explicitly asked
+    if current_step == "issue" and not fields.get("issue"):
+        fields["issue"] = _CHAT_INJECTION_RE.sub("", msg).strip()[:1200] or msg[:1200]
+    elif current_step == "location":
+        fields["address"] = msg[:300]
+    elif current_step == "landmark":
+        fields["landmark"] = msg[:200]
+    elif current_step == "duration":
+        fields["duration"] = msg[:120]
+    elif current_step == "impact":
+        fields["impact"] = msg[:400]
+
+    # Run real Nanded location + duration + LLM advisory extraction on combined text
+    loc = _extract_location_fallback(
+        db,
+        combined,
+        existing_taluka_code=str(fields.get("taluka_code") or "") or None,
+        existing_address=str(fields.get("address") or ""),
+        existing_landmark=str(fields.get("landmark") or ""),
+    )
+    if loc.get("taluka_code") and not fields.get("taluka_code"):
+        fields["taluka_code"] = loc["taluka_code"]
+        fields["taluka_name"] = loc["taluka_name"]
+    if loc.get("landmark") and not fields.get("landmark"):
+        fields["landmark"] = loc["landmark"]
+    if loc.get("address") and not fields.get("address"):
+        fields["address"] = loc["address"]
+    if not fields.get("duration"):
+        dur = _extract_duration_fallback(f"{combined} {msg}")
+        if dur:
+            fields["duration"] = dur
+
+    analysis: dict[str, Any] | None = None
+    if fields.get("issue") or _has_complaint_signal(combined):
+        analysis = structure_conversational_complaint(
+            db,
+            raw_text=combined,
+            explicit_locale=lang,
+            existing_taluka_code=str(fields.get("taluka_code") or "") or None,
+            existing_address=str(fields.get("address") or ""),
+            existing_landmark=str(fields.get("landmark") or ""),
+            timeout=9,
+        )
+        ex_loc = analysis.get("extracted_location") or {}
+        if ex_loc.get("taluka_code") and not fields.get("taluka_code"):
+            fields["taluka_code"] = ex_loc["taluka_code"]
+            fields["taluka_name"] = ex_loc.get("taluka_name")
+        if ex_loc.get("address") and not fields.get("address"):
+            fields["address"] = ex_loc["address"]
+        if ex_loc.get("landmark") and not fields.get("landmark"):
+            fields["landmark"] = ex_loc["landmark"]
+        if analysis.get("suggested_title") and not fields.get("title"):
+            fields["title"] = analysis["suggested_title"]
+        if analysis.get("suggested_category_id"):
+            fields["category_id"] = analysis["suggested_category_id"]
+            fields["category_name"] = analysis.get("suggested_category_name")
+        if isinstance(analysis.get("advisory_urgency"), dict):
+            fields["urgency"] = analysis["advisory_urgency"].get("level")
+        if analysis.get("ai_summary"):
+            fields["summary"] = analysis["ai_summary"]
+
+    return {
+        "intent": "interview_update",
+        "reply": tpl["injection"] if has_injection else "",
+        "language": lang,
+        "collected_text": combined,
+        "turn_count": turn_count + 1,
+        "ready_to_submit": False,
+        "analysis": analysis,
+        "collected_fields": fields,
+        "injection_blocked": has_injection,
+        "provider": (analysis or {}).get("ai_status", "interview_extractor"),
+    }
+
+
 def run_conversational_chat_turn(
     db: Session,
     *,
@@ -657,11 +790,16 @@ def run_conversational_chat_turn(
     history: list[dict[str, str]] | None = None,
     collected_text: str = "",
     turn_count: int = 0,
+    interview_mode: bool = False,
+    current_step: str | None = None,
+    is_logged_in: bool = False,
+    collected_fields: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run one natural, voice-friendly multi-turn AI chatbot turn.
 
     - Responds naturally to greetings, small talk, and help requests (never creates fake drafts).
     - Protects against prompt injection (Ext 02) while preserving genuine complaint content.
+    - In interview_mode, extracts multiple structured fields per spoken turn for the Live Voice Call.
     - Asks 1 concise spoken follow-up when a first complaint turn lacks area/duration.
     - Structures the merged complaint once ready (and never auto-submits or starts SLA).
     """
@@ -670,6 +808,18 @@ def run_conversational_chat_turn(
     msg = message.strip()
     prior = collected_text.strip()
     recent_history = (history or [])[-8:]
+
+    if interview_mode:
+        return _run_interview_turn(
+            db,
+            message=msg,
+            lang=lang,
+            current_step=current_step,
+            is_logged_in=is_logged_in,
+            collected_fields=collected_fields or {},
+            collected_text=prior,
+            turn_count=turn_count,
+        )
 
     # 1. Fast deterministic handling for greetings / small talk / help (when no open complaint)
     if not prior and _CHAT_GREETING_RE.match(msg):

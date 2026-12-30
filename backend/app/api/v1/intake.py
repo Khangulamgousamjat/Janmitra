@@ -480,6 +480,10 @@ def conversational_chat_turn(
         history=[{"role": h.role, "text": h.text} for h in payload.history],
         collected_text=payload.collected_text,
         turn_count=payload.turn_count,
+        interview_mode=payload.interview_mode,
+        current_step=payload.current_step,
+        is_logged_in=payload.is_logged_in,
+        collected_fields=payload.collected_fields,
     )
     return make_success_response(
         data=data,

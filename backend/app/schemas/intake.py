@@ -43,6 +43,10 @@ class ConversationalChatRequest(BaseModel):
     history: list[ChatHistoryItem] = Field(default_factory=list, max_length=14)
     collected_text: str = Field(default="", max_length=4000)
     turn_count: int = Field(default=0, ge=0, le=50)
+    interview_mode: bool = False
+    current_step: str | None = Field(default=None, max_length=40)
+    is_logged_in: bool = False
+    collected_fields: dict[str, Any] = Field(default_factory=dict)
 
 
 class SubmitGrievanceRequest(BaseModel):

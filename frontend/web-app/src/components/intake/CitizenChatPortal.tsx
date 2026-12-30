@@ -16,6 +16,24 @@ import {
 import { isValidEmail, isValidIndianMobile } from "@janmitra/shared";
 import { VoiceNoteRecorder } from "@/components/intake/VoiceNoteRecorder";
 import { ChatHelpSidebar } from "@/components/intake/ChatHelpSidebar";
+import { LiveVoiceStudio } from "@/components/intake/LiveVoiceStudio";
+import {
+  VOICE_COPY,
+  createEmptyInterviewFields,
+  detectCancel,
+  detectConfirmNo,
+  detectConfirmYes,
+  detectEditField,
+  detectRepeat,
+  detectReset,
+  detectSkip,
+  findNextMissingStep,
+  parseSpokenEmail,
+  parseSpokenMobile,
+  type CallPhase,
+  type InterviewFields,
+  type InterviewStepId,
+} from "@/components/intake/voiceInterview";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
@@ -25,6 +43,7 @@ import {
   createDraft,
   sendConversationalChatTurn,
   submitGrievanceAtomic,
+  transcribeVoiceNoteDetailed,
   uploadEvidenceFile,
   type AdvisoryAnalysis,
 } from "@/lib/intakeApi";
@@ -314,6 +333,57 @@ function pickBestVoice(lang: ChatLanguage): { voice: SpeechSynthesisVoice | null
   return { voice: null, langTag: fallbackTag };
 }
 
+interface LiveSpeechRecognitionEvent {
+  resultIndex?: number;
+  results: ArrayLike<{
+    isFinal: boolean;
+    0: { transcript: string };
+  }>;
+}
+
+interface LiveSpeechRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((ev: LiveSpeechRecognitionEvent) => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort?: () => void;
+}
+
+type LiveSpeechCtor = new () => LiveSpeechRecognition;
+
+function getLiveSpeechCtor(): LiveSpeechCtor | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    SpeechRecognition?: LiveSpeechCtor;
+    webkitSpeechRecognition?: LiveSpeechCtor;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+function buildRichDescription(f: InterviewFields, lang: ChatLanguage): string {
+  const parts: string[] = [];
+  if (f.issue.trim()) parts.push(f.issue.trim());
+  const loc = [f.address.trim(), f.taluka_name.trim()].filter(Boolean).join(", ");
+  if (loc) parts.push(`Location: ${loc}`);
+  if (f.landmark.trim()) parts.push(`Landmark: ${f.landmark.trim()}`);
+  if (f.duration.trim()) parts.push(`Duration: ${f.duration.trim()}`);
+  if (f.impact.trim()) parts.push(`Impact/Risk: ${f.impact.trim()}`);
+  const joined = parts.join("\n").trim();
+  if (joined.length >= 10) return joined.slice(0, 4000);
+  const pad =
+    lang === "hi"
+      ? "नागरिक वॉइस शिकायत"
+      : lang === "mr"
+        ? "नागरिक व्हॉइस तक्रार"
+        : "Citizen voice grievance";
+  return `${pad}: ${joined || f.title}`.slice(0, 4000);
+}
+
 export function CitizenChatPortal() {
   const { locale, showToast } = useAppUi();
   const [chatLang, setChatLang] = useState<ChatLanguage>(locale);
@@ -330,49 +400,16 @@ export function CitizenChatPortal() {
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
-  const stopSpeaking = useCallback(() => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore cancel race
-      }
-    }
-    setSpeakingMsgId(null);
-  }, []);
-
-  const speakText = useCallback(
-    (text: string, msgId: string, force = false) => {
-      if (!force && !voiceEnabled) return;
-      if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-      const cleaned = sanitizeForSpeech(text);
-      if (!cleaned) return;
-      try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(cleaned);
-        const { voice, langTag } = pickBestVoice(chatLang);
-        if (voice) utter.voice = voice;
-        utter.lang = langTag;
-        utter.rate = chatLang === "en" ? 0.98 : 0.95;
-        utter.pitch = 1.0;
-        utter.onstart = () => setSpeakingMsgId(msgId);
-        utter.onend = () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
-        utter.onerror = () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
-        setSpeakingMsgId(msgId);
-        window.speechSynthesis.speak(utter);
-      } catch {
-        setSpeakingMsgId(null);
-      }
-    },
-    [chatLang, voiceEnabled],
-  );
-
-  // Clean up speech on unmount
-  useEffect(() => {
-    return () => {
-      stopSpeaking();
-    };
-  }, [stopSpeaking]);
+  // Live Hands-Free Voice Interview State
+  const [callActive, setCallActive] = useState(false);
+  const [callPhase, setCallPhase] = useState<CallPhase>("idle");
+  const [currentStep, setCurrentStep] = useState<InterviewStepId>("issue");
+  const [interviewFields, setInterviewFields] = useState<InterviewFields>(createEmptyInterviewFields);
+  const [interimTranscript, setInterimTranscript] = useState("");
+  const [speechSupported, setSpeechSupported] = useState(true);
+  const [submittedVoiceRef, setSubmittedVoiceRef] = useState<string | null>(null);
+  const [submittedVoiceDept, setSubmittedVoiceDept] = useState("");
+  const [submittedVoiceSla, setSubmittedVoiceSla] = useState<string | null>(null);
 
   // Inline confirmation form state (shared cleanly for the active draft card)
   const [guestEmail, setGuestEmail] = useState("");
@@ -389,6 +426,926 @@ export function CitizenChatPortal() {
     () => null,
   );
   const isLoggedIn = Boolean(sessionUser);
+
+  // Always-fresh refs for live voice callbacks (prevents stale closures)
+  const callActiveRef = useRef(false);
+  const callPausedRef = useRef(false);
+  const callPhaseRef = useRef<CallPhase>("idle");
+  const currentStepRef = useRef<InterviewStepId>("issue");
+  const fieldsRef = useRef<InterviewFields>(interviewFields);
+  const collectedTextRef = useRef("");
+  const turnCountRef = useRef(0);
+  const chatLangRef = useRef<ChatLanguage>(chatLang);
+  const isLoggedInRef = useRef(isLoggedIn);
+  const pendingAudiosRef = useRef(pendingAudios);
+  const busyRef = useRef(false);
+  const interviewIdemKeyRef = useRef<string>(`voice-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+
+  const recognitionRef = useRef<LiveSpeechRecognition | null>(null);
+  const mediaRecRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const mediaChunksRef = useRef<Blob[]>([]);
+  const silenceTimerRef = useRef<number | null>(null);
+  const ttsFallbackTimerRef = useRef<number | null>(null);
+  const afterSpeakTimerRef = useRef<number | null>(null);
+  const capturedTranscriptRef = useRef("");
+  const noSpeechRetriesRef = useRef(0);
+  const handlingTurnRef = useRef(false);
+
+  // Sync refs
+  useEffect(() => {
+    fieldsRef.current = interviewFields;
+  }, [interviewFields]);
+  useEffect(() => {
+    collectedTextRef.current = collectedText;
+  }, [collectedText]);
+  useEffect(() => {
+    turnCountRef.current = turnCount;
+  }, [turnCount]);
+  useEffect(() => {
+    chatLangRef.current = chatLang;
+  }, [chatLang]);
+  useEffect(() => {
+    isLoggedInRef.current = isLoggedIn;
+  }, [isLoggedIn]);
+  useEffect(() => {
+    pendingAudiosRef.current = pendingAudios;
+  }, [pendingAudios]);
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
+  useEffect(() => {
+    setSpeechSupported(Boolean(getLiveSpeechCtor()));
+  }, []);
+
+  const clearTimers = useCallback(() => {
+    if (silenceTimerRef.current !== null) {
+      window.clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    if (ttsFallbackTimerRef.current !== null) {
+      window.clearTimeout(ttsFallbackTimerRef.current);
+      ttsFallbackTimerRef.current = null;
+    }
+    if (afterSpeakTimerRef.current !== null) {
+      window.clearTimeout(afterSpeakTimerRef.current);
+      afterSpeakTimerRef.current = null;
+    }
+  }, []);
+
+  const stopMediaCapture = useCallback(() => {
+    if (mediaRecRef.current && mediaRecRef.current.state !== "inactive") {
+      try {
+        mediaRecRef.current.stop();
+      } catch {
+        // Ignore stop race
+      }
+    }
+    mediaRecRef.current = null;
+    mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+    mediaStreamRef.current = null;
+  }, []);
+
+  const stopRecognitionOnly = useCallback(() => {
+    if (silenceTimerRef.current !== null) {
+      window.clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    if (recognitionRef.current) {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      try {
+        rec.stop();
+      } catch {
+        // Ignore stop race
+      }
+    }
+  }, []);
+
+  const stopSpeaking = useCallback(() => {
+    if (ttsFallbackTimerRef.current !== null) {
+      window.clearTimeout(ttsFallbackTimerRef.current);
+      ttsFallbackTimerRef.current = null;
+    }
+    if (afterSpeakTimerRef.current !== null) {
+      window.clearTimeout(afterSpeakTimerRef.current);
+      afterSpeakTimerRef.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore cancel race
+      }
+    }
+    setSpeakingMsgId(null);
+  }, []);
+
+  const setPhaseSafe = useCallback((phase: CallPhase) => {
+    callPhaseRef.current = phase;
+    setCallPhase(phase);
+  }, []);
+
+  const setStepSafe = useCallback((step: InterviewStepId) => {
+    currentStepRef.current = step;
+    setCurrentStep(step);
+  }, []);
+
+  const speakText = useCallback(
+    (text: string, msgId: string, force = false) => {
+      if (!force && !voiceEnabled) return;
+      if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+      const cleaned = sanitizeForSpeech(text);
+      if (!cleaned) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(cleaned);
+        const { voice, langTag } = pickBestVoice(chatLangRef.current);
+        if (voice) utter.voice = voice;
+        utter.lang = langTag;
+        utter.rate = chatLangRef.current === "en" ? 0.98 : 0.95;
+        utter.pitch = 1.0;
+        utter.onstart = () => setSpeakingMsgId(msgId);
+        utter.onend = () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+        utter.onerror = () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+        setSpeakingMsgId(msgId);
+        window.speechSynthesis.speak(utter);
+      } catch {
+        setSpeakingMsgId(null);
+      }
+    },
+    [voiceEnabled],
+  );
+
+  // Clean up all timers, mic & speech on unmount
+  useEffect(() => {
+    return () => {
+      callActiveRef.current = false;
+      clearTimers();
+      stopRecognitionOnly();
+      stopMediaCapture();
+      stopSpeaking();
+    };
+  }, [clearTimers, stopMediaCapture, stopRecognitionOnly, stopSpeaking]);
+
+  const appendAssistantMessage = useCallback((text: string): string => {
+    const id = `a-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
+    setMessages((prev) => [...prev, { id, role: "assistant", text }]);
+    return id;
+  }, []);
+
+  // Forward refs for mutually recursive live call handlers
+  const startListeningRef = useRef<() => void>(() => {});
+  const processAnswerRef = useRef<(raw: string) => Promise<void>>(async () => {});
+
+  const speakAndThenListen = useCallback(
+    (text: string, msgId: string, shouldListenAfter = true) => {
+      // Echo prevention: ALWAYS kill mic BEFORE speaking aloud!
+      stopRecognitionOnly();
+      stopMediaCapture();
+      clearTimers();
+
+      if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+        if (shouldListenAfter && callActiveRef.current && !callPausedRef.current) {
+          afterSpeakTimerRef.current = window.setTimeout(() => startListeningRef.current(), 250);
+        }
+        return;
+      }
+
+      const cleaned = sanitizeForSpeech(text);
+      if (!cleaned) {
+        if (shouldListenAfter && callActiveRef.current && !callPausedRef.current) {
+          afterSpeakTimerRef.current = window.setTimeout(() => startListeningRef.current(), 250);
+        }
+        return;
+      }
+
+      let finished = false;
+      const onFinish = () => {
+        if (finished) return;
+        finished = true;
+        if (ttsFallbackTimerRef.current !== null) {
+          window.clearTimeout(ttsFallbackTimerRef.current);
+          ttsFallbackTimerRef.current = null;
+        }
+        setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+        if (shouldListenAfter && callActiveRef.current && !callPausedRef.current) {
+          // 350ms gap after speaker stops so mic never catches speaker tail
+          afterSpeakTimerRef.current = window.setTimeout(() => {
+            if (callActiveRef.current && !callPausedRef.current) {
+              startListeningRef.current();
+            }
+          }, 350);
+        }
+      };
+
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(cleaned);
+        const { voice, langTag } = pickBestVoice(chatLangRef.current);
+        if (voice) utter.voice = voice;
+        utter.lang = langTag;
+        utter.rate = chatLangRef.current === "en" ? 0.99 : 0.94;
+        utter.pitch = 1.0;
+        utter.onstart = () => {
+          setSpeakingMsgId(msgId);
+          if (callActiveRef.current) setPhaseSafe("speaking");
+        };
+        utter.onend = onFinish;
+        utter.onerror = onFinish;
+        setSpeakingMsgId(msgId);
+        if (callActiveRef.current) setPhaseSafe("speaking");
+        window.speechSynthesis.speak(utter);
+
+        // Chrome safety net in case `onend` never fires on a long utterance
+        const estMs = Math.min(Math.max(cleaned.length * 88, 2800), 22000);
+        ttsFallbackTimerRef.current = window.setTimeout(onFinish, estMs);
+      } catch {
+        onFinish();
+      }
+    },
+    [clearTimers, setPhaseSafe, stopMediaCapture, stopRecognitionOnly],
+  );
+
+  const finalizeListeningCapture = useCallback(() => {
+    stopRecognitionOnly();
+    const text = capturedTranscriptRef.current.replace(/\s+/g, " ").trim();
+    capturedTranscriptRef.current = "";
+    setInterimTranscript("");
+
+    if (!callActiveRef.current || callPausedRef.current) return;
+
+    if (!text) {
+      noSpeechRetriesRef.current += 1;
+      if (noSpeechRetriesRef.current >= 2) {
+        callPausedRef.current = true;
+        setPhaseSafe("paused");
+        const v = VOICE_COPY[chatLangRef.current];
+        const id = appendAssistantMessage(v.heardNothing);
+        speakAndThenListen(v.heardNothing, id, false);
+        return;
+      }
+      const v = VOICE_COPY[chatLangRef.current];
+      const id = appendAssistantMessage(v.heardNothing);
+      speakAndThenListen(v.heardNothing, id, true);
+      return;
+    }
+
+    noSpeechRetriesRef.current = 0;
+    void processAnswerRef.current(text);
+  }, [appendAssistantMessage, setPhaseSafe, speakAndThenListen, stopRecognitionOnly]);
+
+  const startMediaFallbackRecording = useCallback(async () => {
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      showToast("warning", "Microphone unavailable — please type your answer below.");
+      callPausedRef.current = true;
+      setPhaseSafe("paused");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      });
+      mediaStreamRef.current = stream;
+      mediaChunksRef.current = [];
+      const rec = new MediaRecorder(stream);
+      mediaRecRef.current = rec;
+      rec.ondataavailable = (ev) => {
+        if (ev.data.size > 0) mediaChunksRef.current.push(ev.data);
+      };
+      rec.onstop = async () => {
+        const mime = rec.mimeType || "audio/webm";
+        const blob = new Blob(mediaChunksRef.current, { type: mime });
+        mediaChunksRef.current = [];
+        mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+        if (!callActiveRef.current || blob.size === 0) return;
+
+        setPhaseSafe("processing");
+        try {
+          const lang: "en" | "hi" | "mr" =
+            chatLangRef.current === "hinglish" ? "hi" : chatLangRef.current;
+          const res = await transcribeVoiceNoteDetailed(blob, lang);
+          const txt = (res.transcript || "").trim();
+          if (txt) {
+            void processAnswerRef.current(txt);
+          } else {
+            const v = VOICE_COPY[chatLangRef.current];
+            const id = appendAssistantMessage(v.heardNothing);
+            speakAndThenListen(v.heardNothing, id, false);
+            callPausedRef.current = true;
+            setPhaseSafe("paused");
+          }
+        } catch {
+          callPausedRef.current = true;
+          setPhaseSafe("paused");
+        }
+      };
+      setPhaseSafe("listening");
+      setInterimTranscript("Recording voice… tap Done Speaking when finished.");
+      rec.start();
+    } catch {
+      showToast("warning", "Microphone permission denied. Please allow mic access or type below.");
+      callPausedRef.current = true;
+      setPhaseSafe("paused");
+    }
+  }, [appendAssistantMessage, setPhaseSafe, showToast, speakAndThenListen]);
+
+  const startListeningTurn = useCallback(() => {
+    if (!callActiveRef.current || callPausedRef.current || handlingTurnRef.current) return;
+    stopSpeaking();
+    stopRecognitionOnly();
+    capturedTranscriptRef.current = "";
+    setInterimTranscript("");
+
+    const SpeechCtor = getLiveSpeechCtor();
+    if (!SpeechCtor) {
+      setSpeechSupported(false);
+      void startMediaFallbackRecording();
+      return;
+    }
+
+    try {
+      const rec = new SpeechCtor();
+      rec.lang = CHAT_LANG_OPTIONS.find((o) => o.code === chatLangRef.current)?.speechLang ?? "en-IN";
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+
+      let committedFinal = "";
+      rec.onresult = (event) => {
+        let interim = "";
+        let finalChunk = "";
+        const start = event.resultIndex ?? 0;
+        for (let i = start; i < event.results.length; i += 1) {
+          const item = event.results[i];
+          const text = item?.[0]?.transcript ?? "";
+          if (item?.isFinal) {
+            finalChunk += ` ${text}`;
+          } else {
+            interim += ` ${text}`;
+          }
+        }
+        if (finalChunk.trim()) {
+          committedFinal = `${committedFinal} ${finalChunk}`.replace(/\s+/g, " ").trim();
+        }
+        const combined = `${committedFinal} ${interim}`.replace(/\s+/g, " ").trim();
+        capturedTranscriptRef.current = combined;
+        setInterimTranscript(combined);
+
+        if (silenceTimerRef.current !== null) window.clearTimeout(silenceTimerRef.current);
+        // Auto-finish after 2.1s pause so natural sentences don't get cut off mid-breath
+        silenceTimerRef.current = window.setTimeout(() => {
+          finalizeListeningCapture();
+        }, 2100);
+      };
+
+      rec.onerror = (ev) => {
+        if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+          showToast("warning", "Microphone permission denied. Allow mic access or type below.");
+          stopRecognitionOnly();
+          callPausedRef.current = true;
+          setPhaseSafe("paused");
+        } else if (ev.error === "no-speech") {
+          // Handled cleanly in onend
+        }
+      };
+
+      rec.onend = () => {
+        if (!recognitionRef.current) return; // Manually cancelled/finalized
+        recognitionRef.current = null;
+        if (callActiveRef.current && !callPausedRef.current && !handlingTurnRef.current) {
+          finalizeListeningCapture();
+        }
+      };
+
+      recognitionRef.current = rec;
+      setPhaseSafe("listening");
+      rec.start();
+    } catch {
+      void startMediaFallbackRecording();
+    }
+  }, [finalizeListeningCapture, setPhaseSafe, showToast, startMediaFallbackRecording, stopRecognitionOnly, stopSpeaking]);
+
+  useEffect(() => {
+    startListeningRef.current = startListeningTurn;
+  }, [startListeningTurn]);
+
+  const submitInterviewGrievance = useCallback(
+    async (f: InterviewFields) => {
+      const lang = chatLangRef.current;
+      const v = VOICE_COPY[lang];
+      const loggedIn = isLoggedInRef.current;
+
+      if (!loggedIn) {
+        if (!isValidEmail(f.guest_email)) {
+          setStepSafe("guest_email");
+          const msg = v.invalidEmail(f.guest_email);
+          const id = appendAssistantMessage(msg);
+          speakAndThenListen(msg, id, true);
+          return;
+        }
+        if (!isValidIndianMobile(f.guest_mobile)) {
+          setStepSafe("guest_mobile");
+          const msg = v.invalidMobile(f.guest_mobile);
+          const id = appendAssistantMessage(msg);
+          speakAndThenListen(msg, id, true);
+          return;
+        }
+      }
+
+      setPhaseSafe("submitting");
+      const ackId = appendAssistantMessage(v.submittingSpoken);
+      speakAndThenListen(v.submittingSpoken, ackId, false);
+
+      try {
+        const submitLocale: "en" | "hi" | "mr" = lang === "hinglish" ? "hi" : lang;
+        const cleanTitle = (f.title || f.issue || "Citizen voice grievance").slice(0, 200);
+        const richDesc = buildRichDescription(f, lang);
+        const draftRes = await createDraft({
+          submission_mode: loggedIn ? "REGISTERED_CITIZEN" : "GUEST",
+          locale: submitLocale,
+          guest_email: loggedIn ? undefined : f.guest_email.trim().toLowerCase(),
+          guest_mobile: loggedIn ? undefined : f.guest_mobile.trim(),
+          payload: {
+            title: cleanTitle,
+            description: richDesc,
+            category_id: f.category_id || "C001",
+            citizen_verbal_confirmation: true,
+            voice_interview_fields: {
+              duration: f.duration,
+              impact: f.impact,
+              landmark: f.landmark,
+            },
+          },
+        });
+        const draftId = draftRes.data!.id;
+        const guestToken = draftRes.data?.guest_draft_token ?? undefined;
+
+        if (pendingAudiosRef.current.length > 0) {
+          for (const rec of pendingAudiosRef.current.slice(0, 3)) {
+            try {
+              const audioFile = new File([rec.blob], rec.filename, {
+                type: rec.blob.type || "audio/webm",
+              });
+              await uploadEvidenceFile(draftId, audioFile, guestToken);
+            } catch {
+              // Non-fatal
+            }
+          }
+          setPendingAudios([]);
+        }
+
+        const receipt = await submitGrievanceAtomic({
+          idempotencyKey: interviewIdemKeyRef.current,
+          guestDraftToken: guestToken,
+          captchaToken: null,
+          payload: {
+            draft_id: draftId,
+            title: cleanTitle,
+            description: richDesc,
+            language: submitLocale,
+            category_id: f.category_id || "C001",
+            state_code: "IN-MH",
+            district_code: "IN-MH-NANDED",
+            taluka_code: f.taluka_code || null,
+            address: f.address || f.taluka_name || "",
+            landmark: f.landmark || "",
+            latitude: null,
+            longitude: null,
+            guest_email: loggedIn ? undefined : f.guest_email.trim().toLowerCase(),
+            guest_mobile: loggedIn ? undefined : f.guest_mobile.trim(),
+            accuracy_accepted: true,
+            evidence_relevance_accepted: true,
+            consequences_accepted: true,
+          },
+        });
+
+        const pubRef = receipt.public_reference;
+        setSubmittedVoiceRef(pubRef);
+        setSubmittedVoiceDept(receipt.department_name || "");
+        setSubmittedVoiceSla(receipt.resolution_due_at || null);
+        setCollectedText("");
+        setTurnCount(0);
+        callActiveRef.current = false;
+        setCallActive(false);
+        setPhaseSafe("done");
+        stopRecognitionOnly();
+        stopMediaCapture();
+        const doneMsg = v.submittedSpoken(pubRef);
+        const doneId = appendAssistantMessage(doneMsg);
+        speakAndThenListen(doneMsg, doneId, false);
+        showToast("success", `Submitted by voice: ${pubRef}`);
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : v.submitFailedSpoken;
+        showToast("error", errMsg);
+        setPhaseSafe("paused");
+        callPausedRef.current = true;
+        const errId = appendAssistantMessage(v.submitFailedSpoken);
+        speakAndThenListen(v.submitFailedSpoken, errId, false);
+      }
+    },
+    [appendAssistantMessage, setPhaseSafe, setStepSafe, showToast, speakAndThenListen, stopMediaCapture, stopRecognitionOnly],
+  );
+
+  const askStepQuestion = useCallback(
+    (step: InterviewStepId, updatedFields: InterviewFields, prefix = "") => {
+      const lang = chatLangRef.current;
+      const v = VOICE_COPY[lang];
+      setStepSafe(step);
+      const body =
+        step === "confirm"
+          ? v.confirmReadout(updatedFields, isLoggedInRef.current)
+          : v.questions[step];
+      const fullText = prefix ? `${prefix} ${body}` : body;
+      const msgId = appendAssistantMessage(fullText);
+      speakAndThenListen(fullText, msgId, true);
+    },
+    [appendAssistantMessage, setStepSafe, speakAndThenListen],
+  );
+
+  const processInterviewAnswer = useCallback(
+    async (rawAnswer: string) => {
+      const text = rawAnswer.trim();
+      if (!text || handlingTurnRef.current) return;
+      handlingTurnRef.current = true;
+      stopRecognitionOnly();
+      stopSpeaking();
+
+      const lang = chatLangRef.current;
+      const v = VOICE_COPY[lang];
+      const step = currentStepRef.current;
+      const f = { ...fieldsRef.current };
+
+      setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text }]);
+      setPhaseSafe("processing");
+
+      try {
+        // 1. Live Grievance ID tracking anywhere inside the call
+        const refMatch = text.match(GRV_REF_RE);
+        if (refMatch && refMatch[1]) {
+          const ref = refMatch[1].toUpperCase();
+          try {
+            const res = await fetchPublicStatus(ref);
+            if (res.data) {
+              const statusPretty = res.data.status.replace(/_/g, " ");
+              const msgId = `t-${Date.now()}`;
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: msgId,
+                  role: "assistant",
+                  kind: "track",
+                  text: `${ref} — ${statusPretty}`,
+                  tracking: res.data!,
+                },
+              ]);
+              speakAndThenListen(CHAT_COPY[lang].trackSpoken(ref, statusPretty, res.data.department_name), msgId, true);
+              return;
+            }
+          } catch {
+            const msgId = appendAssistantMessage(CHAT_COPY[lang].trackNotFound);
+            speakAndThenListen(CHAT_COPY[lang].trackNotFound, msgId, true);
+            return;
+          }
+        }
+
+        // 2. Global voice commands
+        if (detectReset(text)) {
+          const fresh = createEmptyInterviewFields();
+          interviewIdemKeyRef.current = `voice-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+          setInterviewFields(fresh);
+          fieldsRef.current = fresh;
+          setCollectedText("");
+          setTurnCount(0);
+          setSubmittedVoiceRef(null);
+          askStepQuestion("issue", fresh);
+          return;
+        }
+        if (detectCancel(text)) {
+          callPausedRef.current = true;
+          setPhaseSafe("paused");
+          const msgId = appendAssistantMessage(v.cancelledSpoken);
+          speakAndThenListen(v.cancelledSpoken, msgId, false);
+          return;
+        }
+        if (detectRepeat(text)) {
+          askStepQuestion(step, f);
+          return;
+        }
+
+        // 3. Optional skip commands
+        if (detectSkip(text) && (step === "landmark" || step === "impact")) {
+          if (step === "landmark") f.landmark_skipped = true;
+          if (step === "impact") f.impact_skipped = true;
+          setInterviewFields(f);
+          fieldsRef.current = f;
+          const next = findNextMissingStep(f, isLoggedInRef.current);
+          askStepQuestion(next, f);
+          return;
+        }
+
+        // 4. Instant client-side spoken email parser
+        if (step === "guest_email") {
+          const candidate = parseSpokenEmail(text);
+          f.guest_email = candidate;
+          setInterviewFields(f);
+          fieldsRef.current = f;
+          if (!isValidEmail(candidate)) {
+            const retryMsg = v.invalidEmail(candidate);
+            const id = appendAssistantMessage(retryMsg);
+            speakAndThenListen(retryMsg, id, true);
+            return;
+          }
+          setGuestEmail(candidate);
+          const next = findNextMissingStep(f, isLoggedInRef.current);
+          askStepQuestion(next, f);
+          return;
+        }
+
+        // 5. Instant client-side spoken 10-digit Indian mobile parser
+        if (step === "guest_mobile") {
+          const candidate = parseSpokenMobile(text);
+          f.guest_mobile = candidate;
+          setInterviewFields(f);
+          fieldsRef.current = f;
+          if (!isValidIndianMobile(candidate)) {
+            const retryMsg = v.invalidMobile(candidate);
+            const id = appendAssistantMessage(retryMsg);
+            speakAndThenListen(retryMsg, id, true);
+            return;
+          }
+          setGuestMobile(candidate);
+          const next = findNextMissingStep(f, isLoggedInRef.current);
+          askStepQuestion(next, f);
+          return;
+        }
+
+        // 6. Final verbal declaration & submission step
+        if (step === "confirm") {
+          if (detectConfirmYes(text)) {
+            await submitInterviewGrievance(f);
+            return;
+          }
+          const editTarget = detectEditField(text);
+          if (editTarget) {
+            if (editTarget === "guest_email") f.guest_email = "";
+            if (editTarget === "guest_mobile") f.guest_mobile = "";
+            if (editTarget === "landmark") {
+              f.landmark = "";
+              f.landmark_skipped = false;
+            }
+            if (editTarget === "impact") {
+              f.impact = "";
+              f.impact_skipped = false;
+            }
+            if (editTarget === "duration") f.duration = "";
+            if (editTarget === "location") {
+              f.address = "";
+              f.taluka_code = "";
+              f.taluka_name = "";
+            }
+            if (editTarget === "issue") {
+              f.issue = "";
+              f.title = "";
+            }
+            setInterviewFields(f);
+            fieldsRef.current = f;
+            askStepQuestion(editTarget, f, v.editJumpSpoken(v.stepLabels[editTarget]));
+            return;
+          }
+          if (detectConfirmNo(text)) {
+            const id = appendAssistantMessage(v.editPrompt);
+            speakAndThenListen(v.editPrompt, id, true);
+            return;
+          }
+          const id = appendAssistantMessage(v.confirmReadout(f, isLoggedInRef.current));
+          speakAndThenListen(v.confirmReadout(f, isLoggedInRef.current), id, true);
+          return;
+        }
+
+        // 7. Civic content steps (issue, location, landmark, duration, impact) -> Backend AI extraction
+        const beforeHadLoc = Boolean(f.address || f.taluka_code);
+        const beforeHadLandmark = Boolean(f.landmark);
+        const beforeHadDuration = Boolean(f.duration);
+
+        // Apply direct field value immediately so UI feels instantaneous
+        if (step === "issue") f.issue = f.issue ? `${f.issue}. ${text}` : text;
+        if (step === "location") f.address = text;
+        if (step === "landmark") {
+          f.landmark = text;
+          f.landmark_skipped = false;
+        }
+        if (step === "duration") f.duration = text;
+        if (step === "impact") {
+          f.impact = text;
+          f.impact_skipped = false;
+        }
+
+        let injectionNote = "";
+        try {
+          const turn = await sendConversationalChatTurn({
+            message: text,
+            language: lang,
+            history: [],
+            collected_text: collectedTextRef.current,
+            turn_count: turnCountRef.current,
+            interview_mode: true,
+            current_step: step,
+            is_logged_in: isLoggedInRef.current,
+            collected_fields: {
+              issue: f.issue,
+              title: f.title,
+              category_id: f.category_id,
+              taluka_code: f.taluka_code,
+              address: f.address,
+              landmark: f.landmark,
+              duration: f.duration,
+              impact: f.impact,
+            },
+          });
+
+          if (turn.injection_blocked && turn.reply) {
+            injectionNote = turn.reply;
+          }
+          if (turn.intent === "security_blocked" && step === "issue") {
+            const id = appendAssistantMessage(turn.reply || CHAT_COPY[lang].greeting);
+            speakAndThenListen(turn.reply || CHAT_COPY[lang].greeting, id, true);
+            return;
+          }
+
+          setCollectedText(turn.collected_text || collectedTextRef.current);
+          setTurnCount(turn.turn_count || turnCountRef.current + 1);
+
+          const extracted = turn.collected_fields || {};
+          if (extracted.issue && !f.issue) f.issue = String(extracted.issue);
+          if (extracted.title) f.title = String(extracted.title);
+          if (extracted.summary) f.summary = String(extracted.summary);
+          if (extracted.category_id) f.category_id = String(extracted.category_id);
+          if (extracted.category_name) f.category_name = String(extracted.category_name);
+          if (extracted.urgency) f.urgency = String(extracted.urgency);
+          if (extracted.taluka_code) f.taluka_code = String(extracted.taluka_code);
+          if (extracted.taluka_name) f.taluka_name = String(extracted.taluka_name);
+          if (extracted.address && !f.address) f.address = String(extracted.address);
+          if (extracted.landmark && !f.landmark) f.landmark = String(extracted.landmark);
+          if (extracted.duration && !f.duration) f.duration = String(extracted.duration);
+        } catch {
+          // Graceful local continuation if backend wakes up slowly
+          setCollectedText((prev) => (prev ? `${prev}. ${text}` : text));
+        }
+
+        setInterviewFields(f);
+        fieldsRef.current = f;
+
+        // Tell the user briefly if AI auto-captured extra fields from ONE sentence!
+        const bonusCaptured: string[] = [];
+        if (step === "issue") {
+          if (!beforeHadLoc && (f.address || f.taluka_name)) bonusCaptured.push(v.stepLabels.location);
+          if (!beforeHadLandmark && f.landmark) bonusCaptured.push(v.stepLabels.landmark);
+          if (!beforeHadDuration && f.duration) bonusCaptured.push(v.stepLabels.duration);
+        }
+        const prefix = [
+          injectionNote,
+          bonusCaptured.length > 0 ? v.autoCapturedPrefix(bonusCaptured) : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+
+        const nextStep = findNextMissingStep(f, isLoggedInRef.current);
+        askStepQuestion(nextStep, f, prefix);
+      } finally {
+        handlingTurnRef.current = false;
+      }
+    },
+    [
+      appendAssistantMessage,
+      askStepQuestion,
+      setPhaseSafe,
+      speakAndThenListen,
+      stopRecognitionOnly,
+      stopSpeaking,
+      submitInterviewGrievance,
+    ],
+  );
+
+  useEffect(() => {
+    processAnswerRef.current = processInterviewAnswer;
+  }, [processInterviewAnswer]);
+
+  const handleStartLiveCall = useCallback(() => {
+    clearTimers();
+    stopRecognitionOnly();
+    stopMediaCapture();
+    stopSpeaking();
+    noSpeechRetriesRef.current = 0;
+    callPausedRef.current = false;
+    callActiveRef.current = true;
+    setCallActive(true);
+    setVoiceEnabled(true);
+    setSubmittedVoiceRef(null);
+    setSubmittedVoiceDept("");
+    setSubmittedVoiceSla(null);
+    const nextStep = findNextMissingStep(fieldsRef.current, isLoggedInRef.current);
+    askStepQuestion(nextStep, fieldsRef.current);
+  }, [askStepQuestion, clearTimers, stopMediaCapture, stopRecognitionOnly, stopSpeaking]);
+
+  const handleEndLiveCall = useCallback(() => {
+    callActiveRef.current = false;
+    callPausedRef.current = false;
+    clearTimers();
+    stopRecognitionOnly();
+    stopMediaCapture();
+    stopSpeaking();
+    setInterimTranscript("");
+    setCallActive(false);
+    setPhaseSafe("idle");
+  }, [clearTimers, setPhaseSafe, stopMediaCapture, stopRecognitionOnly, stopSpeaking]);
+
+  const handlePauseToggle = useCallback(() => {
+    if (callPhaseRef.current === "paused") {
+      callPausedRef.current = false;
+      askStepQuestion(currentStepRef.current, fieldsRef.current);
+    } else {
+      callPausedRef.current = true;
+      clearTimers();
+      stopRecognitionOnly();
+      stopMediaCapture();
+      stopSpeaking();
+      setInterimTranscript("");
+      setPhaseSafe("paused");
+    }
+  }, [askStepQuestion, clearTimers, setPhaseSafe, stopMediaCapture, stopRecognitionOnly, stopSpeaking]);
+
+  const handleInterruptAndSpeak = useCallback(() => {
+    stopSpeaking();
+    clearTimers();
+    callPausedRef.current = false;
+    startListeningTurn();
+  }, [clearTimers, startListeningTurn, stopSpeaking]);
+
+  const handleDoneSpeaking = useCallback(() => {
+    if (mediaRecRef.current && mediaRecRef.current.state !== "inactive") {
+      try {
+        mediaRecRef.current.stop();
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+    finalizeListeningCapture();
+  }, [finalizeListeningCapture]);
+
+  const handleRestartInterview = useCallback(() => {
+    clearTimers();
+    stopRecognitionOnly();
+    stopMediaCapture();
+    stopSpeaking();
+    interviewIdemKeyRef.current = `voice-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const fresh = createEmptyInterviewFields();
+    setInterviewFields(fresh);
+    fieldsRef.current = fresh;
+    setCollectedText("");
+    setTurnCount(0);
+    setSubmittedVoiceRef(null);
+    setSubmittedVoiceDept("");
+    setSubmittedVoiceSla(null);
+    noSpeechRetriesRef.current = 0;
+    callPausedRef.current = false;
+    callActiveRef.current = true;
+    setCallActive(true);
+    setVoiceEnabled(true);
+    askStepQuestion("issue", fresh);
+  }, [askStepQuestion, clearTimers, stopMediaCapture, stopRecognitionOnly, stopSpeaking]);
+
+  const handleJumpToStep = useCallback(
+    (step: InterviewStepId) => {
+      if (!callActiveRef.current) return;
+      clearTimers();
+      stopRecognitionOnly();
+      stopMediaCapture();
+      stopSpeaking();
+      callPausedRef.current = false;
+      askStepQuestion(step, fieldsRef.current);
+    },
+    [askStepQuestion, clearTimers, stopMediaCapture, stopRecognitionOnly, stopSpeaking],
+  );
+
+  const handleInterviewFieldChange = useCallback((patch: Partial<InterviewFields>) => {
+    setInterviewFields((prev) => {
+      const next = { ...prev, ...patch };
+      fieldsRef.current = next;
+      return next;
+    });
+    if (patch.guest_email !== undefined) setGuestEmail(patch.guest_email);
+    if (patch.guest_mobile !== undefined) setGuestMobile(patch.guest_mobile);
+  }, []);
 
   useEffect(() => {
     setChatLang(locale);
@@ -408,8 +1365,15 @@ export function CitizenChatPortal() {
   const handleSend = async (rawOverride?: string) => {
     const text = (rawOverride ?? input).trim();
     if (!text || busy) return;
-    stopSpeaking();
     setInput("");
+
+    // If a Live Voice Call is active, typed input seamlessly answers the current interview step!
+    if (callActiveRef.current && callPhaseRef.current !== "done") {
+      await processInterviewAnswer(text);
+      return;
+    }
+
+    stopSpeaking();
     const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: "user", text };
     setMessages((prev) => [...prev, userMsg]);
     setBusy(true);
@@ -700,6 +1664,30 @@ export function CitizenChatPortal() {
             })}
           </div>
         </div>
+
+        {/* Live Hands-Free Step-by-Step Voice Interview Studio */}
+        <LiveVoiceStudio
+          chatLang={chatLang}
+          isLoggedIn={isLoggedIn}
+          callActive={callActive}
+          callPhase={callPhase}
+          currentStep={currentStep}
+          interimTranscript={interimTranscript}
+          speechRecognitionSupported={speechSupported}
+          fields={interviewFields}
+          submittedRef={submittedVoiceRef}
+          submittedDept={submittedVoiceDept}
+          submittedSla={submittedVoiceSla}
+          onStartCall={handleStartLiveCall}
+          onEndCall={handleEndLiveCall}
+          onPauseToggle={handlePauseToggle}
+          onInterruptAndSpeak={handleInterruptAndSpeak}
+          onDoneSpeaking={handleDoneSpeaking}
+          onRestart={handleRestartInterview}
+          onConfirmSubmitClick={() => void submitInterviewGrievance(fieldsRef.current)}
+          onJumpToStep={handleJumpToStep}
+          onFieldChange={handleInterviewFieldChange}
+        />
 
         {/* Messages Feed */}
         <div className="max-h-[62vh] min-h-[400px] space-y-4 overflow-y-auto p-4 sm:min-h-[460px] sm:p-6">
