@@ -12,6 +12,8 @@ interface VoiceNoteRecorderProps {
   onDetectedLanguage?: (lang: "en" | "hi" | "mr") => void;
   /** Called with the actual recorded audio file so it can be attached & sent to officers. */
   onAudioRecorded?: (blob: Blob, filename: string) => void | Promise<void>;
+  /** Called immediately when recording starts (e.g. to stop AI TTS playback). */
+  onRecordingStart?: () => void;
   /** Compact inline mode for chat composers. */
   compact?: boolean;
 }
@@ -175,6 +177,7 @@ export function VoiceNoteRecorder({
   onTranscript,
   onDetectedLanguage,
   onAudioRecorded,
+  onRecordingStart,
   compact = false,
 }: VoiceNoteRecorderProps) {
   const { locale } = useAppUi();
@@ -422,6 +425,7 @@ export function VoiceNoteRecorder({
   const startRecording = async () => {
     if (isStartingRef.current || busy || recording) return;
     isStartingRef.current = true;
+    onRecordingStart?.();
     setNotice(null);
     capturedRef.current = "";
     lastResultIdxRef.current = -1;

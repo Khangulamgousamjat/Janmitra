@@ -20,6 +20,7 @@ from app.core.envelope import make_success_response
 from app.core.errors import AppError, ErrorCode
 from app.db.session import get_db
 from app.schemas.intake import (
+    ConversationalChatRequest,
     CreateDraftRequest,
     StructureIntakeRequest,
     SubmitGrievanceRequest,
@@ -460,6 +461,29 @@ def structure_intake(
     return make_success_response(
         data=data,
         message="Structured draft extracted (advisory — please confirm before submitting).",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
+@intake_router.post("/intake/chat")
+def conversational_chat_turn(
+    payload: ConversationalChatRequest,
+    request: Request,
+    db: DbDep,
+) -> dict[str, Any]:
+    """Multi-turn conversational AI chatbot turn (EN/HI/MR/Hinglish) for voice-enabled intake."""
+    data = intake_service.run_conversational_chat_turn(
+        db,
+        message=payload.message,
+        language=payload.language,
+        history=[{"role": h.role, "text": h.text} for h in payload.history],
+        collected_text=payload.collected_text,
+        turn_count=payload.turn_count,
+    )
+    return make_success_response(
+        data=data,
+        message="Conversational reply generated.",
         correlation_id=_cid(request),
         schema_version=get_settings().schema_version,
     )

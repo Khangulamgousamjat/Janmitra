@@ -288,6 +288,56 @@ export async function structureComplaintText(params: {
   return parsed.data as AdvisoryAnalysis;
 }
 
+export interface ChatTurnResult {
+  intent:
+    | "greeting"
+    | "small_talk"
+    | "help"
+    | "need_details"
+    | "ready_to_submit"
+    | "security_blocked";
+  reply: string;
+  language: "en" | "hi" | "mr" | "hinglish";
+  collected_text: string;
+  turn_count: number;
+  ready_to_submit: boolean;
+  analysis: AdvisoryAnalysis | null;
+  provider?: string;
+}
+
+export async function sendConversationalChatTurn(params: {
+  message: string;
+  language: "en" | "hi" | "mr" | "hinglish";
+  history: { role: "user" | "assistant"; text: string }[];
+  collected_text: string;
+  turn_count: number;
+}): Promise<ChatTurnResult> {
+  const response = await safeFetch(
+    `${webEnv.apiBaseUrl}${JANMITRA_API_PATHS.intakeChat}`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        ...(activeCsrfToken() ? { "X-CSRF-Token": activeCsrfToken()! } : {}),
+      },
+      body: JSON.stringify(params),
+    },
+    30_000,
+  );
+  const parsed = await response.json().catch(() => null);
+  if (!response.ok || !parsed || parsed.status === "error") {
+    throw new ApiClientError({
+      message: parsed?.message ?? "Could not process your message right now.",
+      statusCode: response.status,
+      errorCode: parsed?.error_code ?? "UNAVAILABLE_DEPENDENCY",
+      correlationId: parsed?.metadata?.correlation_id ?? null,
+    });
+  }
+  return parsed.data as ChatTurnResult;
+}
+
 export async function updateDraft(
   draftId: string,
   payload: Record<string, unknown>,

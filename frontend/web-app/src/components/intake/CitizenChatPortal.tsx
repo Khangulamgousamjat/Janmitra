@@ -1,8 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Bot, CheckCircle2, Send, Sparkles, User, Volume2 } from "lucide-react";
+import {
+  Bot,
+  CheckCircle2,
+  Loader2,
+  Send,
+  Sparkles,
+  Square,
+  User,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { isValidEmail, isValidIndianMobile } from "@janmitra/shared";
 import { VoiceNoteRecorder } from "@/components/intake/VoiceNoteRecorder";
 import { useAppUi } from "@/components/providers/AppUiProvider";
@@ -12,7 +22,7 @@ import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { fetchPublicStatus, type PublicTrackingPayload } from "@/lib/citizenApi";
 import {
   createDraft,
-  structureComplaintText,
+  sendConversationalChatTurn,
   submitGrievanceAtomic,
   uploadEvidenceFile,
   type AdvisoryAnalysis,
@@ -57,18 +67,28 @@ const CHAT_COPY: Record<
     structuringNote: string;
     voiceAttachedText: (count: number) => string;
     clearBtn: string;
+    voiceOn: string;
+    voiceMuted: string;
+    listenBtn: string;
+    stopVoiceBtn: string;
+    thinkingLabel: string;
+    speakingLabel: string;
+    talkGreetingBtn: string;
+    trackSpoken: (ref: string, status: string, dept: string) => string;
+    submittedSpoken: (ref: string) => string;
   }
 > = {
   en: {
     chatLanguageLabel: "Chat Language",
     greeting:
-      "Namaste! Describe your complaint in your own words (type or speak) — or paste a Grievance ID (e.g. GRV-2026-...) to track status right here.",
+      "Namaste! I am JanMitra AI. What is your grievance today? You can type or speak in your own words — or paste a Grievance ID (e.g. GRV-2026-...) to track status.",
     placeholder: "Type complaint or Grievance ID…",
     send: "Send",
     micStart: "Speak",
     micStop: "Stop",
     examples: [
-      "No water supply in Ward 5 Bhokar for 3 days",
+      "Namaste",
+      "No water supply",
       "Streetlight broken near Nanded bus stand",
     ],
     confirmHeading: "Review structured complaint before submitting",
@@ -91,17 +111,29 @@ const CHAT_COPY: Record<
     structuringNote: "I structured your complaint below. Please review and confirm to submit:",
     voiceAttachedText: (n) => `${n} voice note(s) attached — will be sent to the officer on submit`,
     clearBtn: "Clear",
+    voiceOn: "AI Voice On",
+    voiceMuted: "Muted",
+    listenBtn: "Listen",
+    stopVoiceBtn: "Stop",
+    thinkingLabel: "JanMitra is thinking…",
+    speakingLabel: "Speaking…",
+    talkGreetingBtn: "Hear AI Greeting",
+    trackSpoken: (ref, status, dept) =>
+      `Grievance ${ref} is currently ${status}, handled by ${dept}.`,
+    submittedSpoken: (ref) =>
+      `Your complaint has been registered. Your Grievance ID is ${ref}.`,
   },
   hi: {
     chatLanguageLabel: "चैट भाषा",
     greeting:
-      "नमस्ते! अपनी शिकायत अपने शब्दों में लिखें या बोलें — या स्थिति देखने के लिए अपनी शिकायत आईडी (जैसे GRV-2026-...) भेजें।",
+      "नमस्ते! मैं जनमित्र हूँ। आपकी क्या समस्या है? आप बोलकर या लिखकर बता सकते हैं — या शिकायत आईडी (जैसे GRV-2026-...) भेजकर स्थिति जान सकते हैं।",
     placeholder: "शिकायत या शिकायत आईडी लिखें…",
     send: "भेजें",
     micStart: "बोलें",
     micStop: "रोकें",
     examples: [
-      "भोकर वार्ड 5 में 3 दिनों से पानी नहीं आ रहा है",
+      "नमस्ते",
+      "पानी नहीं आ रहा है",
       "नांदेड़ बस स्टैंड के पास स्ट्रीट लाइट बंद है",
     ],
     confirmHeading: "दर्ज करने से पहले विवरण जाँचें",
@@ -124,17 +156,29 @@ const CHAT_COPY: Record<
     structuringNote: "मैंने आपकी शिकायत का सारांश तैयार किया है। कृपया जाँचकर पुष्टि करें:",
     voiceAttachedText: (n) => `${n} वॉइस नोट जोड़ा गया — सबमिट करने पर अधिकारी को भेजा जाएगा`,
     clearBtn: "हटाएँ",
+    voiceOn: "आवाज़ चालू",
+    voiceMuted: "म्यूट",
+    listenBtn: "सुनें",
+    stopVoiceBtn: "रोकें",
+    thinkingLabel: "जनमित्र सोच रहा है…",
+    speakingLabel: "बोल रहा है…",
+    talkGreetingBtn: "AI से बात सुनें",
+    trackSpoken: (ref, status, dept) =>
+      `शिकायत ${ref} की स्थिति ${status} है। यह ${dept} के पास है।`,
+    submittedSpoken: (ref) =>
+      `आपकी शिकायत दर्ज हो गई है। आपकी शिकायत आईडी है ${ref}।`,
   },
   mr: {
     chatLanguageLabel: "चॅट भाषा",
     greeting:
-      "नमस्कार! तुमची तक्रार तुमच्या शब्दांत लिहा किंवा बोला — किंवा स्थिती पाहण्यासाठी तुमचा तक्रार आयडी (उदा. GRV-2026-...) येथे टाका.",
+      "नमस्कार! मी जनमित्र आहे. तुमची तक्रार काय आहे? तुम्ही बोलून किंवा लिहून सांगू शकता — किंवा तक्रार आयडी (उदा. GRV-2026-...) टाकून स्थिती पाहू शकता.",
     placeholder: "तक्रार किंवा तक्रार आयडी लिहा…",
     send: "पाठवा",
     micStart: "बोला",
     micStop: "थांबा",
     examples: [
-      "भोकर प्रभाग ५ मध्ये ३ दिवसांपासून पाणी येत नाही",
+      "नमस्कार",
+      "पाणी येत नाही आहे",
       "नांदेड बस स्थानकाजवळ स्ट्रीटलाईट बंद आहे",
     ],
     confirmHeading: "नोंदण्यापूर्वी तयार केलेला तपशील तपासा",
@@ -157,18 +201,30 @@ const CHAT_COPY: Record<
     structuringNote: "मी तुमची तक्रार खालीलप्रमाणे व्यवस्थित केली आहे. कृपया खात्री करा:",
     voiceAttachedText: (n) => `${n} व्हॉइस नोट जोडली आहे — सबमिट केल्यावर अधिकाऱ्यांना पाठवली जाईल`,
     clearBtn: "काढा",
+    voiceOn: "आवाज सुरू",
+    voiceMuted: "म्यूट",
+    listenBtn: "ऐका",
+    stopVoiceBtn: "थांबवा",
+    thinkingLabel: "जनमित्र विचार करत आहे…",
+    speakingLabel: "बोलत आहे…",
+    talkGreetingBtn: "AI चे स्वागत ऐका",
+    trackSpoken: (ref, status, dept) =>
+      `तक्रार ${ref} ची स्थिती ${status} आहे. संबंधित विभाग ${dept} आहे.`,
+    submittedSpoken: (ref) =>
+      `तुमची तक्रार नोंदवली गेली आहे. तुमचा तक्रार आयडी आहे ${ref}.`,
   },
   hinglish: {
     chatLanguageLabel: "Chat Language",
     greeting:
-      "Namaste! Apni complaint simple Hinglish mein likhiye ya boliye — ya status track karne ke liye Grievance ID (jaise GRV-2026-...) yahan paste karo.",
+      "Namaste! Main JanMitra hoon. Aapka kya problem hai? Aap bolkar ya likhkar bata sakte ho — ya Grievance ID (jaise GRV-2026-...) bhejkar status dekh sakte ho.",
     placeholder: "Complaint ya Grievance ID likho…",
     send: "Bhejo",
     micStart: "Bolo",
     micStop: "Roko",
     examples: [
-      "Mere ward 5 Bhokar mein 3 din se paani nahi aa raha",
-      "Nanded bus stand ke paas bijli aur streetlight band hai",
+      "Namaste",
+      "Mere ghar paani nahi aa raha",
+      "Nanded bus stand ke paas streetlight band hai",
     ],
     confirmHeading: "Submit karne se pehle detail check kar lo",
     confirmBtn: "Confirm & Submit Karo",
@@ -190,6 +246,17 @@ const CHAT_COPY: Record<
     structuringNote: "Maine aapki complaint structure kar di hai. Check karke confirm karo:",
     voiceAttachedText: (n) => `${n} voice note(s) attach ho gaye — submit karne par officer ko bheje jayenge`,
     clearBtn: "Clear",
+    voiceOn: "AI Voice On",
+    voiceMuted: "Muted",
+    listenBtn: "Suno",
+    stopVoiceBtn: "Roko",
+    thinkingLabel: "JanMitra soch raha hai…",
+    speakingLabel: "Bol raha hai…",
+    talkGreetingBtn: "AI Greeting Suno",
+    trackSpoken: (ref, status, dept) =>
+      `Grievance ${ref} ka status ${status} hai, aur yeh ${dept} ke paas hai.`,
+    submittedSpoken: (ref) =>
+      `Aapki complaint register ho gayi hai. Aapka Grievance ID hai ${ref}.`,
   },
 };
 
@@ -214,6 +281,38 @@ type ChatMessage =
 
 const GRV_REF_RE = /\b(GRV-\d{4}-[A-Z0-9]{4,12})\b/i;
 
+function sanitizeForSpeech(raw: string): string {
+  return raw
+    .replace(/[→•*#_`]/g, " ")
+    .replace(/GRV-(\d{4})-([A-Z0-9]+)/gi, (_m, yr: string, tail: string) => {
+      return `GRV ${yr} ${tail.split("").join(" ")}`;
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function pickBestVoice(lang: ChatLanguage): { voice: SpeechSynthesisVoice | null; langTag: string } {
+  const targetMap: Record<ChatLanguage, string[]> = {
+    en: ["en-in", "en-gb", "en-us", "en"],
+    hi: ["hi-in", "hi"],
+    mr: ["mr-in", "mr", "hi-in", "hi"],
+    hinglish: ["hi-in", "en-in", "hi", "en"],
+  };
+  const fallbackTag = CHAT_LANG_OPTIONS.find((o) => o.code === lang)?.speechLang ?? "en-IN";
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    return { voice: null, langTag: fallbackTag };
+  }
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return { voice: null, langTag: fallbackTag };
+  for (const pref of targetMap[lang]) {
+    const exact = voices.find((v) => v.lang.toLowerCase() === pref);
+    if (exact) return { voice: exact, langTag: exact.lang };
+    const partial = voices.find((v) => v.lang.toLowerCase().startsWith(pref));
+    if (partial) return { voice: partial, langTag: partial.lang };
+  }
+  return { voice: null, langTag: fallbackTag };
+}
+
 export function CitizenChatPortal() {
   const { locale, showToast } = useAppUi();
   const [chatLang, setChatLang] = useState<ChatLanguage>(locale);
@@ -224,7 +323,55 @@ export function CitizenChatPortal() {
   ]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [collectedText, setCollectedText] = useState("");
+  const [turnCount, setTurnCount] = useState(0);
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  const stopSpeaking = useCallback(() => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore cancel race
+      }
+    }
+    setSpeakingMsgId(null);
+  }, []);
+
+  const speakText = useCallback(
+    (text: string, msgId: string, force = false) => {
+      if (!force && !voiceEnabled) return;
+      if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+      const cleaned = sanitizeForSpeech(text);
+      if (!cleaned) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(cleaned);
+        const { voice, langTag } = pickBestVoice(chatLang);
+        if (voice) utter.voice = voice;
+        utter.lang = langTag;
+        utter.rate = chatLang === "en" ? 0.98 : 0.95;
+        utter.pitch = 1.0;
+        utter.onstart = () => setSpeakingMsgId(msgId);
+        utter.onend = () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+        utter.onerror = () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+        setSpeakingMsgId(msgId);
+        window.speechSynthesis.speak(utter);
+      } catch {
+        setSpeakingMsgId(null);
+      }
+    },
+    [chatLang, voiceEnabled],
+  );
+
+  // Clean up speech on unmount
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+    };
+  }, [stopSpeaking]);
 
   // Inline confirmation form state (shared cleanly for the active draft card)
   const [guestEmail, setGuestEmail] = useState("");
@@ -247,20 +394,23 @@ export function CitizenChatPortal() {
   }, [locale]);
 
   useEffect(() => {
+    stopSpeaking();
     setMessages((prev) =>
       prev.map((m) => (m.id === "welcome" ? { ...m, text: CHAT_COPY[chatLang].greeting } : m)),
     );
-  }, [chatLang]);
+  }, [chatLang, stopSpeaking]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, busy]);
 
   const handleSend = async (rawOverride?: string) => {
     const text = (rawOverride ?? input).trim();
     if (!text || busy) return;
+    stopSpeaking();
     setInput("");
-    setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text }]);
+    const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: "user", text };
+    setMessages((prev) => [...prev, userMsg]);
     setBusy(true);
 
     try {
@@ -270,56 +420,89 @@ export function CitizenChatPortal() {
         try {
           const res = await fetchPublicStatus(ref);
           if (res.data) {
+            const statusPretty = res.data.status.replace(/_/g, " ");
+            const msgId = `t-${Date.now()}`;
             setMessages((prev) => [
               ...prev,
               {
-                id: `t-${Date.now()}`,
+                id: msgId,
                 role: "assistant",
                 kind: "track",
-                text: `${ref} — ${res.data!.status.replace(/_/g, " ")}`,
+                text: `${ref} — ${statusPretty}`,
                 tracking: res.data!,
               },
             ]);
+            speakText(c.trackSpoken(ref, statusPretty, res.data.department_name), msgId);
             return;
           }
         } catch {
+          const msgId = `e-${Date.now()}`;
           setMessages((prev) => [
             ...prev,
-            { id: `e-${Date.now()}`, role: "assistant", text: c.trackNotFound },
+            { id: msgId, role: "assistant", text: c.trackNotFound },
           ]);
+          speakText(c.trackNotFound, msgId);
           return;
         }
       }
 
-      const analysis = await structureComplaintText({
-        raw_text: text,
+      const historyPayload = messages
+        .filter((m) => m.id !== "welcome")
+        .slice(-10)
+        .map((m) => ({ role: m.role, text: m.text.slice(0, 800) }));
+
+      const turn = await sendConversationalChatTurn({
+        message: text,
         language: chatLang,
+        history: historyPayload,
+        collected_text: collectedText,
+        turn_count: turnCount,
       });
-      if (analysis) {
-        setDraftTitle(analysis.suggested_title || text.slice(0, 90));
+
+      setCollectedText(turn.collected_text || "");
+      setTurnCount(turn.turn_count || 0);
+
+      if (turn.ready_to_submit && turn.analysis) {
+        const analysis = turn.analysis;
+        const rawCombined = turn.collected_text || text;
+        setDraftTitle(analysis.suggested_title || rawCombined.slice(0, 90));
         setDraftCatId(analysis.suggested_category_id || "C001");
         setDecl1(false);
         setDecl2(false);
         setDecl3(false);
+        const msgId = `d-${Date.now()}`;
         setMessages((prev) => [
           ...prev,
           {
-            id: `d-${Date.now()}`,
+            id: msgId,
             role: "assistant",
             kind: "draft",
-            text: c.structuringNote,
+            text: turn.reply || c.structuringNote,
             analysis,
-            rawText: text,
+            rawText: rawCombined,
           },
         ]);
+        speakText(turn.reply || c.structuringNote, msgId);
+      } else {
+        const msgId = `a-${Date.now()}`;
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: msgId,
+            role: "assistant",
+            text: turn.reply,
+          },
+        ]);
+        speakText(turn.reply, msgId);
       }
     } catch (err) {
+      const errText = err instanceof Error ? err.message : "Could not process message right now.";
       setMessages((prev) => [
         ...prev,
         {
           id: `err-${Date.now()}`,
           role: "assistant",
-          text: err instanceof Error ? err.message : "Could not process message right now.",
+          text: errText,
         },
       ]);
     } finally {
@@ -405,14 +588,18 @@ export function CitizenChatPortal() {
       throw err;
     }
     const pubRef = receipt.public_reference;
+    const doneId = `done-${Date.now()}`;
+    setCollectedText("");
+    setTurnCount(0);
     setMessages((prev) => [
       ...prev.map((m) => (m.id === msgId && "kind" in m && m.kind === "draft" ? { ...m, submittedRef: pubRef } : m)),
       {
-        id: `done-${Date.now()}`,
+        id: doneId,
         role: "assistant",
         text: `${c.submittedPrefix} ${pubRef}`,
       },
     ]);
+    speakText(c.submittedSpoken(pubRef), doneId);
     showToast("success", `Submitted: ${pubRef}`);
   };
 
@@ -434,7 +621,7 @@ export function CitizenChatPortal() {
           <Sparkles className="h-4 w-4" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
           <span data-no-translate="true">{c.chatLanguageLabel}</span>
         </div>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Chat language">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Chat language">
           {CHAT_LANG_OPTIONS.map((opt) => {
             const active = chatLang === opt.code;
             return (
@@ -453,6 +640,33 @@ export function CitizenChatPortal() {
               </button>
             );
           })}
+          <button
+            type="button"
+            data-no-translate="true"
+            onClick={() => {
+              if (voiceEnabled) {
+                stopSpeaking();
+                setVoiceEnabled(false);
+              } else {
+                setVoiceEnabled(true);
+                speakText(c.greeting, "welcome", true);
+              }
+            }}
+            aria-label={voiceEnabled ? c.voiceOn : c.voiceMuted}
+            className="inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-bold transition-colors"
+            style={{
+              backgroundColor: voiceEnabled ? "var(--jm-bg-almond)" : "var(--jm-surface)",
+              borderColor: voiceEnabled ? "var(--jm-primary)" : "var(--jm-border-strong)",
+              color: voiceEnabled ? "var(--jm-primary)" : "var(--jm-text-muted)",
+            }}
+          >
+            {voiceEnabled ? (
+              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span className="hidden sm:inline">{voiceEnabled ? c.voiceOn : c.voiceMuted}</span>
+          </button>
         </div>
       </div>
 
@@ -480,6 +694,52 @@ export function CitizenChatPortal() {
               }}
             >
               <p className="leading-relaxed">{m.text}</p>
+              {m.role === "assistant" && (
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    data-no-translate="true"
+                    onClick={() => {
+                      if (speakingMsgId === m.id) {
+                        stopSpeaking();
+                      } else {
+                        speakText(m.text, m.id, true);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition-colors hover:bg-[#f4e9dc]"
+                    style={{
+                      backgroundColor:
+                        speakingMsgId === m.id ? "var(--jm-primary)" : "var(--jm-surface)",
+                      borderColor:
+                        speakingMsgId === m.id
+                          ? "var(--jm-primary)"
+                          : "var(--jm-border-subtle)",
+                      color: speakingMsgId === m.id ? "#fff" : "var(--jm-primary)",
+                    }}
+                  >
+                    {speakingMsgId === m.id ? (
+                      <>
+                        <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+                        <span>{c.stopVoiceBtn}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="h-3 w-3" aria-hidden="true" />
+                        <span>{m.id === "welcome" ? c.talkGreetingBtn : c.listenBtn}</span>
+                      </>
+                    )}
+                  </button>
+                  {speakingMsgId === m.id && (
+                    <span
+                      data-no-translate="true"
+                      className="text-[11px] font-semibold"
+                      style={{ color: "var(--jm-primary)" }}
+                    >
+                      {c.speakingLabel}
+                    </span>
+                  )}
+                </div>
+              )}
 
               {"kind" in m && m.kind === "track" && (
                 <div
@@ -637,6 +897,28 @@ export function CitizenChatPortal() {
             )}
           </div>
         ))}
+        {busy && (
+          <div className="flex items-center gap-2.5 justify-start">
+            <span
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white"
+              style={{ backgroundColor: "var(--jm-primary)" }}
+            >
+              <Bot className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div
+              data-no-translate="true"
+              className="inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-semibold"
+              style={{
+                backgroundColor: "var(--jm-bg-cream)",
+                borderColor: "var(--jm-border-subtle)",
+                color: "var(--jm-text-secondary)",
+              }}
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
+              <span>{c.thinkingLabel}</span>
+            </div>
+          </div>
+        )}
         <div ref={endRef} />
       </div>
 
@@ -687,6 +969,7 @@ export function CitizenChatPortal() {
         <VoiceNoteRecorder
           compact
           language={chatLang === "hinglish" ? "hi" : chatLang}
+          onRecordingStart={stopSpeaking}
           onTranscript={(txt) => setInput((prev) => (prev ? `${prev} ${txt}` : txt))}
           onAudioRecorded={(blob, filename) => {
             setPendingAudios((prev) => [...prev, { blob, filename }].slice(-3));

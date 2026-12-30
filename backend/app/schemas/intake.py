@@ -30,6 +30,21 @@ class StructureIntakeRequest(BaseModel):
     has_evidence: bool = False
 
 
+class ChatHistoryItem(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    text: str = Field(min_length=1, max_length=1500)
+
+
+class ConversationalChatRequest(BaseModel):
+    """Multi-turn conversational AI intake turn (EN/HI/MR/Hinglish)."""
+
+    message: str = Field(min_length=1, max_length=2500)
+    language: str = Field(default="en", pattern="^(en|hi|mr|hinglish)$")
+    history: list[ChatHistoryItem] = Field(default_factory=list, max_length=14)
+    collected_text: str = Field(default="", max_length=4000)
+    turn_count: int = Field(default=0, ge=0, le=50)
+
+
 class SubmitGrievanceRequest(BaseModel):
     draft_id: str = Field(min_length=8, max_length=64)
     title: str = Field(min_length=4, max_length=240)
