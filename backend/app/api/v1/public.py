@@ -1,10 +1,11 @@
+import time
 import uuid
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -30,6 +31,30 @@ from app.services.captcha_service import get_public_security_config
 from app.services.translate_service import translate_batch
 
 router = APIRouter(prefix="/public", tags=["public"])
+
+# Short-lived in-memory cache for nearly-static public reference data (drops 1-2s DB hits to ~0ms).
+_PUBLIC_CACHE_TTL_SECONDS = 60.0
+_PUBLIC_CACHE: dict[str, tuple[float, Any]] = {}
+
+
+def invalidate_public_ref_cache(key: str | None = None) -> None:
+    """Invalidate cached public reference payloads after admin edits."""
+    if key is None:
+        _PUBLIC_CACHE.clear()
+    else:
+        _PUBLIC_CACHE.pop(key, None)
+
+
+def _public_cache_get(key: str) -> Any | None:
+    hit = _PUBLIC_CACHE.get(key)
+    if hit is not None and hit[0] > time.monotonic():
+        return hit[1]
+    return None
+
+
+def _public_cache_set(key: str, value: Any) -> Any:
+    _PUBLIC_CACHE[key] = (time.monotonic() + _PUBLIC_CACHE_TTL_SECONDS, value)
+    return value
 
 _MOCK_ROOT = Path(__file__).resolve().parents[4] / "mock data"
 MOCK_DATA_DIR = (
@@ -159,10 +184,14 @@ def _cid(request: Request) -> str:
 
 
 @router.get("/departments")
-async def list_public_departments(request: Request) -> dict[str, Any]:
+def list_public_departments(request: Request, response: Response) -> dict[str, Any]:
     """Public directory of departments (zero private emails, phone numbers, or webhook IDs)."""
     settings = get_settings()
-    if settings.database_url:
+    response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=120"
+    cached = _public_cache_get("departments")
+    if cached is not None:
+        items, source = cached
+    elif settings.database_url:
         factory = get_session_factory()
         with factory() as db:
             rows = db.scalars(
@@ -181,9 +210,11 @@ async def list_public_departments(request: Request) -> dict[str, Any]:
                 for r in rows
             ]
             source = "database"
+        _public_cache_set("departments", (items, source))
     else:
         items = list(_cached_csv_departments())
         source = "csv_reference"
+        _public_cache_set("departments", (items, source))
 
     return make_success_response(
         data={"items": items, "total": len(items), "source": source},
@@ -194,10 +225,14 @@ async def list_public_departments(request: Request) -> dict[str, Any]:
 
 
 @router.get("/categories")
-async def list_public_categories(request: Request) -> dict[str, Any]:
+def list_public_categories(request: Request, response: Response) -> dict[str, Any]:
     """Authoritative category master (read-only public reference)."""
     settings = get_settings()
-    if settings.database_url:
+    response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=120"
+    cached = _public_cache_get("categories")
+    if cached is not None:
+        items, source = cached
+    elif settings.database_url:
         factory = get_session_factory()
         with factory() as db:
             rows = db.execute(
@@ -222,9 +257,11 @@ async def list_public_categories(request: Request) -> dict[str, Any]:
                 for cat, pol, dept_code in rows
             ]
             source = "database"
+        _public_cache_set("categories", (items, source))
     else:
         items = list(_cached_csv_categories())
         source = "csv_reference"
+        _public_cache_set("categories", (items, source))
 
     return make_success_response(
         data={"items": items, "total": len(items), "source": source},
@@ -235,11 +272,15 @@ async def list_public_categories(request: Request) -> dict[str, Any]:
 
 
 @router.get("/announcements")
-async def list_public_announcements(request: Request) -> dict[str, Any]:
+def list_public_announcements(request: Request, response: Response) -> dict[str, Any]:
     """Active scrolling ticker updates (writable ONLY by state_admin & developer_main_admin)."""
     settings = get_settings()
-    now = datetime.now(UTC)
-    if settings.database_url:
+    response.headers["Cache-Control"] = "public, max-age=15, stale-while-revalidate=60"
+    cached = _public_cache_get("announcements")
+    if cached is not None:
+        items, source = cached
+    elif settings.database_url:
+        now = datetime.now(UTC)
         factory = get_session_factory()
         with factory() as db:
             rows = db.scalars(
@@ -269,9 +310,11 @@ async def list_public_announcements(request: Request) -> dict[str, Any]:
                 for r in rows
             ]
             source = "database"
+        _public_cache_set("announcements", (items, source))
     else:
         items = DEFAULT_ANNOUNCEMENTS
         source = "demo_default"
+        _public_cache_set("announcements", (items, source))
 
     return make_success_response(
         data={"items": items, "total": len(items), "source": source},
@@ -282,10 +325,14 @@ async def list_public_announcements(request: Request) -> dict[str, Any]:
 
 
 @router.get("/portal-config")
-async def get_public_portal_config(request: Request) -> dict[str, Any]:
+def get_public_portal_config(request: Request, response: Response) -> dict[str, Any]:
     """Configurable brand assets & PM/CM leadership slots (APR-048, APR-052)."""
     settings = get_settings()
-    if settings.database_url:
+    response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=120"
+    cached = _public_cache_get("portal-config")
+    if cached is not None:
+        assets, leadership, source = cached
+    elif settings.database_url:
         factory = get_session_factory()
         with factory() as db:
             assets = [
@@ -316,10 +363,12 @@ async def get_public_portal_config(request: Request) -> dict[str, Any]:
                 ).all()
             ]
             source = "database"
+        _public_cache_set("portal-config", (assets, leadership, source))
     else:
         assets = DEFAULT_PORTAL_ASSETS
         leadership = DEFAULT_PORTAL_LEADERSHIP
         source = "demo_default"
+        _public_cache_set("portal-config", (assets, leadership, source))
 
     return make_success_response(
         data={
@@ -386,10 +435,14 @@ async def get_security_config(request: Request) -> dict[str, Any]:
 
 
 @router.get("/jurisdictions")
-async def list_public_jurisdictions(request: Request) -> dict[str, Any]:
+def list_public_jurisdictions(request: Request, response: Response) -> dict[str, Any]:
     """Hierarchical State -> District -> Taluka lookup for grievance intake forms."""
     settings = get_settings()
-    if settings.database_url:
+    response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=120"
+    cached = _public_cache_get("jurisdictions")
+    if cached is not None:
+        items, source = cached
+    elif settings.database_url:
         factory = get_session_factory()
         with factory() as db:
             rows = db.scalars(
@@ -407,6 +460,7 @@ async def list_public_jurisdictions(request: Request) -> dict[str, Any]:
                 for r in rows
             ]
             source = "database"
+        _public_cache_set("jurisdictions", (items, source))
     else:
         items = [
             {"code": "IN-MH", "name": "Maharashtra", "type": "STATE", "parent_code": None},
@@ -427,6 +481,7 @@ async def list_public_jurisdictions(request: Request) -> dict[str, Any]:
             ],
         ]
         source = "reference_default"
+        _public_cache_set("jurisdictions", (items, source))
 
     return make_success_response(
         data={"items": items, "total": len(items), "source": source},

@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, require_permissions, require_roles
+from app.api.v1.public import invalidate_public_ref_cache
 from app.core.config import get_settings
 from app.core.envelope import make_success_response
 from app.core.errors import AppError, ErrorCode
@@ -684,6 +685,7 @@ def create_announcement(
         )
     )
     db.commit()
+    invalidate_public_ref_cache("announcements")
     return make_success_response(
         data={"id": str(ann.id), "message_en": ann.message_en, "version": ann.version},
         message="Ticker announcement published.",
@@ -764,6 +766,7 @@ def update_announcement(
         )
     )
     db.commit()
+    invalidate_public_ref_cache("announcements")
     return make_success_response(
         data={"id": str(ann.id), "is_active": ann.is_active, "version": ann.version},
         message="Ticker announcement updated.",
@@ -814,6 +817,7 @@ def delete_announcement(
         )
     )
     db.commit()
+    invalidate_public_ref_cache("announcements")
     return make_success_response(
         data={"deleted": True, "id": str(aid)},
         message="Ticker announcement deleted.",

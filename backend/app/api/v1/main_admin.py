@@ -25,6 +25,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, require_permissions, require_roles
+from app.api.v1.public import invalidate_public_ref_cache
 from app.core.config import get_settings
 from app.core.envelope import make_success_response
 from app.core.errors import AppError, ErrorCode
@@ -1171,6 +1172,7 @@ def create_category_policy_version(
             error_code=ErrorCode.CONFLICT,
             status_code=409,
         ) from exc
+    invalidate_public_ref_cache("categories")
     return make_success_response(
         data={"category_id": str(cat.id), "policy_version": next_ver},
         message="New immutable category policy version created.",
@@ -1225,6 +1227,7 @@ def update_portal_asset(
         )
     )
     db.commit()
+    invalidate_public_ref_cache("portal-config")
     return make_success_response(
         data={"asset_key": asset.asset_key, "asset_path": asset.asset_path},
         message="Portal asset updated.",
@@ -1289,6 +1292,7 @@ def update_portal_leadership(
         )
     )
     db.commit()
+    invalidate_public_ref_cache("portal-config")
     return make_success_response(
         data={"slot_key": ld.slot_key, "leader_name": ld.leader_name},
         message="Leadership card updated.",
