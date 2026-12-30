@@ -83,12 +83,6 @@ export function FooterBar() {
           </div>
 
           <nav aria-label="Footer links" className="flex flex-wrap gap-x-5 gap-y-2">
-            <Link
-              href="/traces"
-              className="font-medium opacity-90 underline-offset-4 hover:underline hover:opacity-100"
-            >
-              Live Traces
-            </Link>
             {c.links.map((link) => (
               <button
                 key={link.key}

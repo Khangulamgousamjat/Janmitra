@@ -4,7 +4,6 @@ import {
   ImageBackground,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -13,6 +12,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { sanitizeGrievanceId, type PolicyKey } from "@janmitra/shared";
 import {
@@ -127,7 +127,7 @@ export function WelcomeScreen({
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bgCream }]}>
+    <SafeAreaView edges={["top", "bottom"]} style={[styles.safe, { backgroundColor: colors.bgCream }]}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.surface} />
       <AshokaChakraBackdrop size={360} opacity={0.055} />
 
@@ -562,28 +562,6 @@ export function WelcomeScreen({
             <ActionButton variant="outline" showArrow onPress={() => onOpenTrack()}>
               {copy.trackCta}
             </ActionButton>
-          </View>
-
-          {/* Public Redacted AI Transparency Traces Link (Zero Login / Zero PII) */}
-          <View style={[styles.tracesBar, { borderColor: colors.borderSubtle }]}>
-            <Text
-              style={[
-                styles.tracesText,
-                { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") },
-              ]}
-            >
-              {copy.liveTracesLabel}
-            </Text>
-            <Pressable onPress={onOpenLiveTraces} hitSlop={8}>
-              <Text
-                style={[
-                  styles.tracesLink,
-                  { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") },
-                ]}
-              >
-                {copy.liveTracesLink}
-              </Text>
-            </Pressable>
           </View>
         </View>
 

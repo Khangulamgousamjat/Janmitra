@@ -149,7 +149,7 @@ export function AgenticTracePipelineView({
               }}
             >
               <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Copy Public Trace Link</span>
+              <span>Copy Trace Link</span>
             </button>
           )}
         </div>
@@ -206,18 +206,14 @@ export function AgenticTracePipelineView({
             </span>
           </div>
 
-          <ol
-            className={`mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 ${
-              compact ? "xl:grid-cols-3" : "lg:grid-cols-3 2xl:grid-cols-5"
-            }`}
-          >
+          <ol className="mt-3 grid grid-cols-1 gap-3">
             {stages.map((st) => {
               const isGateBlocked =
                 st.key === "POLICY_GATE" && st.summary.toUpperCase().includes("REJECTED");
               return (
                 <li
                   key={st.key}
-                  className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border p-3.5 text-xs"
+                  className="flex min-w-0 flex-col gap-3 rounded-xl border p-4 text-xs sm:flex-row sm:items-start"
                   style={{
                     backgroundColor: "var(--jm-bg-cream)",
                     borderColor: isGateBlocked
@@ -225,10 +221,10 @@ export function AgenticTracePipelineView({
                       : "var(--jm-border-subtle)",
                   }}
                 >
-                  <div className="min-w-0 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-2 sm:w-48 sm:flex-col sm:items-start sm:gap-1.5">
+                    <div className="flex items-center gap-2">
                       <span
-                        className="tabular-nums inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-extrabold text-white"
+                        className="tabular-nums inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold text-white"
                         style={{
                           backgroundColor: isGateBlocked
                             ? "var(--jm-status-danger)"
@@ -238,7 +234,7 @@ export function AgenticTracePipelineView({
                         {st.stage}
                       </span>
                       <span
-                        className="max-w-full truncate rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                        className="rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
                         style={{
                           borderColor: isGateBlocked
                             ? "var(--jm-status-danger-border)"
@@ -256,31 +252,38 @@ export function AgenticTracePipelineView({
                       </span>
                     </div>
                     <p
-                      className="break-words font-bold leading-snug"
+                      className="break-words text-[13px] font-bold leading-snug"
                       style={{ color: "var(--jm-text-primary)" }}
                     >
                       {st.title}
                     </p>
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-2 border-t pt-2.5 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0" style={{ borderColor: "var(--jm-border-subtle)" }}>
                     <p
-                      className="break-words leading-relaxed"
+                      className="break-words text-xs leading-relaxed"
                       style={{ color: "var(--jm-text-secondary)" }}
                     >
                       {st.summary}
                     </p>
+                    {st.details.length > 0 && (
+                      <ul className="flex flex-wrap gap-1.5 text-[11px]">
+                        {st.details.slice(0, 6).map((d, dIdx) => (
+                          <li
+                            key={dIdx}
+                            className="max-w-full break-words rounded-lg border px-2.5 py-1"
+                            style={{
+                              backgroundColor: "var(--jm-surface)",
+                              borderColor: "var(--jm-border-subtle)",
+                              color: "var(--jm-text-muted)",
+                            }}
+                          >
+                            {d}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
-                  <ul
-                    className="mt-2 min-w-0 space-y-0.5 border-t pt-2 text-[11px]"
-                    style={{
-                      borderColor: "var(--jm-border-subtle)",
-                      color: "var(--jm-text-muted)",
-                    }}
-                  >
-                    {st.details.slice(0, 4).map((d, dIdx) => (
-                      <li key={dIdx} className="break-all" title={d}>
-                        {d}
-                      </li>
-                    ))}
-                  </ul>
                 </li>
               );
             })}

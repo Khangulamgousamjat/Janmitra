@@ -2,32 +2,42 @@ import React from "react";
 import {
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
   useWindowDimensions,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useAppTheme } from "@/theme";
 
 interface FormScreenContainerProps {
   header?: React.ReactNode;
   footer: React.ReactNode;
   children: React.ReactNode;
+  /** Set true when an outer AppTopHeader already handles the top status bar inset. */
+  hasTopHeader?: boolean;
 }
 
 /**
  * Form wrapper with scrollable body (keyboardShouldPersistTaps="handled")
  * and pinned opaque bottom action bar above OS safe area.
  */
-export function FormScreenContainer({ header, footer, children }: FormScreenContainerProps) {
+export function FormScreenContainer({
+  header,
+  footer,
+  children,
+  hasTopHeader = false,
+}: FormScreenContainerProps) {
   const { colors } = useAppTheme();
   const { width } = useWindowDimensions();
   const isTablet = width >= 768;
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bgCream }]}>
+    <SafeAreaView
+      edges={hasTopHeader ? ["bottom"] : ["top", "bottom"]}
+      style={[styles.safe, { backgroundColor: colors.bgCream }]}
+    >
       <StatusBar barStyle="dark-content" backgroundColor={colors.surface} />
       {header}
       <KeyboardAvoidingView

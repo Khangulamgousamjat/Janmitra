@@ -10,9 +10,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.pipeline import get_agent_run_detail, redact_trace_for_public
+from app.api.deps import AuthContext, require_roles
 from app.core.config import get_settings
 from app.core.envelope import make_success_response
 from app.core.errors import AppError, ErrorCode
+from app.db.enums import RoleCode
 from app.db.seed.csv_loader import NANDED_TALUKAS, load_categories_csv, load_departments_csv
 from app.db.session import get_db, get_session_factory
 from app.models.ai import AiRun
@@ -434,9 +436,19 @@ async def list_public_jurisdictions(request: Request) -> dict[str, Any]:
 def list_public_agent_traces(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
+    _ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_roles(
+                RoleCode.DISTRICT_MUNICIPAL_ADMIN,
+                RoleCode.STATE_ADMIN,
+                RoleCode.DEVELOPER_MAIN_ADMIN,
+            )
+        ),
+    ],
     limit: Annotated[int, Query(ge=1, le=30)] = 15,
 ) -> dict[str, Any]:
-    """Public, read-only, zero-PII Live Agentic Trace Dashboard feed for evaluation."""
+    """Staff-only read-only AI trace feed (hidden from public and citizen accounts)."""
     settings = get_settings()
     items: list[dict[str, Any]] = []
     rows = db.scalars(select(AiRun).order_by(AiRun.started_at.desc()).limit(limit)).all()
@@ -477,10 +489,10 @@ def list_public_agent_traces(
                 else "Observability not configured"
             ),
             "privacy_policy": (
-                "Zero citizen PII exposed. Sensitive and identity-hidden case text is redacted."
+                "Authorised staff view. Sensitive and identity-hidden case text remains redacted."
             ),
         },
-        message="Public agent traces loaded (zero PII).",
+        message="Staff agent traces loaded.",
         correlation_id=_cid(request),
         schema_version=settings.schema_version,
     )
@@ -491,8 +503,18 @@ def get_public_agent_trace(
     run_id: str,
     request: Request,
     db: Annotated[Session, Depends(get_db)],
+    _ctx: Annotated[
+        AuthContext,
+        Depends(
+            require_roles(
+                RoleCode.DISTRICT_MUNICIPAL_ADMIN,
+                RoleCode.STATE_ADMIN,
+                RoleCode.DEVELOPER_MAIN_ADMIN,
+            )
+        ),
+    ],
 ) -> dict[str, Any]:
-    """Public, read-only, zero-PII full 5-stage pipeline & handoff trace detail."""
+    """Staff-only read-only 5-stage pipeline & handoff trace detail."""
     settings = get_settings()
     try:
         parsed_id = uuid.UUID(run_id)
@@ -513,7 +535,7 @@ def get_public_agent_trace(
     safe_detail = redact_trace_for_public(detail)
     return make_success_response(
         data=safe_detail,
-        message="Public redacted agent trace loaded.",
+        message="Staff redacted agent trace loaded.",
         correlation_id=_cid(request),
         schema_version=settings.schema_version,
     )

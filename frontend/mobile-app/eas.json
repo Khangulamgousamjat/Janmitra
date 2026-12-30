@@ -17,7 +17,8 @@
       },
       "env": {
         "EXPO_PUBLIC_API_BASE_URL": "https://janmitra-gzz8.onrender.com",
-        "EXPO_PUBLIC_APP_PROFILE": "hackfusion_demo"
+        "EXPO_PUBLIC_APP_PROFILE": "hackfusion_demo",
+        "EXPO_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAAHCoD0AJIhEQ4XIi"
       }
     },
     "production": {
@@ -26,7 +27,8 @@
       },
       "env": {
         "EXPO_PUBLIC_API_BASE_URL": "https://janmitra-gzz8.onrender.com",
-        "EXPO_PUBLIC_APP_PROFILE": "production"
+        "EXPO_PUBLIC_APP_PROFILE": "production",
+        "EXPO_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAAHCoD0AJIhEQ4XIi"
       }
     }
   }

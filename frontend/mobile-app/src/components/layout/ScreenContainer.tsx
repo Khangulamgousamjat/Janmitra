@@ -2,7 +2,6 @@ import React from "react";
 import {
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -10,6 +9,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { AshokaChakraBackdrop } from "@/components/brand/AshokaChakraBackdrop";
 import { useAppTheme } from "@/theme";
 
@@ -47,7 +47,10 @@ export function ScreenContainer({
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bgCream }]}>
+    <SafeAreaView
+      edges={["bottom"]}
+      style={[styles.safe, { backgroundColor: colors.bgCream }]}
+    >
       <StatusBar barStyle="dark-content" backgroundColor={colors.surface} />
       {showBackdrop && <AshokaChakraBackdrop />}
       <KeyboardAvoidingView

@@ -94,7 +94,7 @@ export async function apiRequest<T>(
     locale = "en",
     skipIdleRefresh = false,
     signal,
-    timeoutMs = 45_000,
+    timeoutMs = 60_000,
     skipAuth = false,
     requireNetwork = method !== "GET",
     onSlow,

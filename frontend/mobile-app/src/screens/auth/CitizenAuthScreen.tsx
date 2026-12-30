@@ -122,7 +122,13 @@ export function CitizenAuthScreen({
           err.data && typeof err.data === "object" && "retry_after_seconds" in err.data
             ? Number((err.data as { retry_after_seconds?: unknown }).retry_after_seconds)
             : NaN;
-        setLockoutSeconds(Number.isFinite(dataRetry) && dataRetry > 0 ? Math.ceil(dataRetry) : 300);
+        setLockoutSeconds(
+          err.retryAfterSeconds && err.retryAfterSeconds > 0
+            ? err.retryAfterSeconds
+            : Number.isFinite(dataRetry) && dataRetry > 0
+              ? Math.ceil(dataRetry)
+              : 120,
+        );
       }
       if (err instanceof MobileApiError && err.statusCode === 403 && err.data && typeof err.data === "object") {
         const d = err.data as { verification_required?: boolean; email_masked?: string };
@@ -399,7 +405,7 @@ export function CitizenAuthScreen({
                     textContentType="name"
                     placeholder={fullNamePh}
                     placeholderTextColor={colors.textMuted}
-                    style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}
+                    style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}
                   />
                 </View>
 
@@ -414,7 +420,7 @@ export function CitizenAuthScreen({
                     textContentType="telephoneNumber"
                     placeholder="9876543210"
                     placeholderTextColor={colors.textMuted}
-                    style={[styles.input, tabularNums, { borderColor: colors.borderStrong, color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}
+                    style={[styles.input, tabularNums, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}
                   />
                 </View>
 
@@ -431,7 +437,7 @@ export function CitizenAuthScreen({
                     textContentType="emailAddress"
                     placeholder="you@example.com"
                     placeholderTextColor={colors.textMuted}
-                    style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}
+                    style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}
                   />
                 </View>
 
@@ -475,6 +481,7 @@ export function CitizenAuthScreen({
           <OtpCodeInput
             maskedEmail={maskedEmail}
             initialCooldown={cooldown}
+            lockoutSeconds={lockoutSeconds}
             submitLabel="Verify Email"
             error={error}
             onSubmit={async (otp) => {
@@ -486,13 +493,23 @@ export function CitizenAuthScreen({
                 setTab("login");
                 setStep("form");
               } catch (err) {
+                if (err instanceof MobileApiError && err.statusCode === 423) {
+                  setLockoutSeconds(err.retryAfterSeconds || 120);
+                }
                 setError(err instanceof Error ? err.message : "Invalid verification code.");
                 throw err;
               }
             }}
             onResend={async () => {
-              const res = await authService.resendOtp({ email: pendingEmail, purpose: "SIGNUP" });
-              return res.data?.resend_cooldown_seconds ?? 60;
+              try {
+                const res = await authService.resendOtp({ email: pendingEmail, purpose: "SIGNUP" });
+                return res.data?.resend_cooldown_seconds ?? 60;
+              } catch (err) {
+                if (err instanceof MobileApiError && err.statusCode === 423) {
+                  setLockoutSeconds(err.retryAfterSeconds || 120);
+                }
+                throw err;
+              }
             }}
           />
         )}
@@ -507,7 +524,7 @@ export function CitizenAuthScreen({
               onChangeText={setOnboardName}
               placeholder={fullNamePh}
               placeholderTextColor={colors.textMuted}
-              style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+              style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
             />
             <TextInput
               value={onboardMobile}
@@ -515,7 +532,7 @@ export function CitizenAuthScreen({
               keyboardType="phone-pad"
               placeholder="9876543210"
               placeholderTextColor={colors.textMuted}
-              style={[styles.input, tabularNums, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+              style={[styles.input, tabularNums, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
             />
             {error ? (
               <Text style={[styles.alertText, { color: colors.statusDanger, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>

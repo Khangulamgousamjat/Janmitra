@@ -1,5 +1,5 @@
 import { JANMITRA_API_PATHS } from "@janmitra/shared";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import type { TickerAnnouncement } from "@/components/brand/UpdatesTickerBar";
 
 export interface PublicDepartment {
@@ -42,20 +42,11 @@ interface RawAnnouncement {
   link_url?: string | null;
 }
 
-export async function fetchPublicDepartments(): Promise<PublicDepartment[]> {
-  const res = await apiRequest<{ items: PublicDepartment[]; total: number; source: string }>(
-    JANMITRA_API_PATHS.publicDepartments,
-    { timeoutMs: 45_000 },
-  );
-  return res.data?.items ?? [];
-}
+const PUBLIC_CACHE_TTL_MS = 300_000;
+const PUBLIC_TIMEOUT_MS = 12_000;
 
-export async function fetchPublicAnnouncements(): Promise<TickerAnnouncement[]> {
-  const res = await apiRequest<{ items: RawAnnouncement[]; total: number }>(
-    JANMITRA_API_PATHS.publicAnnouncements,
-    { timeoutMs: 45_000 },
-  );
-  return (res.data?.items ?? []).map((item) => ({
+function mapAnnouncements(items: RawAnnouncement[] | undefined): TickerAnnouncement[] {
+  return (items ?? []).map((item) => ({
     id: item.id,
     messageEn: item.message_en,
     messageHi: item.message_hi,
@@ -64,9 +55,47 @@ export async function fetchPublicAnnouncements(): Promise<TickerAnnouncement[]> 
   }));
 }
 
-export async function fetchPublicPortalConfig(): Promise<PortalConfigPayload | null> {
+export function peekCachedPublicDepartments(): PublicDepartment[] | null {
+  const cached = peekApiCache<{ items: PublicDepartment[]; total: number; source: string }>(
+    JANMITRA_API_PATHS.publicDepartments,
+  );
+  return cached?.data?.items ?? null;
+}
+
+export function peekCachedPublicAnnouncements(): TickerAnnouncement[] | null {
+  const cached = peekApiCache<{ items: RawAnnouncement[]; total: number }>(
+    JANMITRA_API_PATHS.publicAnnouncements,
+  );
+  return cached?.data?.items?.length ? mapAnnouncements(cached.data.items) : null;
+}
+
+export function peekCachedPublicPortalConfig(): PortalConfigPayload | null {
+  return peekApiCache<PortalConfigPayload>("/api/v1/public/portal-config")?.data ?? null;
+}
+
+export async function fetchPublicDepartments(signal?: AbortSignal): Promise<PublicDepartment[]> {
+  const res = await apiRequest<{ items: PublicDepartment[]; total: number; source: string }>(
+    JANMITRA_API_PATHS.publicDepartments,
+    { timeoutMs: PUBLIC_TIMEOUT_MS, cacheTtlMs: PUBLIC_CACHE_TTL_MS, signal },
+  );
+  return res.data?.items ?? [];
+}
+
+export async function fetchPublicAnnouncements(signal?: AbortSignal): Promise<TickerAnnouncement[]> {
+  const res = await apiRequest<{ items: RawAnnouncement[]; total: number }>(
+    JANMITRA_API_PATHS.publicAnnouncements,
+    { timeoutMs: PUBLIC_TIMEOUT_MS, cacheTtlMs: PUBLIC_CACHE_TTL_MS, signal },
+  );
+  return mapAnnouncements(res.data?.items);
+}
+
+export async function fetchPublicPortalConfig(
+  signal?: AbortSignal,
+): Promise<PortalConfigPayload | null> {
   const res = await apiRequest<PortalConfigPayload>("/api/v1/public/portal-config", {
-    timeoutMs: 45_000,
+    timeoutMs: PUBLIC_TIMEOUT_MS,
+    cacheTtlMs: PUBLIC_CACHE_TTL_MS,
+    signal,
   });
   return res.data;
 }

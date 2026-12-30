@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, SafeAreaView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { Elevations, Radii, resolveFont, Timings, useAppTheme } from "@/theme";
 
@@ -82,7 +83,7 @@ export function BrandToastHost() {
   if (toasts.length === 0) return null;
 
   return (
-    <SafeAreaView pointerEvents="box-none" style={styles.host}>
+    <SafeAreaView edges={["bottom"]} pointerEvents="box-none" style={styles.host}>
       <View pointerEvents="box-none" style={styles.stack}>
         {toasts.map((item) => {
           const isDanger = item.tone === "error" || item.tone === "offline";

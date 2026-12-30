@@ -88,12 +88,15 @@ export function AppUiProvider({ children }: { children: ReactNode }) {
       }
     });
 
-    // Silently hydrate SiteHeader session preview (Dashboard vs Sign In) without resetting staff idle clock.
-    void fetchMe({ skipIdleRefresh: true }).catch(() => {
-      // Unauthenticated visitors and offline sessions stay cleanly signed out.
-    });
+    // Defer silent session hydration slightly so initial page buttons & navigation respond instantaneously.
+    const hydrateTimer = window.setTimeout(() => {
+      void fetchMe({ skipIdleRefresh: true }).catch(() => {
+        // Unauthenticated visitors and offline sessions stay cleanly signed out.
+      });
+    }, 250);
 
     return () => {
+      window.clearTimeout(hydrateTimer);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       unsubLogout();

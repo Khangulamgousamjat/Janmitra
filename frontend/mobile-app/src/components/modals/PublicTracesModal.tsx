@@ -4,12 +4,12 @@ import {
   Linking,
   Modal,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { ActionButton } from "@/components/inputs/ActionButton";
 import { CopyableIdPill } from "@/components/inputs/CopyableIdPill";
@@ -83,7 +83,7 @@ export function PublicTracesModal({ visible, onClose }: PublicTracesModalProps) 
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.safe, { backgroundColor: colors.bgCream }]}>
+      <SafeAreaView edges={["top", "bottom"]} style={[styles.safe, { backgroundColor: colors.bgCream }]}>
         <View
           style={[
             styles.header,

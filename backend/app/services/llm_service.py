@@ -305,9 +305,21 @@ def emit_langfuse_trace(
         return False
 
     base = settings.langfuse_host.rstrip("/")
+    # Guard against accidental /project/... suffix in LANGFUSE_HOST env var.
+    if "/project/" in base:
+        base = base.split("/project/", 1)[0].rstrip("/")
     auth_raw = f"{settings.langfuse_public_key}:{settings.langfuse_secret_key}".encode()
     auth_hdr = "Basic " + base64.b64encode(auth_raw).decode("ascii")
-    now_iso = datetime.now(UTC).isoformat()
+
+    def _iso_z(val: Any, fallback: str) -> str:
+        s = str(val or fallback).strip()
+        if not s:
+            return fallback
+        if s.endswith("+00:00"):
+            return s[:-6] + "Z"
+        return s
+
+    now_iso = datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
     batch: list[dict[str, Any]] = [
         {
@@ -332,8 +344,8 @@ def emit_langfuse_trace(
             "id": span_id,
             "traceId": trace_id,
             "name": str(span.get("name") or "agent_step"),
-            "startTime": span.get("start_time") or now_iso,
-            "endTime": span.get("end_time") or now_iso,
+            "startTime": _iso_z(span.get("start_time"), now_iso),
+            "endTime": _iso_z(span.get("end_time"), now_iso),
             "input": span.get("input") or {},
             "output": span.get("output") or {},
             "metadata": span.get("metadata") or {},
@@ -356,8 +368,8 @@ def emit_langfuse_trace(
             "traceId": trace_id,
             "name": str(generation.get("name") or "llm_structured_classification"),
             "model": str(generation.get("model") or "rule-engine-v1"),
-            "startTime": generation.get("start_time") or now_iso,
-            "endTime": generation.get("end_time") or now_iso,
+            "startTime": _iso_z(generation.get("start_time"), now_iso),
+            "endTime": _iso_z(generation.get("end_time"), now_iso),
             "input": generation.get("input") or {},
             "output": generation.get("output") or {},
             "metadata": generation.get("metadata") or {},
@@ -386,8 +398,44 @@ def emit_langfuse_trace(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=6) as resp:  # noqa: S310
-            return 200 <= resp.status < 300
-    except (OSError, urllib.error.HTTPError) as exc:
-        logger.warning("langfuse_emit_skipped error=%s", type(exc).__name__)
+        with urllib.request.urlopen(req, timeout=8) as resp:  # noqa: S310
+            raw_body = resp.read().decode("utf-8", errors="ignore")
+            if not (200 <= resp.status < 300):
+                logger.warning(
+                    "langfuse_emit_rejected status=%s body=%s",
+                    resp.status,
+                    raw_body[:300],
+                )
+                return False
+            try:
+                parsed = json.loads(raw_body) if raw_body else {}
+            except ValueError:
+                parsed = {}
+            errors = parsed.get("errors") if isinstance(parsed, dict) else None
+            successes = parsed.get("successes") if isinstance(parsed, dict) else None
+            if errors:
+                logger.warning(
+                    "langfuse_emit_partial_errors status=%s ok=%s err_count=%s first=%s",
+                    resp.status,
+                    len(successes or []),
+                    len(errors),
+                    str(errors[0])[:250],
+                )
+                return bool(successes)
+            return True
+    except urllib.error.HTTPError as exc:
+        err_body = ""
+        try:
+            err_body = exc.read().decode("utf-8", errors="ignore")[:300]
+        except OSError:
+            pass
+        logger.warning(
+            "langfuse_emit_http_error status=%s host=%s body=%s",
+            exc.code,
+            base,
+            err_body,
+        )
+        return False
+    except OSError as exc:
+        logger.warning("langfuse_emit_skipped host=%s error=%s", base, type(exc).__name__)
         return False

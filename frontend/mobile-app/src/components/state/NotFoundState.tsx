@@ -1,5 +1,6 @@
 import React from "react";
-import { SafeAreaView, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { AshokaChakraBackdrop } from "@/components/brand/AshokaChakraBackdrop";
 import { JanMitraLogo } from "@/components/brand/JanMitraLogo";
@@ -27,7 +28,7 @@ export function NotFoundState({
   const { colors, fontsLoaded } = useAppTheme();
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bgCream }]}>
+    <SafeAreaView edges={["top", "bottom"]} style={[styles.safe, { backgroundColor: colors.bgCream }]}>
       <AshokaChakraBackdrop size={340} opacity={0.055} />
       <View style={styles.center}>
         <View

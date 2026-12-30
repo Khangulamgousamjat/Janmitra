@@ -36,6 +36,7 @@ export function EvidencePickerNative({
   const imgCount = items.filter((i) => i.file_kind === "IMAGE").length;
   const vidCount = items.filter((i) => i.file_kind === "VIDEO").length;
   const pdfCount = items.filter((i) => i.file_kind === "PDF").length;
+  const audioCount = items.filter((i) => i.file_kind === "AUDIO").length;
 
   const uploadSafe = async (file: UploadableFile) => {
     setBusy(true);
@@ -128,6 +129,7 @@ export function EvidencePickerNative({
         </Text>
         <Text style={[styles.counters, tabularNums, { color: colors.textMuted, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
           Images: {imgCount}/{EVIDENCE_LIMITS.maxImages} · Videos: {vidCount}/{EVIDENCE_LIMITS.maxVideos} · PDFs: {pdfCount}/{EVIDENCE_LIMITS.maxPdfs}
+          {audioCount > 0 ? ` · Voice: ${audioCount}` : ""}
         </Text>
       </View>
 

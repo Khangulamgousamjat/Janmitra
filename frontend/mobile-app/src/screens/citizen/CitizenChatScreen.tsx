@@ -1,14 +1,16 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import {
   isValidEmail,
@@ -24,7 +26,7 @@ import {
   VoiceRecorderNative,
 } from "@/components";
 import { citizenService, type PublicTrackingPayload } from "@/services/citizenService";
-import { intakeService, type AdvisoryAnalysis } from "@/services/intakeService";
+import { intakeService, type AdvisoryAnalysis, type UploadableFile } from "@/services/intakeService";
 import { Radii, resolveFont, tabularNums, useAppTheme } from "@/theme";
 
 type ChatLanguage = LocaleCode | "hinglish";
@@ -198,6 +200,7 @@ export function CitizenChatScreen({
   const [declAccuracy, setDeclAccuracy] = useState(false);
   const [declEvidence, setDeclEvidence] = useState(false);
   const [declConsequences, setDeclConsequences] = useState(false);
+  const lastAudioRef = useRef<UploadableFile | null>(null);
   const scrollRef = useRef<ScrollView>(null);
 
   useEffect(() => {
@@ -318,6 +321,14 @@ export function CitizenChatScreen({
         throw new Error("Could not initialize complaint draft.");
       }
 
+      if (lastAudioRef.current) {
+        await intakeService
+          .uploadEvidence(draftData.id, lastAudioRef.current, isGuest ? draftData.guest_draft_token : null)
+          .catch(() => {
+            // Keep submission flowing even if optional voice note upload fails.
+          });
+      }
+
       const receipt = await intakeService.submitGrievanceAtomic({
         idempotencyKey: `mchat-${Date.now()}-${Math.random().toString(16).slice(2)}`,
         guestDraftToken: isGuest ? draftData.guest_draft_token : null,
@@ -339,6 +350,7 @@ export function CitizenChatScreen({
         },
       });
       const ref = receipt.public_reference;
+      lastAudioRef.current = null;
       setEntries((prev) => [
         ...prev.map((e) =>
           e.id === entryId && "kind" in e && e.kind === "draft" ? { ...e, submittedRef: ref } : e,
@@ -356,7 +368,11 @@ export function CitizenChatScreen({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.safe, { backgroundColor: colors.bgCream }]}>
+      <SafeAreaView edges={["top", "bottom"]} style={[styles.safe, { backgroundColor: colors.bgCream }]}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
         <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.borderSubtle }]}>
           <View>
             <Text style={[styles.title, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeExtraBold") }]}>
@@ -540,7 +556,14 @@ export function CitizenChatScreen({
 
         <View style={[styles.composerWrap, { backgroundColor: colors.surface, borderTopColor: colors.borderSubtle }]}>
           <VoiceRecorderNative
+            compact
             language={chatLang === "hinglish" ? "hi" : chatLang}
+            onAudioRecorded={async (file) => {
+              lastAudioRef.current = file;
+            }}
+            onAudioRemoved={() => {
+              lastAudioRef.current = null;
+            }}
             onTranscript={(txt: string) => setInput((prev) => (prev ? `${prev} ${txt}` : txt))}
           />
           <View style={styles.composerRow}>
@@ -549,13 +572,14 @@ export function CitizenChatScreen({
               onChangeText={setInput}
               placeholder={c.placeholder}
               placeholderTextColor={colors.textMuted}
-              style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+              style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
             />
             <ActionButton size="sm" isLoading={busy} onAction={() => handleSend()}>
               {c.sendBtn}
             </ActionButton>
           </View>
         </View>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
   );

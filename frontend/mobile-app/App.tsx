@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { AuthUser } from "@janmitra/shared";
 import {
   ActiveSessionsModal,
@@ -9,7 +10,6 @@ import {
   ChangePasswordModal,
   DeleteAccountOtpModal,
   LanguageShutterButton,
-  PublicTracesModal,
   SessionExpiredDialog,
   ToastProvider,
   useToast,
@@ -55,7 +55,6 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [guestChatOpen, setGuestChatOpen] = useState(false);
-  const [tracesOpen, setTracesOpen] = useState(false);
 
   const rejectIfNonCitizen = useCallback(
     (candidate: AuthUser): boolean => {
@@ -135,10 +134,9 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
   });
 
   useAndroidBackHandler({
-    hasSheetOpen: guestChatOpen || tracesOpen,
+    hasSheetOpen: guestChatOpen,
     onCloseSheet: () => {
       setGuestChatOpen(false);
-      setTracesOpen(false);
     },
     hasModalOpen: pwdOpen || sessionsOpen || deleteOpen,
     onCloseModal: () => {
@@ -191,7 +189,7 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
         <WelcomeScreen
           onOpenCitizenLogin={() => setRoute("citizen")}
           onOpenGuestChat={() => setGuestChatOpen(true)}
-          onOpenLiveTraces={() => setTracesOpen(true)}
+          onOpenLiveTraces={() => {}}
           onOpenGuestSubmit={(q) => {
             setPrefillTitle(q ?? "");
             setRoute("guest-intake");
@@ -236,7 +234,7 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
               onOpenChangePassword={() => setPwdOpen(true)}
               onOpenSessions={() => setSessionsOpen(true)}
               onOpenDeleteAccount={() => setDeleteOpen(true)}
-              onOpenLiveTraces={() => setTracesOpen(true)}
+              onOpenLiveTraces={() => {}}
               onSignOut={handleSignOut}
             />
           )}
@@ -248,7 +246,6 @@ function AppShell({ initialUser }: { initialUser: AuthUser | null }) {
         user={null}
         onClose={() => setGuestChatOpen(false)}
       />
-      <PublicTracesModal visible={tracesOpen} onClose={() => setTracesOpen(false)} />
 
       <ChangePasswordModal visible={pwdOpen} user={user} onClose={() => setPwdOpen(false)} />
       <ActiveSessionsModal visible={sessionsOpen} onClose={() => setSessionsOpen(false)} />
@@ -302,15 +299,17 @@ export default function App() {
   const bootReady = fontsReady && authReady;
 
   return (
-    <AppThemeProvider fontsLoaded={fontsLoaded}>
-      <ToastProvider>
-        {bootReady ? (
-          <AppShell initialUser={initialUser} />
-        ) : (
-          <BrandedTransitionLoader variant="splash" message="Preparing JanMitra…" />
-        )}
-      </ToastProvider>
-    </AppThemeProvider>
+    <SafeAreaProvider>
+      <AppThemeProvider fontsLoaded={fontsLoaded}>
+        <ToastProvider>
+          {bootReady ? (
+            <AppShell initialUser={initialUser} />
+          ) : (
+            <BrandedTransitionLoader variant="splash" message="Preparing JanMitra…" />
+          )}
+        </ToastProvider>
+      </AppThemeProvider>
+    </SafeAreaProvider>
   );
 }
 

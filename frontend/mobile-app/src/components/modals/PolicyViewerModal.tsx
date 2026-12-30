@@ -2,12 +2,12 @@ import React, { useEffect, useState } from "react";
 import {
   Modal,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { JANMITRA_POLICIES, POLICY_ORDER, type PolicyKey } from "@janmitra/shared";
 import { ActionButton } from "@/components/inputs/ActionButton";
@@ -43,7 +43,7 @@ export function PolicyViewerModal({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.safe, { backgroundColor: colors.bgCream }]}>
+      <SafeAreaView edges={["top", "bottom"]} style={[styles.safe, { backgroundColor: colors.bgCream }]}>
         <View
           style={[
             styles.header,

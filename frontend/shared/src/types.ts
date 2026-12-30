@@ -101,7 +101,7 @@ export interface GrievanceSummary {
 export interface EvidenceItem {
   id: string;
   original_filename: string;
-  file_kind: "IMAGE" | "VIDEO" | "PDF";
+  file_kind: "IMAGE" | "VIDEO" | "PDF" | "AUDIO";
   mime_detected: string;
   size_bytes: number;
   sha256?: string;

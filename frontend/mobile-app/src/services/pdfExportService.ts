@@ -33,6 +33,7 @@ export const pdfExportService = {
     const imgCount = receipt.evidence_counts.IMAGE ?? 0;
     const vidCount = receipt.evidence_counts.VIDEO ?? 0;
     const pdfCount = receipt.evidence_counts.PDF ?? 0;
+    const audCount = receipt.evidence_counts.AUDIO ?? 0;
     const isGuest = receipt.submission_mode === "GUEST";
 
     return `<!DOCTYPE html>
@@ -63,7 +64,7 @@ export const pdfExportService = {
     <div class="row"><span class="lbl">Status</span><span>${escapeHtml(receipt.status)}</span></div>
     <div class="row"><span class="lbl">Submitted At</span><span>${escapeHtml(receipt.submitted_at)}</span></div>
     <div class="row"><span class="lbl">Target SLA (${receipt.sla_days}d)</span><span>${escapeHtml(receipt.resolution_due_at)}</span></div>
-    <div class="row"><span class="lbl">Evidence Attached</span><span>${imgCount} image(s), ${vidCount} video(s), ${pdfCount} PDF(s)</span></div>
+    <div class="row"><span class="lbl">Evidence Attached</span><span>${imgCount} image(s), ${vidCount} video(s), ${pdfCount} PDF(s)${audCount > 0 ? `, ${audCount} voice note(s)` : ""}</span></div>
     ${isGuest ? `<div class="warn">Save or share this receipt now — later public tracking shows status only (no receipt re-download).</div>` : ""}
     <div class="foot">This acknowledgement receipt excludes raw evidence files and officer identity.</div>
   </div>

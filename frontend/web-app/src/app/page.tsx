@@ -17,6 +17,9 @@ import {
   fetchPublicAnnouncements,
   fetchPublicDepartments,
   fetchPublicPortalConfig,
+  peekCachedPublicAnnouncements,
+  peekCachedPublicDepartments,
+  peekCachedPublicPortalConfig,
   type PublicDepartment,
   type PublicLeadershipItem,
 } from "@/lib/publicApi";
@@ -77,60 +80,78 @@ const INITIAL_PORTAL_LEADERS: PublicLeadershipItem[] = [
 
 export default function PublicMainPage() {
   const [announcements, setAnnouncements] = useState<TickerAnnouncement[]>(
-    OFFLINE_FALLBACK_TICKER,
+    () => peekCachedPublicAnnouncements() ?? OFFLINE_FALLBACK_TICKER,
   );
   const [leadership, setLeadership] = useState<PublicLeadershipItem[]>(
-    INITIAL_PORTAL_LEADERS,
+    () => peekCachedPublicPortalConfig()?.leadership ?? INITIAL_PORTAL_LEADERS,
   );
-  const [departments, setDepartments] = useState<PublicDepartment[]>([]);
-  const [deptLoading, setDeptLoading] = useState<boolean>(true);
+  const [departments, setDepartments] = useState<PublicDepartment[]>(
+    () => peekCachedPublicDepartments() ?? [],
+  );
+  const [deptLoading, setDeptLoading] = useState<boolean>(
+    () => peekCachedPublicDepartments() === null,
+  );
   const [deptError, setDeptError] = useState<string | null>(null);
 
-  const loadDepartments = useCallback(async () => {
-    setDeptLoading(true);
+  const loadDepartments = useCallback(async (signal?: AbortSignal) => {
+    if (peekCachedPublicDepartments() === null) {
+      setDeptLoading(true);
+    }
     setDeptError(null);
     try {
-      const items = await fetchPublicDepartments();
-      setDepartments(items);
+      const items = await fetchPublicDepartments(signal);
+      if (!signal?.aborted) {
+        setDepartments(items);
+      }
     } catch (err) {
+      if (signal?.aborted) return;
       const message =
         err instanceof Error
           ? err.message
           : "Could not load supported departments from the backend API.";
       setDeptError(message);
-      setDepartments([]);
+      setDepartments((prev) => (prev.length > 0 ? prev : []));
     } finally {
-      setDeptLoading(false);
+      if (!signal?.aborted) {
+        setDeptLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
 
-    void loadDepartments();
+    // Defer background API calls so hero, Login, Chat & Track buttons stay 100% clickable immediately.
+    const kick = window.setTimeout(() => {
+      if (cancelled) return;
+      void loadDepartments(controller.signal);
 
-    fetchPublicAnnouncements()
-      .then((items) => {
-        if (!cancelled && items.length > 0) {
-          setAnnouncements(items);
-        }
-      })
-      .catch(() => {
-        // Keep multilingual demo fallback ticker visible if backend is offline.
-      });
+      fetchPublicAnnouncements(controller.signal)
+        .then((items) => {
+          if (!cancelled && items.length > 0) {
+            setAnnouncements(items);
+          }
+        })
+        .catch(() => {
+          // Keep multilingual demo fallback ticker visible if backend is waking up.
+        });
 
-    fetchPublicPortalConfig()
-      .then((config) => {
-        if (!cancelled && config?.leadership?.length) {
-          setLeadership(config.leadership);
-        }
-      })
-      .catch(() => {
-        // LeadershipBanner displays authorised placeholder slots cleanly.
-      });
+      fetchPublicPortalConfig(controller.signal)
+        .then((config) => {
+          if (!cancelled && config?.leadership?.length) {
+            setLeadership(config.leadership);
+          }
+        })
+        .catch(() => {
+          // LeadershipBanner displays authorised placeholder slots cleanly.
+        });
+    }, 150);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(kick);
+      controller.abort();
     };
   }, [loadDepartments]);
 
@@ -141,7 +162,7 @@ export default function PublicMainPage() {
       <UpdatesTickerBar items={announcements} />
 
       <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-3 empty:hidden sm:px-6">
-        <OfflineBanner onRetry={loadDepartments} />
+        <OfflineBanner onRetry={() => void loadDepartments()} />
       </div>
 
       <main id="main-content" className="relative z-10 flex-1">
@@ -152,7 +173,7 @@ export default function PublicMainPage() {
           departments={departments}
           loading={deptLoading}
           error={deptError}
-          onRetry={loadDepartments}
+          onRetry={() => void loadDepartments()}
         />
       </main>
 

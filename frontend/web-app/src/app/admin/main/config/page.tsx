@@ -161,11 +161,11 @@ export default function MainConfigPage() {
 
           <section className="rounded-2xl border p-5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
             <h2 className="font-display text-base font-bold">Security &amp; Auth Posture (Read-Only Env)</h2>
-            <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-5">
+            <dl className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
               {Object.entries(data.security_posture).map(([k, v]) => (
-                <div key={k} className="rounded-xl border p-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
-                  <dt className="font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>{k.replace(/_/g, " ")}</dt>
-                  <dd className="tabular-nums mt-1 font-mono font-bold">{String(v)}</dd>
+                <div key={k} className="min-w-0 rounded-xl border p-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
+                  <dt className="break-words font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>{k.replace(/_/g, " ")}</dt>
+                  <dd className="tabular-nums mt-1 break-words font-mono font-bold">{String(v)}</dd>
                 </div>
               ))}
             </dl>
@@ -330,7 +330,7 @@ export default function MainConfigPage() {
               )}
             </div>
             {data.master_sheet_summary && (
-              <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+              <dl className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-xl border p-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
                   <dt className="font-bold uppercase tracking-wider" style={{ color: "var(--jm-text-muted)" }}>Master Categories</dt>
                   <dd className="tabular-nums mt-1 text-sm font-extrabold">{data.master_sheet_summary.total_categories}</dd>

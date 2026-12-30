@@ -407,14 +407,14 @@ export function GrievanceIntakeWizard({
       />
 
       {/* 5-step progress indicator */}
-      <ol aria-label="Submission steps" className="grid grid-cols-5 gap-2">
+      <ol aria-label="Submission steps" className="flex flex-wrap gap-1.5 sm:grid sm:grid-cols-5 sm:gap-2">
         {i.steps.map((label, idx) => ({ n: idx + 1, label })).map((s) => {
           const active = step === s.n;
           const done = step > s.n;
           return (
             <li
               key={s.n}
-              className="rounded-xl border px-2 py-2 text-center text-[11px] font-bold sm:text-xs"
+              className="min-w-[72px] flex-1 rounded-xl border px-2 py-2 text-center text-[11px] font-bold sm:text-xs"
               style={{
                 backgroundColor: active
                   ? "var(--jm-primary)"

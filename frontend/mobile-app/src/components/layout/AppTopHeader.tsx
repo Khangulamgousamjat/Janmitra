@@ -1,5 +1,6 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StatusBar, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { JanMitraLogo } from "@/components/brand/JanMitraLogo";
 import { useAutoTranslate } from "@/components/ui/AutoText";
@@ -26,6 +27,7 @@ export function AppTopHeader({
   rightSlot,
 }: AppTopHeaderProps) {
   const { colors, fontsLoaded } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const translatedTitle = useAutoTranslate(title ?? "");
   const syncActiveLabel = useAutoTranslate("Sync Active");
   const offlineLabel = useAutoTranslate("Offline");
@@ -36,11 +38,13 @@ export function AppTopHeader({
         styles.header,
         Elevations.xs,
         {
+          paddingTop: Math.max(insets.top, 8) + 4,
           backgroundColor: colors.surface,
           borderBottomColor: colors.borderSubtle,
         },
       ]}
     >
+      <StatusBar barStyle="dark-content" backgroundColor={colors.surface} />
       <View style={styles.left}>
         {onBack && (
           <Pressable

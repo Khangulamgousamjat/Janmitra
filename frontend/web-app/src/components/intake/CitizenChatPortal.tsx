@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Bot, CheckCircle2, Send, Sparkles, User, Volume2 } from "lucide-react";
 import { isValidEmail, isValidIndianMobile } from "@janmitra/shared";
-import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { VoiceNoteRecorder } from "@/components/intake/VoiceNoteRecorder";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { ActionButton } from "@/components/ui/ActionButton";
@@ -56,6 +55,8 @@ const CHAT_COPY: Record<
     submittedPrefix: string;
     trackNotFound: string;
     structuringNote: string;
+    voiceAttachedText: (count: number) => string;
+    clearBtn: string;
   }
 > = {
   en: {
@@ -88,6 +89,8 @@ const CHAT_COPY: Record<
     submittedPrefix: "Complaint registered! Your unique Grievance ID is:",
     trackNotFound: "I could not find that Grievance ID. Please double-check the code.",
     structuringNote: "I structured your complaint below. Please review and confirm to submit:",
+    voiceAttachedText: (n) => `${n} voice note(s) attached — will be sent to the officer on submit`,
+    clearBtn: "Clear",
   },
   hi: {
     chatLanguageLabel: "चैट भाषा",
@@ -119,6 +122,8 @@ const CHAT_COPY: Record<
     submittedPrefix: "शिकायत दर्ज हो गई! आपकी यूनिक शिकायत आईडी है:",
     trackNotFound: "यह शिकायत आईडी नहीं मिली। कृपया आईडी दोबारा जाँचें।",
     structuringNote: "मैंने आपकी शिकायत का सारांश तैयार किया है। कृपया जाँचकर पुष्टि करें:",
+    voiceAttachedText: (n) => `${n} वॉइस नोट जोड़ा गया — सबमिट करने पर अधिकारी को भेजा जाएगा`,
+    clearBtn: "हटाएँ",
   },
   mr: {
     chatLanguageLabel: "चॅट भाषा",
@@ -150,6 +155,8 @@ const CHAT_COPY: Record<
     submittedPrefix: "तक्रार नोंदवली गेली! तुमचा युनिक तक्रार आयडी:",
     trackNotFound: "हा तक्रार आयडी सापडला नाही. कृपया पुन्हा तपासा.",
     structuringNote: "मी तुमची तक्रार खालीलप्रमाणे व्यवस्थित केली आहे. कृपया खात्री करा:",
+    voiceAttachedText: (n) => `${n} व्हॉइस नोट जोडली आहे — सबमिट केल्यावर अधिकाऱ्यांना पाठवली जाईल`,
+    clearBtn: "काढा",
   },
   hinglish: {
     chatLanguageLabel: "Chat Language",
@@ -181,6 +188,8 @@ const CHAT_COPY: Record<
     submittedPrefix: "Complaint register ho gayi! Aapka Grievance ID hai:",
     trackNotFound: "Yeh Grievance ID nahi mili. Ek baar code check karke phir bhejo.",
     structuringNote: "Maine aapki complaint structure kar di hai. Check karke confirm karo:",
+    voiceAttachedText: (n) => `${n} voice note(s) attach ho gaye — submit karne par officer ko bheje jayenge`,
+    clearBtn: "Clear",
   },
 };
 
@@ -220,8 +229,6 @@ export function CitizenChatPortal() {
   // Inline confirmation form state (shared cleanly for the active draft card)
   const [guestEmail, setGuestEmail] = useState("");
   const [guestMobile, setGuestMobile] = useState("");
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const [captchaReset, setCaptchaReset] = useState(0);
   const [decl1, setDecl1] = useState(false);
   const [decl2, setDecl2] = useState(false);
   const [decl3, setDecl3] = useState(false);
@@ -372,7 +379,7 @@ export function CitizenChatPortal() {
       receipt = await submitGrievanceAtomic({
         idempotencyKey: `chat-${Date.now()}-${Math.random().toString(16).slice(2)}`,
         guestDraftToken: guestToken,
-        captchaToken: isLoggedIn ? null : captchaToken,
+        captchaToken: null,
         payload: {
           draft_id: draftId,
           title: (draftTitle || analysis.suggested_title || rawText.slice(0, 90)).slice(0, 200),
@@ -394,9 +401,6 @@ export function CitizenChatPortal() {
         },
       });
     } catch (err) {
-      if (!isLoggedIn && captchaToken) {
-        setCaptchaReset((v) => v + 1);
-      }
       showToast("error", err instanceof Error ? err.message : "Could not submit grievance.");
       throw err;
     }
@@ -600,13 +604,6 @@ export function CitizenChatPortal() {
                           <span>{c.decl3}</span>
                         </label>
                       </div>
-                      {!isLoggedIn && (
-                        <TurnstileWidget
-                          action="guest_submit"
-                          onVerify={setCaptchaToken}
-                          resetSignal={captchaReset}
-                        />
-                      )}
                       <ActionButton
                         size="sm"
                         className="w-full"
@@ -661,20 +658,21 @@ export function CitizenChatPortal() {
       {/* Composer */}
       {pendingAudios.length > 0 && (
         <div
+          data-no-translate="true"
           className="flex items-center justify-between gap-2 border-t px-4 py-1.5 text-[11px] font-semibold"
           style={{ backgroundColor: "var(--jm-bg-ginger-cream)", borderColor: "var(--jm-border-subtle)", color: "var(--jm-primary)" }}
         >
           <span className="inline-flex items-center gap-1.5">
-            <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-            {pendingAudios.length} voice note(s) attached — will be sent to the officer on submit
+            <Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {c.voiceAttachedText(pendingAudios.length)}
           </span>
           <button
             type="button"
             onClick={() => setPendingAudios([])}
-            className="underline"
+            className="shrink-0 underline"
             style={{ color: "var(--jm-text-muted)" }}
           >
-            Clear
+            {c.clearBtn}
           </button>
         </div>
       )}

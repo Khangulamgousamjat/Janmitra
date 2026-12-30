@@ -7,19 +7,27 @@ import { Radii, resolveFont, tabularNums, useAppTheme } from "@/theme";
 interface OtpCodeInputProps {
   maskedEmail: string;
   initialCooldown?: number;
+  lockoutSeconds?: number;
   submitLabel: string;
   error?: string | null;
   onSubmit: (otp: string) => Promise<void>;
   onResend: () => Promise<number>;
 }
 
+function fmtMmSs(total: number): string {
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
 /**
  * Shared 6-digit single-use Email OTP input (number-pad, oneTimeCode).
- * Displays tabular-nums resend cooldown timer & catches resend errors cleanly.
+ * Displays tabular-nums resend cooldown timer, 120s lockout timer, & catches resend errors cleanly.
  */
 export function OtpCodeInput({
   maskedEmail,
   initialCooldown = 60,
+  lockoutSeconds = 0,
   submitLabel,
   error,
   onSubmit,
@@ -31,6 +39,7 @@ export function OtpCodeInput({
   const [resending, setResending] = useState(false);
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
+  const isLocked = lockoutSeconds > 0;
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -41,7 +50,7 @@ export function OtpCodeInput({
   }, [cooldown]);
 
   const handleResend = async () => {
-    if (cooldown > 0 || resending) return;
+    if (cooldown > 0 || resending || isLocked) return;
     setResending(true);
     setResendError(null);
     setResendNotice(null);
@@ -92,6 +101,7 @@ export function OtpCodeInput({
         </Text>
         <TextInput
           value={otp}
+          editable={!isLocked}
           onChangeText={(val) => setOtp(val.replace(/\D/g, "").slice(0, 6))}
           keyboardType="number-pad"
           textContentType="oneTimeCode"
@@ -106,13 +116,25 @@ export function OtpCodeInput({
             tabularNums,
             {
               backgroundColor: colors.surface,
-              borderColor: error ? colors.statusDanger : colors.borderStrong,
+              borderColor: error || isLocked ? colors.statusDanger : colors.borderStrong,
               color: colors.textPrimary,
+              opacity: isLocked ? 0.6 : 1,
               fontFamily: resolveFont(fontsLoaded, "manropeExtraBold"),
             },
           ]}
         />
-        {error ? (
+        {isLocked ? (
+          <Text
+            accessibilityRole="alert"
+            style={[
+              styles.error,
+              tabularNums,
+              { color: colors.statusDanger, fontFamily: resolveFont(fontsLoaded, "latoBold") },
+            ]}
+          >
+            {`Too many failed attempts — try again in ${fmtMmSs(lockoutSeconds)}`}
+          </Text>
+        ) : error ? (
           <Text
             accessibilityLiveRegion="polite"
             style={[
@@ -126,7 +148,7 @@ export function OtpCodeInput({
       </View>
 
       <ActionButton
-        disabled={otp.length !== 6}
+        disabled={otp.length !== 6 || isLocked}
         onAction={async () => {
           await onSubmit(otp);
         }}
@@ -137,7 +159,7 @@ export function OtpCodeInput({
       <View style={styles.resendWrap}>
         <Pressable
           onPress={() => void handleResend()}
-          disabled={cooldown > 0 || resending}
+          disabled={cooldown > 0 || resending || isLocked}
           hitSlop={10}
           accessibilityRole="button"
           style={styles.resendBtn}
@@ -145,23 +167,25 @@ export function OtpCodeInput({
           <Feather
             name="refresh-cw"
             size={14}
-            color={cooldown > 0 ? colors.textMuted : colors.primary}
+            color={cooldown > 0 || isLocked ? colors.textMuted : colors.primary}
           />
           <Text
             style={[
               styles.resendText,
               tabularNums,
               {
-                color: cooldown > 0 ? colors.textMuted : colors.primary,
+                color: cooldown > 0 || isLocked ? colors.textMuted : colors.primary,
                 fontFamily: resolveFont(fontsLoaded, "latoBold"),
               },
             ]}
           >
-            {resending
-              ? "Sending…"
-              : cooldown > 0
-                ? `Resend OTP in ${cooldown}s`
-                : "Resend OTP"}
+            {isLocked
+              ? `Locked (${fmtMmSs(lockoutSeconds)})`
+              : resending
+                ? "Sending…"
+                : cooldown > 0
+                  ? `Resend OTP in ${cooldown}s`
+                  : "Resend OTP"}
           </Text>
         </Pressable>
         {resendNotice ? (

@@ -195,7 +195,12 @@ export const intakeService = {
   async transcribeAudioDetailed(
     file: UploadableFile,
     language: LocaleCode,
-  ): Promise<{ transcript: string; detected_language?: LocaleCode }> {
+  ): Promise<{
+    transcript: string;
+    detected_language?: LocaleCode;
+    provider?: string;
+    script_warning?: boolean;
+  }> {
     NetworkService.requireOnline("transcribe voice note");
     const form = new FormData();
     form.append("audio", {
@@ -206,7 +211,7 @@ export const intakeService = {
     form.append("language", language);
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 45_000);
+    const timer = setTimeout(() => controller.abort(), 60_000);
     try {
       const resp = await fetch(`${mobileEnv.apiBaseUrl}${JANMITRA_API_PATHS.intakeTranscribe}`, {
         method: "POST",
@@ -217,6 +222,8 @@ export const intakeService = {
       const parsed = (await resp.json().catch(() => null)) as ApiEnvelope<{
         transcript: string;
         detected_language?: LocaleCode;
+        provider?: string;
+        script_warning?: boolean;
       }> | null;
       if (!resp.ok || !parsed || parsed.status === "error" || !parsed.data) {
         const norm = normalizeApiError(parsed);
@@ -249,8 +256,8 @@ export const intakeService = {
     NetworkService.requireOnline("structure your complaint");
     const res = await apiRequest<AdvisoryAnalysis>(JANMITRA_API_PATHS.intakeStructure, {
       method: "POST",
-      body: payload,
-      timeoutMs: 15_000,
+      body: { ...payload, prefer_fast: true },
+      timeoutMs: 35_000,
     });
     if (!res.data) {
       throw new Error("Could not structure your complaint right now.");

@@ -215,7 +215,7 @@ export const publicService = {
     const safeLimit = Math.min(Math.max(1, Math.floor(limit)), 30);
     const res = await apiRequest<PublicTracesFeedResponse>(
       `/api/v1/public/traces?limit=${safeLimit}`,
-      { skipAuth: true, requireNetwork: false, timeoutMs: 20_000 },
+      { skipAuth: true, requireNetwork: false, timeoutMs: 45_000 },
     );
     return (
       res.data ?? {
@@ -232,7 +232,7 @@ export const publicService = {
   async fetchPublicTraceDetail(runId: string): Promise<PublicTraceDetail> {
     const res = await apiRequest<PublicTraceDetail>(
       `/api/v1/public/traces/${encodeURIComponent(runId)}`,
-      { skipAuth: true, requireNetwork: false, timeoutMs: 20_000 },
+      { skipAuth: true, requireNetwork: false, timeoutMs: 45_000 },
     );
     if (!res.data) {
       throw new Error("Could not load selected trace.");

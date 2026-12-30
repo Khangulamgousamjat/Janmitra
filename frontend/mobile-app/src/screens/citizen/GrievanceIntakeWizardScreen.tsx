@@ -504,64 +504,6 @@ export function GrievanceIntakeWizardScreen({
           {step === 1 || (mode === "REGISTERED_CITIZEN" && step === 2) ? "Cancel" : "Back"}
         </ActionButton>
 
-        {/* Ext 05: Offline / Pending Submission Retry Banner (same Idempotency-Key) */}
-        {step < 5 && (pendingSubmission || !isOnline) && (
-          <View
-            style={[
-              styles.card,
-              {
-                backgroundColor: colors.bgGingerCream,
-                borderColor: colors.statusWarning,
-                marginBottom: 12,
-                padding: 12,
-                gap: 8,
-              },
-            ]}
-          >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Feather
-                name={!isOnline ? "wifi-off" : "refresh-cw"}
-                size={15}
-                color={colors.statusWarning}
-              />
-              <AutoText
-                style={{
-                  fontSize: 13,
-                  color: colors.textPrimary,
-                  fontFamily: resolveFont(fontsLoaded, "latoBold"),
-                  flex: 1,
-                }}
-              >
-                {!isOnline
-                  ? "You are offline — your draft stays saved on this device."
-                  : "Pending submission saved — retrying creates only one grievance."}
-              </AutoText>
-            </View>
-            {pendingSubmission ? (
-              <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                <ActionButton
-                  size="sm"
-                  isLoading={syncingPending}
-                  onAction={handleRetryPendingSubmission}
-                >
-                  Retry Safely
-                </ActionButton>
-                <ActionButton
-                  variant="outline"
-                  size="sm"
-                  onAction={async () => {
-                    await offlinePendingService.clear();
-                    setPendingSubmission(null);
-                    idempotencyKeyRef.current = makeIdempotencyKey();
-                  }}
-                >
-                  Clear Pending
-                </ActionButton>
-              </View>
-            ) : null}
-          </View>
-        )}
-
         {step === 1 && (
           <ActionButton size="sm" showArrow onAction={handleStep1Next}>
             Continue
@@ -592,7 +534,7 @@ export function GrievanceIntakeWizardScreen({
 
   return (
     <>
-      <FormScreenContainer header={header} footer={footer}>
+      <FormScreenContainer header={header} footer={footer} hasTopHeader={mode === "REGISTERED_CITIZEN"}>
         {/* Visual 5-Step Progress Bar */}
         <View style={{ flexDirection: "row", gap: 6, marginBottom: 12 }}>
           {[
@@ -720,7 +662,7 @@ export function GrievanceIntakeWizardScreen({
                 autoCorrect={false}
                 placeholder="you@example.com"
                 placeholderTextColor={colors.textMuted}
-                style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+                style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
               />
             </View>
             <View style={{ gap: 6 }}>
@@ -734,7 +676,7 @@ export function GrievanceIntakeWizardScreen({
                 maxLength={10}
                 placeholder="9876543210"
                 placeholderTextColor={colors.textMuted}
-                style={[styles.input, tabularNums, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+                style={[styles.input, tabularNums, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
               />
             </View>
           </View>
@@ -822,6 +764,12 @@ export function GrievanceIntakeWizardScreen({
               <VoiceRecorderNative
                 language={issueLang}
                 onDetectedLanguage={(lang) => setIssueLang(lang)}
+                onAudioRecorded={async (file) => {
+                  const d = await ensureDraft();
+                  const uploaded = await intakeService.uploadEvidence(d.id, file, d.token);
+                  setUploads((prev) => [...prev, uploaded]);
+                  showToast("success", "Voice note attached — officer can listen.");
+                }}
                 onTranscript={(text) => {
                   setRawInput((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
                   setDescription((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
@@ -850,14 +798,6 @@ export function GrievanceIntakeWizardScreen({
               maxLength={2000}
               multiline
               placeholder="Explain what happened, since when, and exact locality…"
-            />
-
-            <VoiceRecorderNative
-              language={issueLang}
-              onDetectedLanguage={(lang) => setIssueLang(lang)}
-              onTranscript={(text) =>
-                setDescription((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text))
-              }
             />
 
             {categories.length > 0 && (
@@ -923,14 +863,14 @@ export function GrievanceIntakeWizardScreen({
               onChangeText={setAddress}
               placeholder="Street / Ward / Locality"
               placeholderTextColor={colors.textMuted}
-              style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+              style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
             />
             <TextInput
               value={landmark}
               onChangeText={setLandmark}
               placeholder="Nearby landmark (optional)"
               placeholderTextColor={colors.textMuted}
-              style={[styles.input, { borderColor: colors.borderStrong, color: colors.textPrimary }]}
+              style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.borderStrong, color: colors.textPrimary }]}
             />
 
             {/* Ext 01: Live dynamic required fields (renders nothing under V1) */}

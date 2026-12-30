@@ -10,7 +10,9 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
+import { Audio } from "expo-av";
 import {
   normalizeTimestamp,
   sanitizeGrievanceId,
@@ -94,6 +96,7 @@ export function CitizenWorkspaceScreen({
   onSignOut,
 }: CitizenWorkspaceScreenProps) {
   const { colors, locale, setLocale, fontsLoaded } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const { showToast } = useToast();
   const withdrawPh = useAutoTranslate("Optional reason for withdrawal…");
   const clarPh = useAutoTranslate("Type your clarification reply…");
@@ -127,11 +130,82 @@ export function CitizenWorkspaceScreen({
   const [disputeReason, setDisputeReason] = useState("");
   const [ladderDisputeReason, setLadderDisputeReason] = useState("");
   const [ladderRefreshTick, setLadderRefreshTick] = useState(0);
+  const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
+  const audioSoundRef = React.useRef<Audio.Sound | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
+
+  const stopVoicePlayback = useCallback(async () => {
+    const s = audioSoundRef.current;
+    audioSoundRef.current = null;
+    if (s) {
+      try {
+        await s.stopAsync();
+      } catch {
+        // ignore
+      }
+      try {
+        await s.unloadAsync();
+      } catch {
+        // ignore
+      }
+    }
+    setPlayingAudioId(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (audioSoundRef.current) {
+        void audioSoundRef.current.unloadAsync().catch(() => {});
+        audioSoundRef.current = null;
+      }
+    };
+  }, []);
+
+  const toggleCaseVoiceNote = useCallback(
+    async (id: string, downloadUrl?: string) => {
+      if (!downloadUrl) return;
+      if (playingAudioId === id) {
+        await stopVoicePlayback();
+        return;
+      }
+      await stopVoicePlayback();
+      try {
+        await Audio.setAudioModeAsync({
+          allowsRecordingIOS: false,
+          playsInSilentModeIOS: true,
+          shouldDuckAndroid: true,
+          playThroughEarpieceAndroid: false,
+        });
+        const tok = secureTokenService.getCachedToken();
+        const uri = downloadUrl.startsWith("http")
+          ? downloadUrl
+          : `${mobileEnv.apiBaseUrl}${downloadUrl}`;
+        const { sound } = await Audio.Sound.createAsync(
+          { uri, headers: tok ? { Authorization: `Bearer ${tok}` } : undefined },
+          { shouldPlay: true },
+        );
+        audioSoundRef.current = sound;
+        setPlayingAudioId(id);
+        sound.setOnPlaybackStatusUpdate((st) => {
+          if (st.isLoaded && st.didJustFinish) {
+            void stopVoicePlayback();
+          }
+        });
+      } catch {
+        setPlayingAudioId(null);
+        showToast("error", "Could not play voice note.");
+      }
+    },
+    [playingAudioId, stopVoicePlayback, showToast],
+  );
 
   // Profile & Drafts
   const [profName, setProfName] = useState(user.display_name);
   const [profLang, setProfLang] = useState<LocaleCode>(user.preferred_language || locale);
+  useEffect(() => {
+    setProfName(user.display_name);
+    setProfLang(user.preferred_language || locale);
+  }, [user.display_name, user.preferred_language, locale]);
   const [guestLinkRef, setGuestLinkRef] = useState("");
   const [drafts, setDrafts] = useState<OfflineDraft[]>([]);
   const [bioEnabled, setBioEnabled] = useState(false);
@@ -245,9 +319,6 @@ export function CitizenWorkspaceScreen({
             </ActionButton>
             <ActionButton variant="outline" onPress={() => setChatOpen(true)}>
               Chat Assistant (EN / HI / MR / Hinglish)
-            </ActionButton>
-            <ActionButton variant="ghost" size="sm" onPress={onOpenLiveTraces}>
-              View Public Live AI Traces (Redacted)
             </ActionButton>
 
             <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
@@ -394,6 +465,43 @@ export function CitizenWorkspaceScreen({
                 </View>
 
                 {/* Citizen-only Extensions 01, 03, 04, 07 (each self-hides if empty) */}
+                {(detail.evidence ?? []).some((e) => e.file_kind === "AUDIO") && (
+                  <View style={[styles.card, { backgroundColor: colors.statusSuccessBg, borderColor: colors.statusSuccessBorder }]}>
+                    <View style={styles.inlineRow}>
+                      <Feather name="volume-2" size={16} color={colors.statusSuccess} />
+                      <AutoText style={[styles.secTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "manropeBold") }]}>
+                        Attached Voice Note
+                      </AutoText>
+                    </View>
+                    {(detail.evidence ?? [])
+                      .filter((e) => e.file_kind === "AUDIO")
+                      .map((ev) => {
+                        const playing = playingAudioId === ev.id;
+                        return (
+                          <View
+                            key={ev.id}
+                            style={[styles.rowCard, { backgroundColor: colors.surface, borderColor: colors.statusSuccessBorder }]}
+                          >
+                            <View style={styles.rowCol}>
+                              <Text numberOfLines={1} style={[styles.rowTitle, { color: colors.textPrimary, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                                {ev.original_filename}
+                              </Text>
+                              <Text style={[styles.rowMeta, { color: colors.statusSuccess, fontFamily: resolveFont(fontsLoaded, "latoRegular") }]}>
+                                {`AUDIO · ${ev.scan_status}`}
+                              </Text>
+                            </View>
+                            <ActionButton
+                              size="sm"
+                              onPress={() => void toggleCaseVoiceNote(ev.id, ev.download_url)}
+                            >
+                              {playing ? "Stop" : "Play"}
+                            </ActionButton>
+                          </View>
+                        );
+                      })}
+                  </View>
+                )}
+
                 <DynamicFollowUpCardNative
                   publicRef={detail.public_reference}
                   onUpdated={() => void openDetail(detail.public_reference)}
@@ -824,9 +932,6 @@ export function CitizenWorkspaceScreen({
               <ActionButton variant="outline" onPress={onOpenSessions}>
                 Active Sessions &amp; Devices
               </ActionButton>
-              <ActionButton variant="outline" onPress={onOpenLiveTraces}>
-                Public Live AI Traces (Zero PII)
-              </ActionButton>
               <ActionButton variant="destructive" onPress={onOpenDeleteAccount}>
                 Delete Account (Email OTP)
               </ActionButton>
@@ -842,7 +947,11 @@ export function CitizenWorkspaceScreen({
       <View
         style={[
           styles.tabBar,
-          { backgroundColor: colors.surface, borderTopColor: colors.borderSubtle },
+          {
+            paddingBottom: Math.max(insets.bottom, 6),
+            backgroundColor: colors.surface,
+            borderTopColor: colors.borderSubtle,
+          },
         ]}
       >
         {TABS.map((t) => {

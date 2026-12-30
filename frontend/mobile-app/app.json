@@ -35,6 +35,7 @@
       },
       "permissions": [
         "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
         "CAMERA",
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
@@ -51,7 +52,7 @@
       "apiBaseUrl": "https://janmitra-gzz8.onrender.com",
       "appProfile": "hackfusion_demo",
       "googleClientId": "",
-      "turnstileSiteKey": "",
+      "turnstileSiteKey": "0x4AAAAAAHCoD0AJIhEQ4XIi",
       "sentryDsn": "",
       "eas": {
         "projectId": "745c252e-cb54-4f1a-881e-fd15b417b031"

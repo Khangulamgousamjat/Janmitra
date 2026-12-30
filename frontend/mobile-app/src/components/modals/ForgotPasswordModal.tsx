@@ -5,8 +5,10 @@ import { isValidEmail, validatePasswordPolicy } from "@janmitra/shared";
 import { ActionButton } from "@/components/inputs/ActionButton";
 import { OtpCodeInput } from "@/components/inputs/OtpCodeInput";
 import { PasswordInput } from "@/components/inputs/PasswordInput";
+import { TurnstileWidgetNative } from "@/components/inputs/TurnstileWidgetNative";
 import { useToast } from "@/components/notification/BrandToast";
 import { AutoText } from "@/components/ui/AutoText";
+import { MobileApiError } from "@/services/apiClient";
 import { authService } from "@/services/authService";
 import { Elevations, Radii, resolveFont, useAppTheme } from "@/theme";
 
@@ -30,9 +32,18 @@ export function ForgotPasswordModal({
   const [step, setStep] = useState<"email" | "reset">("email");
   const [email, setEmail] = useState(initialEmail);
   const [cooldown, setCooldown] = useState(60);
+  const [lockoutSeconds, setLockoutSeconds] = useState(0);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (lockoutSeconds <= 0) return;
+    const t = setInterval(() => setLockoutSeconds((p) => (p <= 1 ? 0 : p - 1)), 1000);
+    return () => clearInterval(t);
+  }, [lockoutSeconds]);
 
   useEffect(() => {
     if (visible) {
@@ -40,6 +51,9 @@ export function ForgotPasswordModal({
       setEmail(initialEmail);
       setNewPassword("");
       setConfirmPassword("");
+      setCaptchaToken(null);
+      setCaptchaReset((v) => v + 1);
+      setLockoutSeconds(0);
       setError(null);
     }
   }, [visible, initialEmail]);
@@ -121,6 +135,11 @@ export function ForgotPasswordModal({
                     {error}
                   </Text>
                 ) : null}
+                <TurnstileWidgetNative
+                  action="forgot_password"
+                  onVerify={setCaptchaToken}
+                  resetSignal={captchaReset}
+                />
                 <ActionButton
                   onAction={async () => {
                     setError(null);
@@ -130,10 +149,14 @@ export function ForgotPasswordModal({
                       throw new Error(msg);
                     }
                     try {
-                      const res = await authService.forgotPassword(email.trim().toLowerCase());
+                      const res = await authService.forgotPassword(
+                        email.trim().toLowerCase(),
+                        captchaToken,
+                      );
                       setCooldown(res.data?.resend_cooldown_seconds ?? 60);
                       setStep("reset");
                     } catch (err) {
+                      setCaptchaReset((v) => v + 1);
                       setError(err instanceof Error ? err.message : "Could not send reset OTP.");
                       throw err;
                     }
@@ -167,6 +190,7 @@ export function ForgotPasswordModal({
                 <OtpCodeInput
                   maskedEmail={email.trim().toLowerCase()}
                   initialCooldown={cooldown}
+                  lockoutSeconds={lockoutSeconds}
                   submitLabel="Reset Password"
                   error={error}
                   onSubmit={async (otp) => {
@@ -191,16 +215,36 @@ export function ForgotPasswordModal({
                       showToast("success", "Password reset successfully. Please sign in.");
                       handleClose();
                     } catch (err) {
+                      if (err instanceof MobileApiError && err.statusCode === 423) {
+                        const dRetry =
+                          err.data && typeof err.data === "object" && "retry_after_seconds" in err.data
+                            ? Number((err.data as { retry_after_seconds?: unknown }).retry_after_seconds)
+                            : NaN;
+                        setLockoutSeconds(
+                          err.retryAfterSeconds && err.retryAfterSeconds > 0
+                            ? err.retryAfterSeconds
+                            : Number.isFinite(dRetry) && dRetry > 0
+                              ? Math.ceil(dRetry)
+                              : 120,
+                        );
+                      }
                       setError(err instanceof Error ? err.message : "Reset failed.");
                       throw err;
                     }
                   }}
                   onResend={async () => {
-                    const res = await authService.resendOtp({
-                      email: email.trim().toLowerCase(),
-                      purpose: "PASSWORD_RESET",
-                    });
-                    return res.data?.resend_cooldown_seconds ?? 60;
+                    try {
+                      const res = await authService.resendOtp({
+                        email: email.trim().toLowerCase(),
+                        purpose: "PASSWORD_RESET",
+                      });
+                      return res.data?.resend_cooldown_seconds ?? 60;
+                    } catch (err) {
+                      if (err instanceof MobileApiError && err.statusCode === 423) {
+                        setLockoutSeconds(err.retryAfterSeconds || 120);
+                      }
+                      throw err;
+                    }
                   }}
                 />
               </>
