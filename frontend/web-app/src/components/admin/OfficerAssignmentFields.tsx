@@ -1,5 +1,7 @@
 "use client";
 
+import { Phone } from "lucide-react";
+import { StateComboBox } from "@/components/ui/StateComboBox";
 import type { PublicDepartment } from "@/lib/publicApi";
 import type { JurisdictionOption } from "@/lib/intakeApi";
 
@@ -9,6 +11,7 @@ export interface OfficerAssignmentDraft {
   area_label: string;
   department_id: string;
   work_description: string;
+  mobile_number: string;
 }
 
 export const EMPTY_ASSIGNMENT: OfficerAssignmentDraft = {
@@ -17,6 +20,7 @@ export const EMPTY_ASSIGNMENT: OfficerAssignmentDraft = {
   area_label: "",
   department_id: "",
   work_description: "",
+  mobile_number: "",
 };
 
 const INDIAN_STATES_SUGGESTIONS = [
@@ -44,13 +48,12 @@ interface OfficerAssignmentFieldsProps {
   onChange: (patch: Partial<OfficerAssignmentDraft>) => void;
   jurisdictions: JurisdictionOption[];
   departments: PublicDepartment[];
-  datalistId: string;
   compact?: boolean;
 }
 
 /**
- * Shared role-aware location, department & work responsibility form fields
- * for State Admin and District Municipal Admin provisioning & editing.
+ * Shared role-aware location, department, work responsibility & optional contact mobile
+ * (contact / future SMS OTP only — strictly NOT used for staff login!).
  */
 export function OfficerAssignmentFields({
   roleCode,
@@ -58,7 +61,6 @@ export function OfficerAssignmentFields({
   onChange,
   jurisdictions,
   departments,
-  datalistId,
   compact = false,
 }: OfficerAssignmentFieldsProps) {
   if (roleCode === "citizen") return null;
@@ -74,8 +76,8 @@ export function OfficerAssignmentFields({
   });
 
   const inputCls = compact
-    ? "min-h-9 w-full rounded-lg border bg-white px-2.5 text-xs"
-    : "min-h-10 w-full rounded-xl border bg-white px-3 text-sm";
+    ? "min-h-9 w-full rounded-lg border bg-white px-2.5 text-xs outline-none focus:border-[var(--jm-primary)]"
+    : "min-h-10 w-full rounded-xl border bg-white px-3 text-sm outline-none focus:border-[var(--jm-primary)]";
   const labelCls = compact
     ? "text-[10px] font-bold uppercase tracking-wide"
     : "text-[11px] font-bold uppercase tracking-wide";
@@ -96,38 +98,60 @@ export function OfficerAssignmentFields({
         style={{ color: "var(--jm-primary)" }}
       >
         {isState
-          ? "State Admin Location & Work Scope"
+          ? "State Admin Location, Contact & Work Scope"
           : isLocal
-            ? "Officer Location, Area, Department & Work Scope"
-            : "Global System Admin Scope"}
+            ? "Officer Location, Area, Department, Contact & Work Scope"
+            : "Global System Admin Contact & Scope"}
       </p>
 
       <div className="grid gap-3 sm:grid-cols-2">
         {(isState || isLocal) && (
-          <label className="block space-y-1">
-            <span className={labelCls} style={{ color: "var(--jm-text-secondary)" }}>
+          <div className="space-y-1">
+            <span className={`block ${labelCls}`} style={{ color: "var(--jm-text-secondary)" }}>
               Assigned State
             </span>
-            <input
-              type="text"
-              list={datalistId}
+            <StateComboBox
               value={value.state_name}
-              onChange={(e) => onChange({ state_name: e.target.value })}
-              placeholder="e.g. Maharashtra (pick or type any state)"
-              className={inputCls}
+              onChange={(state_name) => onChange({ state_name })}
+              options={stateOptions}
+              compact={compact}
+            />
+          </div>
+        )}
+
+        <label className="block space-y-1">
+          <span className={`block ${labelCls}`} style={{ color: "var(--jm-text-secondary)" }}>
+            Mobile Number (Optional · Future SMS OTP)
+          </span>
+          <div className="relative flex items-center">
+            <Phone
+              className={`pointer-events-none absolute left-2.5 ${compact ? "h-3.5 w-3.5" : "h-4 w-4"}`}
+              style={{ color: "var(--jm-primary)" }}
+              aria-hidden="true"
+            />
+            <input
+              type="tel"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={10}
+              value={value.mobile_number}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, "").slice(0, 10);
+                onChange({ mobile_number: digits });
+              }}
+              placeholder="10-digit mobile (e.g. 9876543210)"
+              className={`${inputCls} tabular-nums ${compact ? "pl-8" : "pl-9"}`}
               style={{ borderColor: "var(--jm-border-strong)" }}
             />
-            <datalist id={datalistId}>
-              {stateOptions.map((st) => (
-                <option key={st} value={st} />
-              ))}
-            </datalist>
-          </label>
-        )}
+          </div>
+          <span className="block text-[10px]" style={{ color: "var(--jm-text-muted)" }}>
+            Contact &amp; future SMS OTP only — staff login stays email + password + Email OTP.
+          </span>
+        </label>
 
         {isLocal && (
           <label className="block space-y-1">
-            <span className={labelCls} style={{ color: "var(--jm-text-secondary)" }}>
+            <span className={`block ${labelCls}`} style={{ color: "var(--jm-text-secondary)" }}>
               District / Taluka (Official Scope)
             </span>
             <select
@@ -148,11 +172,12 @@ export function OfficerAssignmentFields({
 
         {isLocal && (
           <label className="block space-y-1">
-            <span className={labelCls} style={{ color: "var(--jm-text-secondary)" }}>
+            <span className={`block ${labelCls}`} style={{ color: "var(--jm-text-secondary)" }}>
               Specific Area / Ward / Locality
             </span>
             <input
               type="text"
+              autoComplete="off"
               value={value.area_label}
               onChange={(e) => onChange({ area_label: e.target.value })}
               placeholder="e.g. Ward 5, Station Road, Bhokar"
@@ -163,8 +188,8 @@ export function OfficerAssignmentFields({
         )}
 
         {isLocal && (
-          <label className="block space-y-1">
-            <span className={labelCls} style={{ color: "var(--jm-text-secondary)" }}>
+          <label className="block space-y-1 sm:col-span-2">
+            <span className={`block ${labelCls}`} style={{ color: "var(--jm-text-secondary)" }}>
               Assigned Department
             </span>
             <select
@@ -184,11 +209,12 @@ export function OfficerAssignmentFields({
         )}
 
         <label className="block space-y-1 sm:col-span-2">
-          <span className={labelCls} style={{ color: "var(--jm-text-secondary)" }}>
+          <span className={`block ${labelCls}`} style={{ color: "var(--jm-text-secondary)" }}>
             Work / Responsibility
           </span>
           <input
             type="text"
+            autoComplete="off"
             maxLength={140}
             value={value.work_description}
             onChange={(e) => onChange({ work_description: e.target.value })}

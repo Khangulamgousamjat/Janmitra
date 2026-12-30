@@ -56,6 +56,8 @@ from app.schemas.state_admin import (
 from app.services.auth_service import resolve_primary_role
 from app.services.staff_assignment_service import (
     apply_staff_assignment,
+    apply_staff_mobile,
+    format_mobile_local,
     load_staff_assignments_map,
 )
 
@@ -338,6 +340,8 @@ def list_local_admins(request: Request, db: DbDep, _ctx: LocalManageDep) -> dict
             "id": str(u.id),
             "display_name": u.display_name,
             "email": u.email_normalized,
+            "mobile_e164": u.mobile_e164,
+            "mobile_number": format_mobile_local(u.mobile_e164),
             "account_status": u.account_status.value,
             "is_lead": u.id in lead_user_ids,
             **assignments_map.get(u.id, {}),
@@ -420,6 +424,9 @@ def create_local_admin(
                         reason="Granted lead admin preset by State Admin.",
                     )
                 )
+    mobile_e164: str | None = None
+    if payload.mobile_number:
+        mobile_e164 = apply_staff_mobile(db, user=user, raw_mobile=payload.mobile_number)
     assignment_data: dict[str, Any] = {}
     if any(
         [
@@ -462,6 +469,8 @@ def create_local_admin(
             "id": str(user.id),
             "display_name": user.display_name,
             "email": user.email_normalized,
+            "mobile_e164": mobile_e164,
+            "mobile_number": format_mobile_local(mobile_e164),
             "account_status": user.account_status.value,
             "is_lead": payload.is_lead,
             **assignment_data,
@@ -492,6 +501,10 @@ def update_local_admin_assignment(
             status_code=403,
         )
     before = load_staff_assignments_map(db, [target.id]).get(target.id, {})
+    prev_mobile = target.mobile_e164
+    new_mobile = prev_mobile
+    if payload.mobile_number is not None:
+        new_mobile = apply_staff_mobile(db, user=target, raw_mobile=payload.mobile_number)
     after = apply_staff_assignment(
         db,
         user=target,
@@ -509,8 +522,14 @@ def update_local_admin_assignment(
             action="LOCAL_ADMIN_ASSIGNMENT_UPDATED",
             entity_type="user",
             entity_id=str(target.id),
-            before_json={k: v for k, v in before.items() if v is not None},
-            after_json={k: v for k, v in after.items() if v is not None},
+            before_json={
+                **{k: v for k, v in before.items() if v is not None},
+                **({"mobile_e164": prev_mobile} if prev_mobile else {}),
+            },
+            after_json={
+                **{k: v for k, v in after.items() if v is not None},
+                **({"mobile_e164": new_mobile} if new_mobile else {}),
+            },
             reason=payload.reason,
             correlation_id=_cid(request),
             outcome="SUCCESS",
@@ -518,7 +537,12 @@ def update_local_admin_assignment(
     )
     db.commit()
     return make_success_response(
-        data={"id": str(target.id), **after},
+        data={
+            "id": str(target.id),
+            "mobile_e164": new_mobile,
+            "mobile_number": format_mobile_local(new_mobile),
+            **after,
+        },
         message="Local officer location and work assignment updated.",
         correlation_id=_cid(request),
         schema_version=get_settings().schema_version,

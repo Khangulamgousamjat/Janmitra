@@ -13,6 +13,7 @@ class CreateLocalAdminRequest(BaseModel):
     area_label: str | None = Field(default=None, max_length=120)
     department_id: str | None = Field(default=None, max_length=64)
     work_description: str | None = Field(default=None, max_length=140)
+    mobile_number: str | None = Field(default=None, max_length=20)
 
     @field_validator("display_name")
     @classmethod
@@ -29,6 +30,7 @@ class UpdateLocalAdminAssignmentRequest(BaseModel):
     area_label: str | None = Field(default=None, max_length=120)
     department_id: str | None = Field(default=None, max_length=64)
     work_description: str | None = Field(default=None, max_length=140)
+    mobile_number: str | None = Field(default=None, max_length=20)
     reason: str = Field(
         default="Updated local officer location and work assignment.", min_length=3, max_length=400
     )

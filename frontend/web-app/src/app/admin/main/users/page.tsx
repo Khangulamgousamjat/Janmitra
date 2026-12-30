@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { Building2, ClipboardList, MapPin, Pencil } from "lucide-react";
+import { Building2, ClipboardList, MapPin, Pencil, Phone } from "lucide-react";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
 import {
@@ -25,6 +25,8 @@ interface ManagedUser {
   id: string;
   display_name: string;
   email: string | null;
+  mobile_e164?: string | null;
+  mobile_number?: string | null;
   role_code: string;
   account_status: string;
   email_verified: boolean;
@@ -223,7 +225,6 @@ export default function MainUsersPage() {
               onChange={(patch) => setNewAssign((prev) => ({ ...prev, ...patch }))}
               jurisdictions={jurisdictions}
               departments={departments}
-              datalistId="main-new-state-list"
             />
 
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -253,6 +254,7 @@ export default function MainUsersPage() {
                         area_label: newAssign.area_label.trim() || null,
                         department_id: newAssign.department_id || null,
                         work_description: newAssign.work_description.trim() || null,
+                        mobile_number: newAssign.mobile_number.trim() || null,
                       },
                     });
                     setName("");
@@ -344,6 +346,15 @@ export default function MainUsersPage() {
                             <MapPin className="h-3 w-3 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
                             <span>{locSummary || "Location not assigned yet"}</span>
                           </span>
+                          {u.mobile_e164 && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-semibold tabular-nums"
+                              style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)", color: "var(--jm-text-primary)" }}
+                            >
+                              <Phone className="h-3 w-3 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
+                              <span>{u.mobile_e164} · Contact only</span>
+                            </span>
+                          )}
                           {u.department_name && (
                             <span
                               className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-semibold"
@@ -383,6 +394,7 @@ export default function MainUsersPage() {
                                 area_label: u.area_label ?? "",
                                 department_id: u.department_id ?? "",
                                 work_description: u.work_description ?? "",
+                                mobile_number: u.mobile_number ?? "",
                               });
                             }
                           }}
@@ -478,7 +490,6 @@ export default function MainUsersPage() {
                         onChange={(patch) => setAssignDraft((prev) => ({ ...prev, ...patch }))}
                         jurisdictions={jurisdictions}
                         departments={departments}
-                        datalistId={`state-edit-${u.id}`}
                       />
                       <div className="flex flex-wrap items-center gap-2">
                         <input
@@ -502,6 +513,7 @@ export default function MainUsersPage() {
                                   area_label: assignDraft.area_label.trim() || null,
                                   department_id: assignDraft.department_id || null,
                                   work_description: assignDraft.work_description.trim() || null,
+                                  mobile_number: assignDraft.mobile_number.trim(),
                                   reason: assignReason.trim() || "Updated officer location and work assignment.",
                                 },
                               });

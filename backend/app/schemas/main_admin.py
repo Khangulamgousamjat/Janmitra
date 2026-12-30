@@ -14,6 +14,7 @@ class CreateManagedUserRequest(BaseModel):
     area_label: str | None = Field(default=None, max_length=120)
     department_id: str | None = Field(default=None, max_length=64)
     work_description: str | None = Field(default=None, max_length=140)
+    mobile_number: str | None = Field(default=None, max_length=20)
     reason: str = Field(
         default="Provisioned by Developer Main Admin.", min_length=3, max_length=400
     )
@@ -33,6 +34,7 @@ class UpdateManagedUserAssignmentRequest(BaseModel):
     area_label: str | None = Field(default=None, max_length=120)
     department_id: str | None = Field(default=None, max_length=64)
     work_description: str | None = Field(default=None, max_length=140)
+    mobile_number: str | None = Field(default=None, max_length=20)
     reason: str = Field(
         default="Updated officer location and work assignment.", min_length=3, max_length=400
     )

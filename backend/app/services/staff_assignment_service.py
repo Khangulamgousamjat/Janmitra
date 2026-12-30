@@ -13,6 +13,8 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.errors import AppError, ErrorCode
+from app.core.security import normalize_indian_mobile
 from app.db.enums import JurisdictionType, RoleCode
 from app.models.identity import (
     Department,
@@ -25,6 +27,47 @@ from app.models.identity import (
 )
 
 _MAX_DESIGNATION_LEN = 160
+
+
+def apply_staff_mobile(
+    db: Session,
+    *,
+    user: User,
+    raw_mobile: str | None,
+) -> str | None:
+    """Validate & save optional staff mobile number (contact / future SMS OTP only; NOT for login)."""
+    cleaned = (raw_mobile or "").strip()
+    if not cleaned:
+        user.mobile_e164 = None
+        user.mobile_verified_at = None
+        return None
+    normalized = normalize_indian_mobile(cleaned)
+    if not normalized:
+        raise AppError(
+            message="Enter a valid 10-digit Indian mobile number (starting with 6–9).",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+        )
+    conflict = db.scalar(
+        select(User).where(User.mobile_e164 == normalized, User.id != user.id)
+    )
+    if conflict is not None:
+        raise AppError(
+            message="This mobile number is already linked to another account.",
+            error_code=ErrorCode.CONFLICT,
+            status_code=409,
+        )
+    if user.mobile_e164 != normalized:
+        user.mobile_e164 = normalized
+        user.mobile_verified_at = None  # Future SMS OTP will verify it
+    return normalized
+
+
+def format_mobile_local(mobile_e164: str | None) -> str | None:
+    """Convert +919876543210 -> 9876543210 for crisp editable form inputs."""
+    if not mobile_e164:
+        return None
+    return mobile_e164.removeprefix("+91")
 
 
 def encode_staff_designation(

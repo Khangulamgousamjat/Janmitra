@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { Building2, ClipboardList, MapPin, Pencil } from "lucide-react";
+import { Building2, ClipboardList, MapPin, Pencil, Phone } from "lucide-react";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
 import {
   EMPTY_ASSIGNMENT,
@@ -25,6 +25,8 @@ interface LocalAdminRow {
   id: string;
   display_name: string;
   email: string | null;
+  mobile_e164?: string | null;
+  mobile_number?: string | null;
   account_status: string;
   is_lead?: boolean;
   employee_code?: string | null;
@@ -121,7 +123,6 @@ export default function StateLocalAdminsPage() {
               onChange={(patch) => setNewAssign((prev) => ({ ...prev, ...patch }))}
               jurisdictions={jurisdictions}
               departments={departments}
-              datalistId="state-new-list"
             />
 
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -146,6 +147,7 @@ export default function StateLocalAdminsPage() {
                         area_label: newAssign.area_label.trim() || null,
                         department_id: newAssign.department_id || null,
                         work_description: newAssign.work_description.trim() || null,
+                        mobile_number: newAssign.mobile_number.trim() || null,
                       },
                     });
                     setName("");
@@ -200,6 +202,12 @@ export default function StateLocalAdminsPage() {
                           <MapPin className="h-3 w-3 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
                           <span>{loc || "Location not assigned yet"}</span>
                         </span>
+                        {u.mobile_e164 && (
+                          <span className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-semibold tabular-nums" style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}>
+                            <Phone className="h-3 w-3 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
+                            <span>{u.mobile_e164} · Contact only</span>
+                          </span>
+                        )}
                         {u.department_name && (
                           <span className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-semibold" style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}>
                             <Building2 className="h-3 w-3 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
@@ -230,6 +238,7 @@ export default function StateLocalAdminsPage() {
                               area_label: u.area_label ?? "",
                               department_id: u.department_id ?? "",
                               work_description: u.work_description ?? "",
+                              mobile_number: u.mobile_number ?? "",
                             });
                           }
                         }}
@@ -271,7 +280,6 @@ export default function StateLocalAdminsPage() {
                         onChange={(patch) => setEditDraft((prev) => ({ ...prev, ...patch }))}
                         jurisdictions={jurisdictions}
                         departments={departments}
-                        datalistId={`state-local-edit-${u.id}`}
                       />
                       <div className="flex flex-wrap items-center gap-2">
                         <input
@@ -295,6 +303,7 @@ export default function StateLocalAdminsPage() {
                                   area_label: editDraft.area_label.trim() || null,
                                   department_id: editDraft.department_id || null,
                                   work_description: editDraft.work_description.trim() || null,
+                                  mobile_number: editDraft.mobile_number.trim(),
                                   reason: editReason.trim() || "Updated local officer location and work assignment.",
                                 },
                               });

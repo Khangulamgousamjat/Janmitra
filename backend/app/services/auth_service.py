@@ -572,6 +572,14 @@ def login_with_password(
     device_label: str,
     correlation_id: str,
 ) -> tuple[dict[str, Any], IssuedSession | None, int]:
+    # Staff accounts strictly sign in with official email only — mobile numbers on staff
+    # profiles are stored solely for contact & future SMS OTP, never for login.
+    if door == "staff" and "@" not in identifier.strip():
+        raise AppError(
+            message="Please sign in with your official email address.",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+        )
     user, lock_key = _find_user_by_identifier(db, identifier)
     _check_lockout(db, lock_key)
 
