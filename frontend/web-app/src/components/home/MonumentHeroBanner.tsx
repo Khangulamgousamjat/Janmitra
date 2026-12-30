@@ -1,17 +1,26 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Bot, Mic } from "lucide-react";
+import { ArrowRight, Bot, MessageSquare, Mic } from "lucide-react";
 import { useAppUi } from "@/components/providers/AppUiProvider";
 
 /**
  * IGOD-inspired full-width Red Fort (Lal Qila) hero banner (APR-048):
  * - Clean majestic sandstone monument backdrop (NO blur, NO heavy box covering the fort!)
  * - Centered clickable solid #FFFFFF pill bar right in place of the old search bar:
- *   tapping anywhere opens the full Talking AI Chatbot & Live Voice Call at /chat.
+ *   its CTA smoothly alternates between "Chat" and "Talk" every ~1.6s and opens /chat.
  */
 export function MonumentHeroBanner() {
   const { locale } = useAppUi();
+  const [showTalk, setShowTalk] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setShowTalk((prev) => !prev);
+    }, 1600);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const copy =
     locale === "mr"
@@ -19,7 +28,8 @@ export function MonumentHeroBanner() {
           eyebrow: "बोलणारा AI सहाय्यक · इंग्रजी, हिंदी, मराठी व Hinglish",
           heading: "एकदा सांगा. आम्ही योग्य विभागापर्यंत पोहोचवतो.",
           barText: "जनमित्र AI शी बोला — तुमची तक्रार सांगा किंवा स्थिती तपासा…",
-          barAction: "AI चॅट उघडा",
+          chatLabel: "चॅट",
+          talkLabel: "बोला",
           liveHint: "थेट व्हॉइस कॉलद्वारे एक-एक प्रश्नाचे उत्तर देऊन तक्रार नोंदवा",
         }
       : locale === "hi"
@@ -27,16 +37,20 @@ export function MonumentHeroBanner() {
             eyebrow: "बोलने वाला AI सहायक · अंग्रेज़ी, हिंदी, मराठी व Hinglish",
             heading: "एक बार बताइए। हम सही विभाग तक पहुँचाते हैं।",
             barText: "जनमित्र AI से बात करें — अपनी शिकायत बताएँ या स्थिति जानें…",
-            barAction: "AI चैट खोलें",
+            chatLabel: "चैट",
+            talkLabel: "बात करें",
             liveHint: "लाइव वॉइस कॉल पर बोलकर एक-एक सवाल का जवाब दें और शिकायत दर्ज करें",
           }
         : {
             eyebrow: "Talking AI Assistant · EN, हिंदी, मराठी & Hinglish",
             heading: "Say it once. We take it to the right office.",
             barText: "Talk to JanMitra AI — speak or type your grievance…",
-            barAction: "Open AI Chat",
+            chatLabel: "Chat",
+            talkLabel: "Talk",
             liveHint: "Click to start a live talking AI call or chat in EN, हिंदी, मराठी & Hinglish",
           };
+
+  const activeLabel = showTalk ? copy.talkLabel : copy.chatLabel;
 
   return (
     <section
@@ -86,7 +100,7 @@ export function MonumentHeroBanner() {
         {/* Single clean clickable pill bar -> opens full Talking AI Chatbot (/chat) */}
         <Link
           href="/chat"
-          aria-label={`${copy.barText} — ${copy.barAction}`}
+          aria-label={`${copy.barText} — ${copy.chatLabel} / ${copy.talkLabel}`}
           className="group mx-auto mt-8 flex max-w-2xl items-center gap-3 rounded-full border-2 p-2 pl-2.5 text-left transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0"
           style={{
             backgroundColor: "var(--jm-surface)",
@@ -111,11 +125,18 @@ export function MonumentHeroBanner() {
 
           <span
             lang={locale}
-            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-5 text-sm font-bold text-white transition-opacity group-hover:opacity-95"
+            className="inline-flex h-11 min-w-[108px] shrink-0 items-center justify-center gap-1.5 rounded-full px-5 text-sm font-bold text-white transition-all duration-300 group-hover:opacity-95"
             style={{ backgroundColor: "#0f7a53" }}
           >
-            <span className="hidden sm:inline">{copy.barAction}</span>
-            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+            {showTalk ? (
+              <Mic className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <MessageSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            <span key={activeLabel} className="inline-block">
+              {activeLabel}
+            </span>
+            <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </span>
         </Link>
 
