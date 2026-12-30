@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useParams } from "next/navigation";
 import { Sparkles } from "lucide-react";
 import { AdminWorkspaceShell } from "@/components/admin/AdminWorkspaceShell";
+import { CaseTraceabilityChain } from "@/components/workflow/CaseTraceabilityChain";
 import { EscalationLadderCard } from "@/components/workflow/EscalationLadderCard";
 import { FieldVerificationPanel } from "@/components/workflow/FieldVerificationPanel";
 import { SilentCitizenStatusCard } from "@/components/workflow/SilentCitizenStatusCard";
@@ -17,6 +18,7 @@ import { ApiClientError, apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { webEnv } from "@/lib/env";
+import { formatStatusLabel } from "@/lib/formatLabels";
 import { isStaffRole } from "@/lib/safeRedirect";
 
 interface RagPrecedent {
@@ -219,7 +221,7 @@ export default function StaffGrievanceDetailPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CopyableIdPill value={detail.public_reference} />
           <span className="rounded-full px-3 py-1 text-xs font-bold" style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}>
-            {detail.status.replace(/_/g, " ")} · v{detail.version}
+            {formatStatusLabel(detail.status)} · v{detail.version}
           </span>
         </div>
         <p className="text-sm leading-relaxed" style={{ color: "var(--jm-text-secondary)" }}>
@@ -248,6 +250,34 @@ export default function StaffGrievanceDetailPage() {
           </div>
         )}
       </section>
+
+      {/* Connected end-to-end Traceability Chain */}
+      <CaseTraceabilityChain
+        role={sessionPreview?.role}
+        data={{
+          public_reference: detail.public_reference,
+          status: detail.status,
+          version: detail.version,
+          category_name: detail.category_name,
+          department_name: detail.department_name,
+          sensitive: detail.sensitive,
+          identity_hiding: detail.identity_hiding,
+          active_assignee: detail.active_assignee,
+          evidence_count: detail.evidence?.length ?? 0,
+          before_count: detail.before_after_evidence?.before.length ?? 0,
+          after_count: detail.before_after_evidence?.after.length ?? 0,
+          work_orders_count: detail.work_orders?.length ?? 0,
+          notifications_count: detail.notifications_dispatched?.length ?? 0,
+          policy_rule_ref: detail.ai_advisory.policy_rule_ref,
+          ai_confidence: detail.ai_advisory.confidence ?? detail.ai_advisory.explainability?.confidence,
+          rag_count:
+            detail.ai_advisory.rag_precedents?.length ??
+            detail.ai_advisory.explainability?.retrieved_cases_count ??
+            0,
+          exact_rules_count: detail.ai_advisory.explainability?.exact_policy_rules?.length ?? 0,
+          incident_ref: detail.incident_group?.incident_reference ?? null,
+        }}
+      />
 
       {/* Citizen Voice Note Audio Attachments (playable directly by officer) */}
       {(detail.evidence ?? []).some((e) => e.file_kind === "AUDIO") && (
@@ -646,16 +676,22 @@ export default function StaffGrievanceDetailPage() {
       )}
 
       {/* Extension 03: Multi-Department Linked Tasks, Dependencies & Hand-Off Loop Guard */}
-      <TaskCoordinationPanel publicRef={detail.public_reference} mode="staff" onParentRefresh={() => void load()} />
+      <div id="task-coordination" className="scroll-mt-20">
+        <TaskCoordinationPanel publicRef={detail.public_reference} mode="staff" onParentRefresh={() => void load()} />
+      </div>
 
       {/* Extension 04: Field Verification & Anti-Spoofing (Human Review Mandatory) */}
-      <FieldVerificationPanel publicRef={detail.public_reference} />
+      <div id="field-verification" className="scroll-mt-20">
+        <FieldVerificationPanel publicRef={detail.public_reference} />
+      </div>
 
       {/* Extension 05: Silent Citizen Reminders & Silence ≠ Agreement Guard */}
       <SilentCitizenStatusCard publicRef={detail.public_reference} />
 
       {/* Extension 07: Reopening & 3-Tier SLA Escalation Ladder (Simulated Clock) */}
-      <EscalationLadderCard publicRef={detail.public_reference} />
+      <div id="escalation-ladder" className="scroll-mt-20">
+        <EscalationLadderCard publicRef={detail.public_reference} />
+      </div>
 
       {/* Clarification & Internal Note */}
       <div className="grid gap-4 md:grid-cols-2">
