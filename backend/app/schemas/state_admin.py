@@ -8,6 +8,11 @@ class CreateLocalAdminRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=8, max_length=128)  # NEVER trimmed
     is_lead: bool = False
+    state_name: str | None = Field(default=None, max_length=80)
+    jurisdiction_code: str | None = Field(default=None, max_length=80)
+    area_label: str | None = Field(default=None, max_length=120)
+    department_id: str | None = Field(default=None, max_length=64)
+    work_description: str | None = Field(default=None, max_length=140)
 
     @field_validator("display_name")
     @classmethod
@@ -16,6 +21,17 @@ class CreateLocalAdminRequest(BaseModel):
         if len(stripped) < 2:
             raise ValueError("Display name must contain at least 2 non-space characters.")
         return stripped
+
+
+class UpdateLocalAdminAssignmentRequest(BaseModel):
+    state_name: str | None = Field(default=None, max_length=80)
+    jurisdiction_code: str | None = Field(default=None, max_length=80)
+    area_label: str | None = Field(default=None, max_length=120)
+    department_id: str | None = Field(default=None, max_length=64)
+    work_description: str | None = Field(default=None, max_length=140)
+    reason: str = Field(
+        default="Updated local officer location and work assignment.", min_length=3, max_length=400
+    )
 
 
 class UpdateLocalAdminStatusRequest(BaseModel):

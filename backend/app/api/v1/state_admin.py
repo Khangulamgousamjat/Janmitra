@@ -50,9 +50,14 @@ from app.schemas.state_admin import (
     CreateAnnouncementRequest,
     CreateLocalAdminRequest,
     UpdateAnnouncementRequest,
+    UpdateLocalAdminAssignmentRequest,
     UpdateLocalAdminStatusRequest,
 )
 from app.services.auth_service import resolve_primary_role
+from app.services.staff_assignment_service import (
+    apply_staff_assignment,
+    load_staff_assignments_map,
+)
 
 state_admin_router = APIRouter(tags=["state_admin"])
 
@@ -327,6 +332,7 @@ def list_local_admins(request: Request, db: DbDep, _ctx: LocalManageDep) -> dict
                     )
                 ).all()
             )
+    assignments_map = load_staff_assignments_map(db, [u.id for u in users])
     items = [
         {
             "id": str(u.id),
@@ -334,6 +340,7 @@ def list_local_admins(request: Request, db: DbDep, _ctx: LocalManageDep) -> dict
             "email": u.email_normalized,
             "account_status": u.account_status.value,
             "is_lead": u.id in lead_user_ids,
+            **assignments_map.get(u.id, {}),
         }
         for u in users
     ]
@@ -413,6 +420,26 @@ def create_local_admin(
                         reason="Granted lead admin preset by State Admin.",
                     )
                 )
+    assignment_data: dict[str, Any] = {}
+    if any(
+        [
+            payload.state_name,
+            payload.jurisdiction_code,
+            payload.area_label,
+            payload.department_id,
+            payload.work_description,
+        ]
+    ):
+        assignment_data = apply_staff_assignment(
+            db,
+            user=user,
+            role_enum=RoleCode.DISTRICT_MUNICIPAL_ADMIN,
+            state_name=payload.state_name,
+            jurisdiction_code=payload.jurisdiction_code,
+            area_label=payload.area_label,
+            department_id=payload.department_id,
+            work_description=payload.work_description,
+        )
     db.add(
         AuditEvent(
             actor_type=_actor_for(ctx.role),
@@ -423,6 +450,7 @@ def create_local_admin(
             after_json={
                 "role": RoleCode.DISTRICT_MUNICIPAL_ADMIN.value,
                 "is_lead": payload.is_lead,
+                **{k: v for k, v in assignment_data.items() if v is not None},
             },
             correlation_id=_cid(request),
             outcome="SUCCESS",
@@ -436,8 +464,62 @@ def create_local_admin(
             "email": user.email_normalized,
             "account_status": user.account_status.value,
             "is_lead": payload.is_lead,
+            **assignment_data,
         },
         message="District / Municipal Admin account created.",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
+@state_admin_router.patch("/admin/state/local-admins/{user_id}/assignment")
+def update_local_admin_assignment(
+    user_id: str,
+    payload: UpdateLocalAdminAssignmentRequest,
+    request: Request,
+    db: DbDep,
+    ctx: LocalManageDep,
+) -> dict[str, Any]:
+    uid = _parse_uuid(user_id, "user ID")
+    target = db.get(User, uid)
+    if target is None:
+        raise AppError(message="Local admin not found.", error_code=ErrorCode.NOT_FOUND, status_code=404)
+    role_enum = resolve_primary_role(db, target.id)
+    if role_enum != RoleCode.DISTRICT_MUNICIPAL_ADMIN:
+        raise AppError(
+            message="State Admin can edit assignments only for District Municipal Admin accounts.",
+            error_code=ErrorCode.FORBIDDEN,
+            status_code=403,
+        )
+    before = load_staff_assignments_map(db, [target.id]).get(target.id, {})
+    after = apply_staff_assignment(
+        db,
+        user=target,
+        role_enum=role_enum,
+        state_name=payload.state_name,
+        jurisdiction_code=payload.jurisdiction_code,
+        area_label=payload.area_label,
+        department_id=payload.department_id,
+        work_description=payload.work_description,
+    )
+    db.add(
+        AuditEvent(
+            actor_type=_actor_for(ctx.role),
+            actor_id=ctx.user.id,
+            action="LOCAL_ADMIN_ASSIGNMENT_UPDATED",
+            entity_type="user",
+            entity_id=str(target.id),
+            before_json={k: v for k, v in before.items() if v is not None},
+            after_json={k: v for k, v in after.items() if v is not None},
+            reason=payload.reason,
+            correlation_id=_cid(request),
+            outcome="SUCCESS",
+        )
+    )
+    db.commit()
+    return make_success_response(
+        data={"id": str(target.id), **after},
+        message="Local officer location and work assignment updated.",
         correlation_id=_cid(request),
         schema_version=get_settings().schema_version,
     )

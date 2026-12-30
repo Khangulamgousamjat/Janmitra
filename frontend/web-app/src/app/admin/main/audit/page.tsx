@@ -10,6 +10,7 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest } from "@/lib/apiClient";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { webEnv } from "@/lib/env";
+import { formatEventLabel, formatRoleLabel, formatStatusLabel } from "@/lib/formatLabels";
 import { isStaffRole } from "@/lib/safeRedirect";
 
 interface AiActorLog {
@@ -221,13 +222,13 @@ export default function MainAuditPage() {
                             color: isAi ? "#fff" : "var(--jm-text-primary)",
                           }}
                         >
-                          {r.actor_type}
+                          {formatRoleLabel(r.actor_type)}
                         </span>
-                        <p className="font-mono font-bold">{r.action} <span style={{ color: "var(--jm-text-muted)" }}>({r.outcome})</span></p>
+                        <p className="font-bold">{formatEventLabel(r.action)} <span style={{ color: "var(--jm-text-muted)" }}>({formatStatusLabel(r.outcome)})</span></p>
                       </div>
                       <span className="tabular-nums" style={{ color: "var(--jm-text-muted)" }}>{new Date(r.occurred_at).toLocaleString()}</span>
                     </div>
-                    <p style={{ color: "var(--jm-text-muted)" }}>{r.entity_type}:{r.entity_id}{r.reason ? ` — ${r.reason}` : ""}</p>
+                    <p style={{ color: "var(--jm-text-muted)" }}>{formatEventLabel(r.entity_type)} · {r.entity_id}{r.reason ? ` — ${r.reason}` : ""}</p>
                     {isAi && r.ai_actor_log && (
                       <pre
                         className="overflow-x-auto rounded-xl border p-2.5 font-mono text-[11px] leading-relaxed"
@@ -251,8 +252,8 @@ export default function MainAuditPage() {
               {sec.security_events.map((s) => (
                 <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-3.5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
                   <div className="flex items-center gap-2">
-                    <span className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ backgroundColor: "var(--jm-bg-almond)", color: s.severity === "HIGH" || s.severity === "CRITICAL" ? "var(--jm-status-danger)" : "var(--jm-primary)" }}>{s.severity}</span>
-                    <span className="font-mono font-bold">{s.event_type}</span>
+                    <span className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ backgroundColor: "var(--jm-bg-almond)", color: s.severity === "HIGH" || s.severity === "CRITICAL" ? "var(--jm-status-danger)" : "var(--jm-primary)" }}>{formatStatusLabel(s.severity)}</span>
+                    <span className="font-bold">{formatEventLabel(s.event_type)}</span>
                   </div>
                   <span className="tabular-nums" style={{ color: "var(--jm-text-muted)" }}>{new Date(s.occurred_at).toLocaleString()}</span>
                 </li>
@@ -265,8 +266,8 @@ export default function MainAuditPage() {
               {sec.data_access_events.map((d) => (
                 <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-3.5" style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}>
                   <div>
-                    <p className="font-bold">{d.subject_type} · {d.access_type}</p>
-                    <p style={{ color: "var(--jm-text-muted)" }}>Purpose: {d.purpose_code}</p>
+                    <p className="font-bold">{formatEventLabel(d.subject_type)} · {formatEventLabel(d.access_type)}</p>
+                    <p style={{ color: "var(--jm-text-muted)" }}>Purpose: {formatEventLabel(d.purpose_code)}</p>
                   </div>
                   <span className="tabular-nums" style={{ color: "var(--jm-text-muted)" }}>{new Date(d.occurred_at).toLocaleString()}</span>
                 </li>

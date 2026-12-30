@@ -10,6 +10,7 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { formatStatusLabel } from "@/lib/formatLabels";
 import { isStaffRole } from "@/lib/safeRedirect";
 
 interface TechHealthPayload {
@@ -207,7 +208,7 @@ export default function MainOpsPage() {
                   <li key={inc.id} className="rounded-xl border p-3" style={{ borderColor: "var(--jm-border-subtle)" }}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="font-bold">
-                        [{inc.severity}] {inc.metadata.title ?? "Incident"}
+                        [{formatStatusLabel(inc.severity)}] {inc.metadata.title ?? "Incident"}
                         {inc.metadata.cert_in_reported && (
                           <span className="ml-2 rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-status-danger)" }}>
                             CERT-In 6h

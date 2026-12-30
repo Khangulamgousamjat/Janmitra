@@ -17,6 +17,7 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { ApiClientError, apiRequest, peekApiCache } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { formatStatusLabel } from "@/lib/formatLabels";
 import {
   buildStaffLoginRedirect,
   isStaffRole,
@@ -746,7 +747,7 @@ export default function AgentObservabilityPage() {
                         >
                           <span className="font-mono font-bold">{t.action_type}</span>
                           <span className="rounded-full px-2 py-0.5 font-bold" style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}>
-                            {t.outcome}
+                            {formatStatusLabel(t.outcome)}
                           </span>
                         </li>
                       ))}

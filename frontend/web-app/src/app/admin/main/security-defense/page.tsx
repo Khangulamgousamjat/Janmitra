@@ -11,6 +11,7 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { formatEventLabel } from "@/lib/formatLabels";
 import { isStaffRole } from "@/lib/safeRedirect";
 
 interface DefenseInspectResult {
@@ -275,7 +276,7 @@ export default function SecurityDefensePage() {
                   <tbody>
                     {events.map((ev) => (
                       <tr key={ev.id} className="border-b" style={{ borderColor: "var(--jm-border-subtle)" }}>
-                        <td className="py-2 pr-3 font-mono font-bold text-red-800">{ev.event_type}</td>
+                        <td className="py-2 pr-3 font-bold text-red-800">{formatEventLabel(ev.event_type)}</td>
                         <td className="py-2 pr-3 font-mono">{ev.metadata?.public_reference ?? "—"}</td>
                         <td className="py-2 pr-3">
                           {(ev.metadata?.blocked_actions ?? []).join(", ") || "—"}

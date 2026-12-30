@@ -7,6 +7,7 @@ import { MAIN_NAV_ITEMS } from "@/components/admin/mainNav";
 import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { apiRequest, peekApiCache } from "@/lib/apiClient";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { formatEventLabel, formatRoleLabel, formatStatusLabel } from "@/lib/formatLabels";
 import { isStaffRole } from "@/lib/safeRedirect";
 
 interface MainOverview {
@@ -143,8 +144,8 @@ export default function MainAdminOverviewPage() {
             {data.recent_audit.map((ev) => (
               <li key={ev.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2" style={{ borderColor: "var(--jm-border-subtle)" }}>
                 <div>
-                  <p className="font-bold">{ev.action}</p>
-                  <p style={{ color: "var(--jm-text-muted)" }}>{ev.actor_type} · {ev.entity_type} · {ev.outcome}</p>
+                  <p className="font-bold">{formatEventLabel(ev.action)}</p>
+                  <p style={{ color: "var(--jm-text-muted)" }}>{formatRoleLabel(ev.actor_type)} · {formatEventLabel(ev.entity_type)} · {formatStatusLabel(ev.outcome)}</p>
                 </div>
                 <span className="tabular-nums" style={{ color: "var(--jm-text-muted)" }}>{new Date(ev.occurred_at).toLocaleString()}</span>
               </li>
@@ -162,9 +163,9 @@ export default function MainAdminOverviewPage() {
                 <li key={ev.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2" style={{ borderColor: "var(--jm-border-subtle)" }}>
                   <div className="flex items-center gap-2">
                     <span className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ backgroundColor: "var(--jm-bg-almond)", color: ev.severity === "HIGH" || ev.severity === "CRITICAL" ? "var(--jm-status-danger)" : "var(--jm-primary)" }}>
-                      {ev.severity}
+                      {formatStatusLabel(ev.severity)}
                     </span>
-                    <span className="font-bold">{ev.event_type}</span>
+                    <span className="font-bold">{formatEventLabel(ev.event_type)}</span>
                   </div>
                   <span className="tabular-nums" style={{ color: "var(--jm-text-muted)" }}>{new Date(ev.occurred_at).toLocaleString()}</span>
                 </li>

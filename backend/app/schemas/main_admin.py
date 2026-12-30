@@ -9,6 +9,11 @@ class CreateManagedUserRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)  # NEVER trimmed
     role_code: str = Field(pattern="^(citizen|district_municipal_admin|state_admin)$")
     is_lead: bool = False
+    state_name: str | None = Field(default=None, max_length=80)
+    jurisdiction_code: str | None = Field(default=None, max_length=80)
+    area_label: str | None = Field(default=None, max_length=120)
+    department_id: str | None = Field(default=None, max_length=64)
+    work_description: str | None = Field(default=None, max_length=140)
     reason: str = Field(
         default="Provisioned by Developer Main Admin.", min_length=3, max_length=400
     )
@@ -19,6 +24,25 @@ class CreateManagedUserRequest(BaseModel):
         stripped = v.strip()
         if len(stripped) < 2:
             raise ValueError("Value must contain non-space characters.")
+        return stripped
+
+
+class UpdateManagedUserAssignmentRequest(BaseModel):
+    state_name: str | None = Field(default=None, max_length=80)
+    jurisdiction_code: str | None = Field(default=None, max_length=80)
+    area_label: str | None = Field(default=None, max_length=120)
+    department_id: str | None = Field(default=None, max_length=64)
+    work_description: str | None = Field(default=None, max_length=140)
+    reason: str = Field(
+        default="Updated officer location and work assignment.", min_length=3, max_length=400
+    )
+
+    @field_validator("reason")
+    @classmethod
+    def _non_blank_reason(cls, v: str) -> str:
+        stripped = v.strip()
+        if len(stripped) < 3:
+            raise ValueError("Reason must be at least 3 non-space characters.")
         return stripped
 
 

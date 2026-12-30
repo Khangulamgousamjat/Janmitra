@@ -38,10 +38,4 @@ export function getNavItemsForRole(role: string | null | undefined): AdminNavIte
   return LOCAL_NAV_ITEMS;
 }
 
-export function formatRoleLabel(role: string | null | undefined): string {
-  if (role === "developer_main_admin") return "Developer Main Admin";
-  if (role === "state_admin") return "State Admin";
-  if (role === "district_municipal_admin") return "District / Municipal Admin";
-  if (role === "citizen") return "Citizen";
-  return "Staff";
-}
+export { formatRoleLabel } from "@/lib/formatLabels";

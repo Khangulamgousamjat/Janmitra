@@ -18,6 +18,7 @@ import { SkeletonCard } from "@/components/state/DefensiveStates";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest } from "@/lib/apiClient";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { formatStatusLabel } from "@/lib/formatLabels";
 import {
   applyPolicyBundle,
   fetchCasePolicyRequirements,
@@ -503,7 +504,7 @@ export default function PolicyLivePage() {
                         <td className="py-1.5 pr-2">{it.category_id} / {it.taluka}</td>
                         <td className="py-1.5 pr-2 font-mono">{it.department_id} · {it.sla_days}d ({it.rule_source === "LOCAL_RULE" ? "local" : "default"})</td>
                         <td className="py-1.5 pr-2 font-mono">{it.submitted_on} → {it.due_on}</td>
-                        <td className="py-1.5 pr-2 font-bold">{it.outcome}</td>
+                        <td className="py-1.5 pr-2 font-bold">{formatStatusLabel(it.outcome)}</td>
                         <td className="py-1.5">
                           {it.missing_fields.length > 0 ? `missing: ${it.missing_fields.join(", ")} ` : ""}
                           {it.invalid_fields.length > 0 ? `invalid: ${it.invalid_fields.map((x) => x.field_id).join(", ")}` : ""}

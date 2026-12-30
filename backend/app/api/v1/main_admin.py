@@ -79,6 +79,7 @@ from app.schemas.main_admin import (
     CreateCategoryPolicyVersionRequest,
     CreateManagedUserRequest,
     RecordTechIncidentRequest,
+    UpdateManagedUserAssignmentRequest,
     UpdateManagedUserRoleRequest,
     UpdateManagedUserStatusRequest,
     UpdatePortalAssetRequest,
@@ -86,6 +87,10 @@ from app.schemas.main_admin import (
     UpsertPermissionOverrideRequest,
 )
 from app.services.auth_service import resolve_primary_role
+from app.services.staff_assignment_service import (
+    apply_staff_assignment,
+    load_staff_assignments_map,
+)
 
 main_admin_router = APIRouter(tags=["main_admin"])
 
@@ -345,6 +350,7 @@ def list_all_users(
             .group_by(UserPermissionOverride.user_id)
         ).all()
     )
+    assignments_map = load_staff_assignments_map(db, user_ids)
     items = [
         {
             "id": str(u.id),
@@ -355,6 +361,7 @@ def list_all_users(
             "email_verified": u.email_verified_at is not None,
             "override_count": int(override_counts.get(u.id, 0)),
             "created_at": ensure_utc(u.created_at).isoformat(),  # type: ignore[union-attr]
+            **assignments_map.get(u.id, {}),
         }
         for u in users
     ]
@@ -436,6 +443,26 @@ def create_managed_user(
                         reason="Granted lead admin preset by Developer Main Admin.",
                     )
                 )
+    assignment_data: dict[str, Any] = {}
+    if role_enum != RoleCode.CITIZEN and any(
+        [
+            payload.state_name,
+            payload.jurisdiction_code,
+            payload.area_label,
+            payload.department_id,
+            payload.work_description,
+        ]
+    ):
+        assignment_data = apply_staff_assignment(
+            db,
+            user=user,
+            role_enum=role_enum,
+            state_name=payload.state_name,
+            jurisdiction_code=payload.jurisdiction_code,
+            area_label=payload.area_label,
+            department_id=payload.department_id,
+            work_description=payload.work_description,
+        )
     db.add(
         AuditEvent(
             actor_type=ActorType.DEVELOPER_MAIN_ADMIN,
@@ -443,7 +470,11 @@ def create_managed_user(
             action="MAIN_ADMIN_USER_CREATED",
             entity_type="user",
             entity_id=str(user.id),
-            after_json={"role": role_enum.value, "is_lead": payload.is_lead},
+            after_json={
+                "role": role_enum.value,
+                "is_lead": payload.is_lead,
+                **{k: v for k, v in assignment_data.items() if v is not None},
+            },
             reason=payload.reason,
             correlation_id=_cid(request),
             outcome="SUCCESS",
@@ -457,8 +488,62 @@ def create_managed_user(
             "email": user.email_normalized,
             "role_code": role_enum.value,
             "account_status": user.account_status.value,
+            **assignment_data,
         },
         message="Managed account created.",
+        correlation_id=_cid(request),
+        schema_version=get_settings().schema_version,
+    )
+
+
+@main_admin_router.patch("/admin/main/users/{user_id}/assignment")
+def update_managed_user_assignment(
+    user_id: str,
+    payload: UpdateManagedUserAssignmentRequest,
+    request: Request,
+    db: DbDep,
+    ctx: GlobalAcctDep,
+) -> dict[str, Any]:
+    uid = _parse_uuid(user_id, "user ID")
+    target = db.get(User, uid)
+    if target is None:
+        raise AppError(message="User not found.", error_code=ErrorCode.NOT_FOUND, status_code=404)
+    role_enum = resolve_primary_role(db, target.id)
+    if role_enum == RoleCode.CITIZEN:
+        raise AppError(
+            message="Officer location and work assignments apply only to staff accounts.",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+        )
+    before = load_staff_assignments_map(db, [target.id]).get(target.id, {})
+    after = apply_staff_assignment(
+        db,
+        user=target,
+        role_enum=role_enum,
+        state_name=payload.state_name,
+        jurisdiction_code=payload.jurisdiction_code,
+        area_label=payload.area_label,
+        department_id=payload.department_id,
+        work_description=payload.work_description,
+    )
+    db.add(
+        AuditEvent(
+            actor_type=ActorType.DEVELOPER_MAIN_ADMIN,
+            actor_id=ctx.user.id,
+            action="MAIN_ADMIN_ASSIGNMENT_UPDATED",
+            entity_type="user",
+            entity_id=str(target.id),
+            before_json={k: v for k, v in before.items() if v is not None},
+            after_json={k: v for k, v in after.items() if v is not None},
+            reason=payload.reason,
+            correlation_id=_cid(request),
+            outcome="SUCCESS",
+        )
+    )
+    db.commit()
+    return make_success_response(
+        data={"id": str(target.id), **after},
+        message="Officer location and work assignment updated.",
         correlation_id=_cid(request),
         schema_version=get_settings().schema_version,
     )

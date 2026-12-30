@@ -9,6 +9,7 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { apiRequest } from "@/lib/apiClient";
 import { readCsrfCookie } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { formatRoleLabel } from "@/lib/formatLabels";
 import { isStaffRole } from "@/lib/safeRedirect";
 
 interface RbacPayload {
@@ -98,7 +99,7 @@ export default function MainRbacPage() {
                 <option value="">Select user…</option>
                 {userOptions.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.display_name} ({u.role_code})
+                    {u.display_name} ({formatRoleLabel(u.role_code)})
                   </option>
                 ))}
               </select>
