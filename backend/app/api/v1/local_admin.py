@@ -214,7 +214,7 @@ def officer_queue(
     duplicate_only: Annotated[bool, Query()] = False,
     reopened_only: Annotated[bool, Query()] = False,
     page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=50)] = 15,
+    page_size: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> dict[str, Any]:
     personal_only = _is_personal_only(ctx)
     if personal_only:
@@ -244,8 +244,16 @@ def officer_queue(
         rows = [r for r in rows if r.priority.value == pf]
     if search:
         needle = search.strip().lower()
+        dept_map_for_search = {
+            d.id: d.name.lower() for d in db.scalars(select(Department)).all()
+        }
         rows = [
-            r for r in rows if needle in r.public_reference.lower() or needle in r.title.lower()
+            r
+            for r in rows
+            if needle in r.public_reference.lower()
+            or needle in (r.title or "").lower()
+            or needle in (r.description or "").lower()
+            or (r.department_id is not None and needle in dept_map_for_search.get(r.department_id, ""))
         ]
     if sensitive_only:
         rows = [r for r in rows if r.sensitive or r.identity_hiding]
