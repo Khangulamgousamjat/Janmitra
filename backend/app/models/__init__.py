@@ -78,9 +78,11 @@ from app.models.reference import (
     SlaPolicy,
 )
 from app.models.task_coordination import (
+    DepartmentResourceLimit,
     GrievanceTask,
     GrievanceTaskDependency,
     GrievanceTaskTransfer,
+    TaskClashEvent,
 )
 from app.models.workflow import (
     ClarificationRequest,
@@ -115,6 +117,7 @@ __all__ = [
     "DepartmentChannel",
     "DepartmentJurisdiction",
     "DepartmentMembership",
+    "DepartmentResourceLimit",
     "DuplicateCandidate",
     "EmailOtpChallenge",
     "Escalation",
@@ -164,6 +167,7 @@ __all__ = [
     "SlaInstance",
     "SlaPolicy",
     "StaffProfile",
+    "TaskClashEvent",
     "User",
     "UserPermissionOverride",
     "UserRoleAssignment",

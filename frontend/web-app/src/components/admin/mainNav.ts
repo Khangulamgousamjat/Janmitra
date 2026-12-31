@@ -1,6 +1,7 @@
 import {
   Activity,
   BarChart3,
+  CalendarClock,
   Cpu,
   FileText,
   Flame,
@@ -24,6 +25,7 @@ export const MAIN_NAV_ITEMS: AdminNavItem[] = [
   { href: "/admin/main/policy-live", label: "Policy & Rules", icon: GitCompareArrows, requiredPerm: "policy.config.manage", group: "Governance & Cases" },
   { href: "/admin/main/security-defense", label: "AI Safety Guard", icon: ShieldAlert, requiredPerm: "audit.read", group: "Governance & Cases" },
   { href: "/admin/local/queue", label: "Complaints & Cases", icon: Inbox, group: "Governance & Cases" },
+  { href: "/admin/local/schedule", label: "Job Schedule & Clashes", icon: CalendarClock, group: "Governance & Cases" },
   { href: "/admin/local/hotspots", label: "Repeat Problem Areas", icon: Flame, group: "Governance & Cases" },
   { href: "/admin/local/insights", label: "Area & Duplicate Stats", icon: BarChart3, requiredPerm: "stats.scope.read", group: "Governance & Cases" },
   // System & Content

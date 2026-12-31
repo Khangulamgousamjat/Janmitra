@@ -38,6 +38,7 @@ from app.models.task_coordination import (
     GrievanceTask,
     GrievanceTaskDependency,
     GrievanceTaskTransfer,
+    TaskClashEvent,
 )
 from app.models.workflow import Escalation, Notification
 
@@ -278,6 +279,15 @@ def create_linked_tasks(
             progress_fingerprint=_fingerprint("", 0),
             progress_version=0,
             created_by=actor_user.id,
+            estimated_duration_hours=int(item.get("estimated_duration_hours", 4)),
+            buffer_hours=int(item.get("buffer_hours", 2)),
+            work_type=str(item.get("work_type") or "GENERAL"),
+            access_mode=str(item.get("access_mode") or "SHARED_SITE"),
+            site_key=(str(item["site_key"]).strip().upper().replace(" ", "-")[:120] if item.get("site_key") else None),
+            site_lat=float(item["site_lat"]) if item.get("site_lat") is not None else None,
+            site_lng=float(item["site_lng"]) if item.get("site_lng") is not None else None,
+            resource_tag=(str(item["resource_tag"]).strip().upper()[:48] if item.get("resource_tag") else None),
+            emergency_24x7=bool(item.get("emergency_24x7", False)),
         )
         db.add(t)
         db.flush()
@@ -339,6 +349,12 @@ def create_burst_pipe_demo_tasks(
             "sla_days": 2,
             "required": True,
             "depends_on_task_codes": [],
+            "estimated_duration_hours": 4,
+            "buffer_hours": 2,
+            "work_type": "WATER_EXCAVATION",
+            "access_mode": "EXCLUSIVE_DIG",
+            "site_key": "WARD-5:STATION-ROAD",
+            "resource_tag": "EXCAVATOR",
         },
         {
             "task_code": "T2",
@@ -348,6 +364,12 @@ def create_burst_pipe_demo_tasks(
             "sla_days": 2,
             "required": True,
             "depends_on_task_codes": [],
+            "estimated_duration_hours": 3,
+            "buffer_hours": 1,
+            "work_type": "GENERAL",
+            "access_mode": "SHARED_SITE",
+            "site_key": "WARD-5:STATION-ROAD",
+            "resource_tag": "LADDER_VAN",
         },
         {
             "task_code": "T3",
@@ -357,6 +379,12 @@ def create_burst_pipe_demo_tasks(
             "sla_days": 3,
             "required": True,
             "depends_on_task_codes": ["T1"],
+            "estimated_duration_hours": 4,
+            "buffer_hours": 2,
+            "work_type": "ROAD_PAVING",
+            "access_mode": "EXCLUSIVE_DIG",
+            "site_key": "WARD-5:STATION-ROAD",
+            "resource_tag": "PAVER_MACHINE",
         },
     ]
     return create_linked_tasks(
@@ -953,6 +981,35 @@ def get_grievance_tasks_payload(
             user_name_cache[uid] = u.display_name if u else "Senior Officer"
         return user_name_cache[uid]
 
+    task_ids = {t.id for t in tasks}
+    clash_rows = (
+        db.scalars(
+            select(TaskClashEvent).where(
+                TaskClashEvent.status == "OPEN",
+                (TaskClashEvent.task_a_id.in_(task_ids)) | (TaskClashEvent.task_b_id.in_(task_ids)),
+            )
+        ).all()
+        if task_ids
+        else []
+    )
+    clashes_by_task: dict[uuid.UUID, list[dict[str, Any]]] = {t.id: [] for t in tasks}
+    for c in clash_rows:
+        for tid in (c.task_a_id, c.task_b_id):
+            if tid in clashes_by_task:
+                clashes_by_task[tid].append(
+                    {
+                        "id": str(c.id),
+                        "clash_type": c.clash_type,
+                        "severity": c.severity,
+                        # Privacy guarantee: NEVER expose other grievance IDs or internal reasons to citizens!
+                        "reason": (
+                            c.site_match_reason
+                            if include_internal
+                            else "Rescheduled due to municipal utility coordination in your area."
+                        ),
+                    }
+                )
+
     items: list[dict[str, Any]] = []
     for t in tasks:
         prereq_codes = sorted(deps_by_task.get(t.id, []))
@@ -985,6 +1042,21 @@ def get_grievance_tasks_payload(
                 "escalation_id": str(t.escalation_id) if t.escalation_id else None,
                 "completed_at": ensure_utc(t.completed_at).isoformat() if t.completed_at else None,
                 "transfers": transfers_by_task.get(t.id, []),
+                # Scheduling fields (safe for both staff & citizen; clashes sanitized for citizen)
+                "scheduled_start_at": ensure_utc(t.scheduled_start_at).isoformat() if t.scheduled_start_at else None,
+                "scheduled_end_at": ensure_utc(t.scheduled_end_at).isoformat() if t.scheduled_end_at else None,
+                "estimated_duration_hours": t.estimated_duration_hours,
+                "buffer_hours": t.buffer_hours,
+                "work_type": t.work_type,
+                "access_mode": t.access_mode,
+                "site_key": t.site_key if include_internal else None,
+                "resource_tag": t.resource_tag if include_internal else None,
+                "schedule_priority_score": t.schedule_priority_score if include_internal else 0,
+                "defer_count": t.defer_count,
+                "is_critical_path": t.is_critical_path if include_internal else False,
+                "schedule_status": t.schedule_status,
+                "schedule_locked": t.schedule_locked if include_internal else False,
+                "open_clashes": clashes_by_task.get(t.id, []),
             }
         )
 

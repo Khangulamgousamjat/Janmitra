@@ -1,6 +1,7 @@
 import {
   Activity,
   BarChart3,
+  CalendarClock,
   Flame,
   Inbox,
   LayoutDashboard,
@@ -23,6 +24,7 @@ export const LOCAL_NAV_ITEMS: AdminNavItem[] = [
   { href: "/admin/local", label: "System Overview", icon: LayoutDashboard, group: "Overview" },
   // Governance & Cases right at top
   { href: "/admin/local/queue", label: "Complaints & Cases", icon: Inbox, group: "Governance & Cases" },
+  { href: "/admin/local/schedule", label: "Job Schedule & Clashes", icon: CalendarClock, group: "Governance & Cases" },
   { href: "/admin/local/hotspots", label: "Repeat Problem Areas", icon: Flame, group: "Governance & Cases" },
   { href: "/admin/local/insights", label: "Area & Duplicate Stats", icon: BarChart3, requiredPerm: "stats.scope.read", group: "Governance & Cases" },
   // Logs & AI

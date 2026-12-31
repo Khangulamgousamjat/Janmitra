@@ -10,7 +10,7 @@
 | File / Folder | Purpose |
 | :--- | :--- |
 | **[`README.md`](./README.md)** | Master documentation index (this file) |
-| **[`Project_Overview.pdf`](./Project_Overview.pdf)** | 5-page executive project overview PDF (problem, solution, architecture, 8-node AI pipeline, Extensions 01–07, security, performance, and judge demo flow) |
+| **[`Project_Overview.pdf`](./Project_Overview.pdf)** | 6-page executive project overview PDF (problem, solution, architecture, 8-step AI pipeline, Extensions 01–07 incl. Multi-Dept Job Scheduling & Clash Handling, security, performance, and judge demo flow) |
 | **[`Architecture_Diagram.png`](./Architecture_Diagram.png)** | High-resolution (`3200×1800`) system architecture diagram covering clients, security gateway, FastAPI backend, 8-node AI pipeline, data/AI/Langfuse layer, and Extensions 01–07 |
 | **[`JanMitra_AI_Architecture_And_Working.mp4`](./JanMitra_AI_Architecture_And_Working.mp4)** | Full HD (`1920×1080`, ~5 min 17 sec) AI-narrated walkthrough video covering the problem, real civic impact, architecture, voice/guest intake, 4 roles + security, 8-step AI pipeline, all 7 extensions, 6-step traceability chain, speed & verified quality |
 | **[`web docs/`](./web%20docs/)** | Complete **Web App** specification suite (**14 documents**: PRD, TRD, Schema, Design System, Component Library, App Flow, Rules, Decisions, Implementation Plan, Tracker, Agentic AI Architecture, Phase 0 Audit, Build Plan, Updates) |
@@ -28,7 +28,9 @@
 | **Staff AI Trace Explorer** | https://janmitra-gk.vercel.app/traces |
 | **8-Node AI Pipeline Trace** | https://janmitra-gk.vercel.app/admin/observability |
 | **Requirements Traceability Matrix** | [`../TRACEABILITY_MATRIX.md`](../TRACEABILITY_MATRIX.md) |
-| **Source Code Repository** | https://github.com/Khangulamgousamjat/Janmitra |
+| **Job Schedule & Clashes Board** | https://janmitra-gk.vercel.app/admin/local/schedule |
+| **Source Code Repository (Primary)** | https://github.com/Khangulamgousamjat/Janmitra |
+| **Judges Evaluation Repository** | https://github.com/Khangulamgousamjat/Team-Spartans |
 
 ---
 
@@ -61,8 +63,8 @@
 
 ## Latest Verified Project Snapshot
 
-- **Web Frontend (`frontend/web-app/`):** Next.js 15 (`41` routes), `126/126` `.ts`/`.tsx` files pass strict TypeScript check (`strict: true`, `noUncheckedIndexedAccess: true`), `0` native `<select>` elements, `0` broken internal links, `0` hover/scrollbar conflicts, unified JanMitra shutter dropdowns, direct PNG + PDF mobile-friendly receipts, custom audio/video players, and live EN / HI / MR / Hinglish talking AI voice call.
-- **Backend API (`backend/app/`):** FastAPI (`83/83` Python files clean), batched `IN(...)` queries across `/officer/queue`, `/agents/runs`, `/public/traces`, duplicate candidates & incident groups, single-query scalar `COUNT(*)` overviews, threadpool + 60s TTL cache on public reference routes, 30s static role-permission cache, `GZipMiddleware`, WAF, rate limiting, Email OTP MFA for staff, and OTel OTLP Langfuse tracing.
+- **Web Frontend (`frontend/web-app/`):** Next.js 15 (`42` routes, including `/admin/local/schedule` Job Schedule & Clashes Gantt board), `127/127` `.ts`/`.tsx` files pass strict TypeScript check (`strict: true`, `noUncheckedIndexedAccess: true`), `0` native `<select>` elements, `0` broken internal links, `0` hover/scrollbar conflicts, unified JanMitra shutter dropdowns, direct PNG + PDF mobile-friendly receipts, custom audio/video players, and live EN / HI / MR / Hinglish talking AI voice call.
+- **Backend API (`backend/app/`):** FastAPI (`84/84` Python files clean, `9` Alembic migrations `0001..0009`), deterministic 5-clash Job Scheduler (`task_scheduler_service.py`: Sequence, Site/GPS 150m, Anti-Re-Digging, Safety Hazard, Crew/Equipment Cap + Anti-Starvation Guard), batched `IN(...)` queries across `/officer/queue`, `/agents/runs`, `/public/traces`, duplicate candidates & incident groups, single-query scalar `COUNT(*)` overviews, threadpool + 60s TTL cache on public reference routes, 30s static role-permission cache, `GZipMiddleware`, WAF, rate limiting, Email OTP MFA for staff, and OTel OTLP Langfuse tracing.
 - **Mobile App (`frontend/mobile-app/`):** React Native + Expo (`@janmitra/shared` tokens & API types), voice note capture, native evidence picker, theme swatches, language shutter, and EAS preview build config.
 
 ---
