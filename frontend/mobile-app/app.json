@@ -3,7 +3,7 @@
     "name": "JanMitra",
     "slug": "janmitra",
     "owner": "gouskhans-team",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "scheme": "janmitra",
     "userInterfaceStyle": "light",
@@ -28,6 +28,7 @@
     },
     "android": {
       "package": "in.janmitra.app",
+      "versionCode": 2,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/adaptive-icon.png",

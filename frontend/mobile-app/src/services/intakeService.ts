@@ -1,3 +1,4 @@
+import * as FileSystem from "expo-file-system";
 import {
   JANMITRA_API_PATHS,
   normalizeApiError,
@@ -76,8 +77,46 @@ function buildAuthHeaders(guestDraftToken?: string | null): Record<string, strin
   return headers;
 }
 
+export interface ConversationalChatResponse {
+  intent: string;
+  reply: string;
+  language: string;
+  collected_text: string;
+  turn_count: number;
+  ready_to_submit: boolean;
+  analysis?: AdvisoryAnalysis | null;
+  collected_fields?: Record<string, string | null | undefined>;
+  injection_blocked?: boolean;
+  provider?: string;
+}
+
+const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i] ?? 0;
+    const b1 = i + 1 < bytes.length ? (bytes[i + 1] ?? 0) : 0;
+    const b2 = i + 2 < bytes.length ? (bytes[i + 2] ?? 0) : 0;
+    out += BASE64_CHARS[b0 >> 2];
+    out += BASE64_CHARS[((b0 & 3) << 4) | (b1 >> 4)];
+    out += i + 1 < bytes.length ? BASE64_CHARS[((b1 & 15) << 2) | (b2 >> 6)] : "=";
+    out += i + 2 < bytes.length ? BASE64_CHARS[b2 & 63] : "=";
+  }
+  return out;
+}
+
+function hashSimple(input: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16);
+}
+
 /**
- * Intake, Draft, Voice STT, Evidence (10/3/3 Guest=Citizen!) & Atomic Submit Service.
+ * Intake, Draft, Voice STT, Neural TTS, Conversational Chat, Evidence (10/3/3) & Atomic Submit Service.
  */
 export const intakeService = {
   async fetchCategories(): Promise<CategoryOption[]> {
@@ -263,6 +302,84 @@ export const intakeService = {
       throw new Error("Could not structure your complaint right now.");
     }
     return res.data;
+  },
+
+  async sendConversationalChatTurn(
+    payload: {
+      message: string;
+      language: LocaleCode | "hinglish";
+      history: { role: "assistant" | "user"; text: string }[];
+      collected_text: string;
+      turn_count: number;
+      interview_mode?: boolean;
+      current_step?: string;
+      is_logged_in?: boolean;
+      collected_fields?: Record<string, string | undefined>;
+    },
+    timeoutMs = 15_000,
+  ): Promise<ConversationalChatResponse> {
+    NetworkService.requireOnline("talk with JanMitra AI");
+    const res = await apiRequest<ConversationalChatResponse>(JANMITRA_API_PATHS.intakeChat, {
+      method: "POST",
+      body: payload,
+      skipAuth: true,
+      timeoutMs,
+    });
+    if (!res.data) {
+      throw new Error("Could not get reply from JanMitra AI.");
+    }
+    return res.data;
+  },
+
+  /**
+   * Fetch language-native neural MP3 from backend (Prabhat for EN only, Manohar for MR, Madhur for HI/Hinglish)
+   * and cache locally so expo-av plays crisp soft audio smoothly offline on replay.
+   */
+  async synthesizeSpeechToFile(
+    text: string,
+    language: LocaleCode | "hinglish",
+    timeoutMs = 12_000,
+  ): Promise<string | null> {
+    const clean = text.replace(/\s+/g, " ").trim().slice(0, 1150);
+    if (!clean) return null;
+    const baseDir = FileSystem.cacheDirectory ?? FileSystem.documentDirectory;
+    if (!baseDir) return null;
+    const fileUri = `${baseDir}jm-tts-${language}-${hashSimple(clean)}-${clean.length}.mp3`;
+    try {
+      const existing = await FileSystem.getInfoAsync(fileUri);
+      if (existing.exists && (existing.size ?? 0) > 200) {
+        return fileUri;
+      }
+    } catch {
+      // Ignore cache probe failure
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(`${mobileEnv.apiBaseUrl}${JANMITRA_API_PATHS.intakeTts}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "audio/mpeg",
+          "X-Client-Type": "MOBILE_BEARER",
+        },
+        body: JSON.stringify({ text: clean, language }),
+        signal: controller.signal,
+      });
+      if (!resp.ok) return null;
+      const buf = await resp.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      if (bytes.length < 200) return null;
+      await FileSystem.writeAsStringAsync(fileUri, bytesToBase64(bytes), {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      return fileUri;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   },
 
   async submitGrievanceAtomic(params: {

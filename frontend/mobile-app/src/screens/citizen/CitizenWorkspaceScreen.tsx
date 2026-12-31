@@ -314,11 +314,11 @@ export function CitizenWorkspaceScreen({
               ))}
             </View>
 
-            <ActionButton showArrow onPress={() => onChangeTab(1)}>
-              File New Grievance
+            <ActionButton showArrow onPress={() => setChatOpen(true)}>
+              AI Chat &amp; Voice Call
             </ActionButton>
-            <ActionButton variant="outline" onPress={() => setChatOpen(true)}>
-              Chat Assistant (EN / HI / MR / Hinglish)
+            <ActionButton variant="outline" onPress={() => onChangeTab(1)}>
+              File Full Grievance (Photos / Videos / PDFs)
             </ActionButton>
 
             <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderSubtle }]}>
@@ -981,7 +981,14 @@ export function CitizenWorkspaceScreen({
         })}
       </View>
 
-      <CitizenChatScreen visible={chatOpen} user={user} onClose={() => setChatOpen(false)} />
+      <CitizenChatScreen
+        visible={chatOpen}
+        user={user}
+        onClose={() => setChatOpen(false)}
+        onSubmitted={() => {
+          void loadCases();
+        }}
+      />
     </View>
   );
 }

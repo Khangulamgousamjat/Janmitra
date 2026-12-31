@@ -8,13 +8,12 @@ import {
   StatusBar,
   StyleSheet,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
-import { sanitizeGrievanceId, type PolicyKey } from "@janmitra/shared";
+import type { PolicyKey } from "@janmitra/shared";
 import {
   ActionButton,
   AshokaChakraBackdrop,
@@ -78,7 +77,6 @@ export function WelcomeScreen({
   const [leaders, setLeaders] = useState<PublicLeadershipSlot[]>(INITIAL_LEADERSHIP_SLOTS);
   const [refreshing, setRefreshing] = useState(false);
   const [policyModalKey, setPolicyModalKey] = useState<PolicyKey | null>(null);
-  const [query, setQuery] = useState("");
   const [brokenPortraits, setBrokenPortraits] = useState<Record<string, boolean>>({});
 
   const syncLiveContent = useCallback(async () => {
@@ -103,20 +101,6 @@ export function WelcomeScreen({
       showToast("success", "Portal updates synced.");
     } finally {
       setRefreshing(false);
-    }
-  };
-
-  const handleHeroSearch = () => {
-    const raw = query.trim();
-    if (!raw) {
-      onOpenTrack();
-      return;
-    }
-    const cleanId = sanitizeGrievanceId(raw);
-    if (cleanId.startsWith("GRV-")) {
-      onOpenTrack(cleanId);
-    } else {
-      onOpenGuestSubmit(raw);
     }
   };
 
@@ -246,46 +230,41 @@ export function WelcomeScreen({
               {copy.heroSubtitle}
             </Text>
 
-            {/* Solid Opaque #FFFFFF Pill Search / Track Bar (ZERO glass blur!) */}
-            <View
+            {/* Solid Opaque #FFFFFF Pill AI Chat & Voice Bar (tap opens JanMitra AI directly!) */}
+            <Pressable
+              onPress={onOpenGuestChat}
+              accessibilityRole="button"
+              accessibilityLabel={copy.chatCta}
               style={[
                 styles.pillBar,
                 Elevations.xs,
                 { backgroundColor: colors.surface, borderColor: colors.primary },
               ]}
             >
-              <Feather name="search" size={16} color={colors.textMuted} />
-              <TextInput
-                value={query}
-                onChangeText={setQuery}
-                returnKeyType="search"
-                onSubmitEditing={handleHeroSearch}
-                placeholder={copy.searchPlaceholder}
-                placeholderTextColor={colors.textMuted}
+              <Feather name="message-circle" size={17} color={colors.primary} />
+              <Text
+                numberOfLines={1}
                 style={[
                   styles.pillInput,
                   {
-                    color: colors.textPrimary,
+                    color: colors.textMuted,
                     fontFamily: resolveFont(fontsLoaded, "latoRegular"),
                   },
                 ]}
-              />
-              <Pressable
-                onPress={handleHeroSearch}
-                accessibilityRole="button"
-                accessibilityLabel={copy.searchCta}
-                style={[styles.pillGo, { backgroundColor: colors.primary }]}
               >
+                {copy.chatTitle} — {copy.searchPlaceholder}
+              </Text>
+              <View style={[styles.pillGo, { backgroundColor: colors.primary }]}>
                 <Text
                   style={[
                     styles.pillGoText,
                     { fontFamily: resolveFont(fontsLoaded, "latoBold") },
                   ]}
                 >
-                  {copy.searchCta}
+                  {locale === "hi" ? "बात करें" : locale === "mr" ? "बोला" : "Talk"}
                 </Text>
-              </Pressable>
-            </View>
+              </View>
+            </Pressable>
           </View>
         </ImageBackground>
 
