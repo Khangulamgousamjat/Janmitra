@@ -22,7 +22,6 @@ import {
   VOICE_COPY,
   createEmptyInterviewFields,
   detectCancel,
-  detectCheckInGreeting,
   detectConfirmNo,
   detectConfirmYes,
   detectEditField,
@@ -290,48 +289,9 @@ type ChatMessage =
       kind: "track";
       text: string;
       tracking: PublicTrackingPayload;
-    }
-  | {
-      id: string;
-      role: "assistant";
-      kind: "voice_contact";
-      text: string;
-      saved?: boolean;
-    }
-  | {
-      id: string;
-      role: "assistant";
-      kind: "voice_review";
-      text: string;
-      submittedRef?: string;
-      submittedDept?: string;
-      submittedSla?: string | null;
-      submittedSnapshot?: InterviewFields;
     };
 
 const GRV_REF_RE = /\b(GRV-\d{4}-[A-Z0-9]{4,12})\b/i;
-const AUTO_GREET_WORDS = new Set(Object.values(CHAT_COPY).map((entry) => entry.greetWord));
-const SHORT_ISSUE_PROMPT: Record<ChatLanguage, string> = {
-  en: "What is your grievance or problem?",
-  hi: "आपकी क्या समस्या है?",
-  mr: "तुमची तक्रार काय आहे?",
-  hinglish: "Aapki kya problem hai?",
-};
-const INCOMPLETE_END_WORDS = new Set([
-  "is", "am", "are", "was", "were", "about", "the", "a", "an", "to", "in", "at", "on",
-  "for", "of", "with", "and", "or", "but", "near", "from", "because", "my", "our", "your",
-  "not", "no", "this", "that", "there", "here", "very", "having", "facing", "like", "want",
-  "hai", "hain", "tha", "thi", "ka", "ki", "ke", "ko", "mein", "me", "par", "pe", "aur",
-  "ya", "se", "nahi", "mera", "mere", "meri", "aahe", "ahe", "chya", "madhe", "ani", "pan",
-  "आहे", "नाही", "आणि", "पण", "मध्ये", "है", "हैं", "का", "की", "के", "को", "में", "और", "नहीं",
-]);
-
-function isLikelyIncompleteSpeech(text: string): boolean {
-  const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length <= 4) return true;
-  const last = (words[words.length - 1] ?? "").replace(/[.,!?;:।]+$/g, "");
-  return INCOMPLETE_END_WORDS.has(last);
-}
 
 function sanitizeForSpeech(raw: string): string {
   return raw
@@ -356,19 +316,10 @@ function pickBestVoice(lang: ChatLanguage): { voice: SpeechSynthesisVoice | null
   }
   const voices = window.speechSynthesis.getVoices();
   if (!voices.length) return { voice: null, langTag: fallbackTag };
-
-  // Prefer natural browser female Indian voices; never force male voices (Prabhat/Madhur/Manohar).
-  const isMaleVoice = (v: SpeechSynthesisVoice) => {
-    const n = v.name.toLowerCase();
-    return n.includes("prabhat") || n.includes("madhur") || n.includes("manohar") || n.includes("ravi") || n.includes("hemant");
-  };
-  const pool = voices.filter((v) => !isMaleVoice(v));
-  const searchPool = pool.length > 0 ? pool : voices;
-
   for (const pref of targetMap[lang]) {
-    const exact = searchPool.find((v) => v.lang.toLowerCase() === pref);
+    const exact = voices.find((v) => v.lang.toLowerCase() === pref);
     if (exact) return { voice: exact, langTag: exact.lang };
-    const partial = searchPool.find((v) => v.lang.toLowerCase().startsWith(pref));
+    const partial = voices.find((v) => v.lang.toLowerCase().startsWith(pref));
     if (partial) return { voice: partial, langTag: partial.lang };
   }
   return { voice: null, langTag: fallbackTag };
@@ -444,7 +395,7 @@ export function CitizenChatPortal({
   const [messages, setMessages] = useState<ChatMessage[]>([
     { id: "welcome", role: "assistant", text: CHAT_COPY[locale].greeting },
   ]);
-  const [input, setInput] = useState(() => CHAT_COPY[locale].greetWord);
+  const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [collectedText, setCollectedText] = useState("");
   const [turnCount, setTurnCount] = useState(0);
@@ -461,6 +412,8 @@ export function CitizenChatPortal({
   const [interimTranscript, setInterimTranscript] = useState("");
   const [speechSupported, setSpeechSupported] = useState(true);
   const [submittedVoiceRef, setSubmittedVoiceRef] = useState<string | null>(null);
+  const [submittedVoiceDept, setSubmittedVoiceDept] = useState("");
+  const [submittedVoiceSla, setSubmittedVoiceSla] = useState<string | null>(null);
 
   // Inline confirmation form state (shared cleanly for the active draft card)
   const [guestEmail, setGuestEmail] = useState("");
@@ -521,14 +474,6 @@ export function CitizenChatPortal({
   const capturedTranscriptRef = useRef("");
   const noSpeechRetriesRef = useRef(0);
   const handlingTurnRef = useRef(false);
-  const speechGenRef = useRef(0);
-  const activeUtterRef = useRef<SpeechSynthesisUtterance | null>(null);
-  const speechSpeakDelayRef = useRef<number | null>(null);
-  const listeningOpenedAtRef = useRef(0);
-  const hasIntroducedInCallRef = useRef(false);
-  const prevChatLangRef = useRef<ChatLanguage>(chatLang);
-  const lastAskKeyRef = useRef<{ key: string; at: number }>({ key: "", at: 0 });
-  const recErrorRef = useRef<string | null>(null);
 
   // Sync refs
   useEffect(() => {
@@ -554,13 +499,6 @@ export function CitizenChatPortal({
   }, [busy]);
   useEffect(() => {
     setSpeechSupported(Boolean(getLiveSpeechCtor()));
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.getVoices();
-      } catch {
-        // Ignore unavailable voices API
-      }
-    }
   }, []);
 
   const clearTimers = useCallback(() => {
@@ -611,8 +549,6 @@ export function CitizenChatPortal({
   }, []);
 
   const stopSpeaking = useCallback(() => {
-    // Advance generation token so NO stale fetch/audio/timer can ever resume, overlap, or reopen mic!
-    speechGenRef.current += 1;
     if (ttsFallbackTimerRef.current !== null) {
       window.clearTimeout(ttsFallbackTimerRef.current);
       ttsFallbackTimerRef.current = null;
@@ -621,11 +557,6 @@ export function CitizenChatPortal({
       window.clearTimeout(afterSpeakTimerRef.current);
       afterSpeakTimerRef.current = null;
     }
-    if (speechSpeakDelayRef.current !== null) {
-      window.clearTimeout(speechSpeakDelayRef.current);
-      speechSpeakDelayRef.current = null;
-    }
-    activeUtterRef.current = null;
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();
@@ -646,85 +577,30 @@ export function CitizenChatPortal({
     setCurrentStep(step);
   }, []);
 
-  /** Speak directly via browser SpeechSynthesis (original 0ms girl voice, 1-to-1 with chat bubble). */
-  const speakViaBrowser = useCallback(
-    (cleaned: string, msgId: string, onDone: () => void, inCall: boolean, myGen: number) => {
-      if (speechGenRef.current !== myGen) return;
-      if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-        onDone();
-        return;
-      }
-      try {
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.resume?.();
-        // Brief 60ms settle after cancel() prevents Chromium from dropping or truncating the new utterance.
-        speechSpeakDelayRef.current = window.setTimeout(() => {
-          speechSpeakDelayRef.current = null;
-          if (speechGenRef.current !== myGen) return;
-          try {
-            const utter = new SpeechSynthesisUtterance(cleaned);
-            const { voice, langTag } = pickBestVoice(chatLangRef.current);
-            if (voice) utter.voice = voice;
-            utter.lang = langTag;
-            utter.rate = chatLangRef.current === "en" ? 1.05 : 1.02;
-            utter.pitch = 1.0;
-            // Hold a live ref so Chromium GC never kills the utterance mid-sentence!
-            activeUtterRef.current = utter;
-            utter.onstart = () => {
-              if (speechGenRef.current !== myGen) return;
-              setSpeakingMsgId(msgId);
-              if (inCall && callActiveRef.current) setPhaseSafe("speaking");
-            };
-            utter.onend = () => {
-              if (speechGenRef.current !== myGen) return;
-              activeUtterRef.current = null;
-              onDone();
-            };
-            utter.onerror = () => {
-              if (speechGenRef.current !== myGen) return;
-              activeUtterRef.current = null;
-              onDone();
-            };
-            setSpeakingMsgId(msgId);
-            if (inCall && callActiveRef.current) setPhaseSafe("speaking");
-            window.speechSynthesis.speak(utter);
-            // Generous safety net (never truncates long natural sentences!)
-            const estMs = Math.max(cleaned.length * 160, 14000);
-            if (ttsFallbackTimerRef.current !== null) window.clearTimeout(ttsFallbackTimerRef.current);
-            ttsFallbackTimerRef.current = window.setTimeout(() => {
-              if (speechGenRef.current !== myGen) return;
-              activeUtterRef.current = null;
-              onDone();
-            }, estMs);
-          } catch {
-            if (speechGenRef.current === myGen) onDone();
-          }
-        }, 60);
-      } catch {
-        if (speechGenRef.current === myGen) onDone();
-      }
-    },
-    [setPhaseSafe],
-  );
-
   const speakText = useCallback(
     (text: string, msgId: string, force = false) => {
       if (!force && !voiceEnabled) return;
       if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
       const cleaned = sanitizeForSpeech(text);
       if (!cleaned) return;
-      stopSpeaking();
-      const myGen = speechGenRef.current;
-      const onDone = () => {
-        if (ttsFallbackTimerRef.current !== null) {
-          window.clearTimeout(ttsFallbackTimerRef.current);
-          ttsFallbackTimerRef.current = null;
-        }
-        setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
-      };
-      speakViaBrowser(cleaned, msgId, onDone, false, myGen);
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(cleaned);
+        const { voice, langTag } = pickBestVoice(chatLangRef.current);
+        if (voice) utter.voice = voice;
+        utter.lang = langTag;
+        utter.rate = chatLangRef.current === "en" ? 1.08 : 1.05;
+        utter.pitch = 1.0;
+        utter.onstart = () => setSpeakingMsgId(msgId);
+        utter.onend = () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+        utter.onerror = () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+        setSpeakingMsgId(msgId);
+        window.speechSynthesis.speak(utter);
+      } catch {
+        setSpeakingMsgId(null);
+      }
     },
-    [speakViaBrowser, stopSpeaking, voiceEnabled],
+    [voiceEnabled],
   );
 
   // Clean up all timers, mic & speech on unmount
@@ -750,13 +626,18 @@ export function CitizenChatPortal({
 
   const speakAndThenListen = useCallback(
     (text: string, msgId: string, shouldListenAfter = true) => {
-      // Echo prevention: ALWAYS kill mic & prior speech BEFORE speaking aloud!
+      // Echo prevention: ALWAYS kill mic BEFORE speaking aloud!
       stopRecognitionOnly();
       stopMediaCapture();
       clearTimers();
-      stopSpeaking();
 
       if (typeof window === "undefined") {
+        return;
+      }
+      if (!("speechSynthesis" in window)) {
+        if (shouldListenAfter && callActiveRef.current && !callPausedRef.current) {
+          afterSpeakTimerRef.current = globalThis.setTimeout(() => startListeningRef.current(), 250) as unknown as number;
+        }
         return;
       }
 
@@ -778,20 +659,41 @@ export function CitizenChatPortal({
         }
         setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
         if (shouldListenAfter && callActiveRef.current && !callPausedRef.current) {
-          // 550ms crisp gap after speaker stops so laptop speakers finish echoing before mic opens!
+          // 120ms crisp gap after speaker stops so turn-taking feels live & echo-free
           afterSpeakTimerRef.current = window.setTimeout(() => {
-            afterSpeakTimerRef.current = null;
             if (callActiveRef.current && !callPausedRef.current) {
               startListeningRef.current();
             }
-          }, 550);
+          }, 120);
         }
       };
 
-      const myGen = speechGenRef.current;
-      speakViaBrowser(cleaned, msgId, onFinish, true, myGen);
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(cleaned);
+        const { voice, langTag } = pickBestVoice(chatLangRef.current);
+        if (voice) utter.voice = voice;
+        utter.lang = langTag;
+        utter.rate = chatLangRef.current === "en" ? 1.08 : 1.05;
+        utter.pitch = 1.0;
+        utter.onstart = () => {
+          setSpeakingMsgId(msgId);
+          if (callActiveRef.current) setPhaseSafe("speaking");
+        };
+        utter.onend = onFinish;
+        utter.onerror = onFinish;
+        setSpeakingMsgId(msgId);
+        if (callActiveRef.current) setPhaseSafe("speaking");
+        window.speechSynthesis.speak(utter);
+
+        // Tight safety net in case Chrome stalls `onend`
+        const estMs = Math.min(Math.max(cleaned.length * 68, 2000), 14000);
+        ttsFallbackTimerRef.current = window.setTimeout(onFinish, estMs);
+      } catch {
+        onFinish();
+      }
     },
-    [clearTimers, speakViaBrowser, stopMediaCapture, stopRecognitionOnly, stopSpeaking],
+    [clearTimers, setPhaseSafe, stopMediaCapture, stopRecognitionOnly],
   );
 
   const finalizeListeningCapture = useCallback(() => {
@@ -802,36 +704,25 @@ export function CitizenChatPortal({
 
     if (!callActiveRef.current || callPausedRef.current) return;
 
-    if (!text || text.length < 2) {
-      // Never nag or loop on aborted/network resets — silently re-listen once, then pause calmly!
-      if (recErrorRef.current === "audio-capture") {
-        recErrorRef.current = null;
-        showToast("warning", "No microphone detected. Check your mic or type your answer below.");
+    if (!text) {
+      noSpeechRetriesRef.current += 1;
+      if (noSpeechRetriesRef.current >= 2) {
         callPausedRef.current = true;
         setPhaseSafe("paused");
+        const v = VOICE_COPY[chatLangRef.current];
+        const id = appendAssistantMessage(v.heardNothing);
+        speakAndThenListen(v.heardNothing, id, false);
         return;
       }
-      recErrorRef.current = null;
-      noSpeechRetriesRef.current += 1;
-      if (noSpeechRetriesRef.current === 1) {
-        // Quiet first retry without cluttering chat with repeated prompts
-        afterSpeakTimerRef.current = window.setTimeout(() => {
-          afterSpeakTimerRef.current = null;
-          if (callActiveRef.current && !callPausedRef.current && !handlingTurnRef.current) {
-            startListeningRef.current();
-          }
-        }, 300);
-        return;
-      }
-      callPausedRef.current = true;
-      setPhaseSafe("paused");
+      const v = VOICE_COPY[chatLangRef.current];
+      const id = appendAssistantMessage(v.heardNothing);
+      speakAndThenListen(v.heardNothing, id, true);
       return;
     }
 
-    recErrorRef.current = null;
     noSpeechRetriesRef.current = 0;
     void processAnswerRef.current(text);
-  }, [setPhaseSafe, showToast, stopRecognitionOnly]);
+  }, [appendAssistantMessage, setPhaseSafe, speakAndThenListen, stopRecognitionOnly]);
 
   const startMediaFallbackRecording = useCallback(async () => {
     if (
@@ -914,51 +805,42 @@ export function CitizenChatPortal({
       rec.interimResults = true;
       rec.maxAlternatives = 1;
 
-      recErrorRef.current = null;
+      let committedFinal = "";
       rec.onresult = (event) => {
-        // Always rebuild from index 0 in continuous mode so Chrome never duplicates prior final words!
-        let finalText = "";
         let interim = "";
-        for (let i = 0; i < event.results.length; i += 1) {
+        let finalChunk = "";
+        const start = event.resultIndex ?? 0;
+        for (let i = start; i < event.results.length; i += 1) {
           const item = event.results[i];
           const text = item?.[0]?.transcript ?? "";
-          if (!text.trim()) continue;
           if (item?.isFinal) {
-            finalText += ` ${text}`;
+            finalChunk += ` ${text}`;
           } else {
             interim += ` ${text}`;
           }
         }
-        const combined = `${finalText} ${interim}`.replace(/\s+/g, " ").trim();
-        // Never arm the silence timer on blank interim events!
-        if (!combined) return;
-        // Ignore ultra-short speaker-tail echo within the first 350ms after opening the mic
-        if (Date.now() - listeningOpenedAtRef.current < 350 && combined.length < 10) {
-          return;
+        if (finalChunk.trim()) {
+          committedFinal = `${committedFinal} ${finalChunk}`.replace(/\s+/g, " ").trim();
         }
+        const combined = `${committedFinal} ${interim}`.replace(/\s+/g, " ").trim();
         capturedTranscriptRef.current = combined;
         setInterimTranscript(combined);
 
         if (silenceTimerRef.current !== null) window.clearTimeout(silenceTimerRef.current);
-        // Natural human pause: 2.4s normally, or 3.8s if sentence looks incomplete ("my problem is about...")!
-        const pauseMs = isLikelyIncompleteSpeech(combined) ? 3800 : 2400;
+        // Snappy 950ms pause auto-submit for ultra-fast live voice replies
         silenceTimerRef.current = window.setTimeout(() => {
           finalizeListeningCapture();
-        }, pauseMs);
+        }, 950);
       };
 
       rec.onerror = (ev) => {
-        recErrorRef.current = ev.error ?? null;
         if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
           showToast("warning", "Microphone permission denied. Allow mic access or type below.");
           stopRecognitionOnly();
           callPausedRef.current = true;
           setPhaseSafe("paused");
-        } else if (ev.error === "audio-capture") {
-          showToast("warning", "No microphone detected. Check your mic or type below.");
-          stopRecognitionOnly();
-          callPausedRef.current = true;
-          setPhaseSafe("paused");
+        } else if (ev.error === "no-speech") {
+          // Handled cleanly in onend
         }
       };
 
@@ -971,7 +853,6 @@ export function CitizenChatPortal({
       };
 
       recognitionRef.current = rec;
-      listeningOpenedAtRef.current = Date.now();
       setPhaseSafe("listening");
       rec.start();
     } catch {
@@ -990,18 +871,18 @@ export function CitizenChatPortal({
       const loggedIn = isLoggedInRef.current;
 
       if (!loggedIn) {
-        if (!isValidEmail(f.guest_email) || !isValidIndianMobile(f.guest_mobile)) {
-          const targetStep = !isValidEmail(f.guest_email) ? "guest_email" : "guest_mobile";
-          setStepSafe(targetStep);
-          callPausedRef.current = true;
-          setPhaseSafe("paused");
-          const msg = v.questions[targetStep];
-          const msgId = `vc-${Date.now()}`;
-          setMessages((prev) => [
-            ...prev.filter((m) => !("kind" in m && m.kind === "voice_contact" && !m.saved)),
-            { id: msgId, role: "assistant", kind: "voice_contact", text: msg },
-          ]);
-          speakAndThenListen(msg, msgId, false);
+        if (!isValidEmail(f.guest_email)) {
+          setStepSafe("guest_email");
+          const msg = v.invalidEmail(f.guest_email);
+          const id = appendAssistantMessage(msg);
+          speakAndThenListen(msg, id, true);
+          return;
+        }
+        if (!isValidIndianMobile(f.guest_mobile)) {
+          setStepSafe("guest_mobile");
+          const msg = v.invalidMobile(f.guest_mobile);
+          const id = appendAssistantMessage(msg);
+          speakAndThenListen(msg, id, true);
           return;
         }
       }
@@ -1074,8 +955,9 @@ export function CitizenChatPortal({
         });
 
         const pubRef = receipt.public_reference;
-        const snapshot: InterviewFields = { ...f };
         setSubmittedVoiceRef(pubRef);
+        setSubmittedVoiceDept(receipt.department_name || "");
+        setSubmittedVoiceSla(receipt.resolution_due_at || null);
         setCollectedText("");
         setTurnCount(0);
         callActiveRef.current = false;
@@ -1084,43 +966,9 @@ export function CitizenChatPortal({
         stopRecognitionOnly();
         stopMediaCapture();
         const doneMsg = v.submittedSpoken(pubRef);
-        const doneId = `vdone-${Date.now()}`;
-        setMessages((prev) => {
-          const hasOpenReview = prev.some(
-            (m) => "kind" in m && m.kind === "voice_review" && !m.submittedRef,
-          );
-          const updated = hasOpenReview
-            ? prev.map((m) =>
-                "kind" in m && m.kind === "voice_review" && !m.submittedRef
-                  ? {
-                      ...m,
-                      submittedRef: pubRef,
-                      submittedDept: receipt.department_name || "",
-                      submittedSla: receipt.resolution_due_at || null,
-                      submittedSnapshot: snapshot,
-                    }
-                  : m,
-              )
-            : [
-                ...prev,
-                {
-                  id: `vr-${Date.now()}`,
-                  role: "assistant" as const,
-                  kind: "voice_review" as const,
-                  text: v.submittedBanner,
-                  submittedRef: pubRef,
-                  submittedDept: receipt.department_name || "",
-                  submittedSla: receipt.resolution_due_at || null,
-                  submittedSnapshot: snapshot,
-                },
-              ];
-          return [...updated, { id: doneId, role: "assistant", text: doneMsg }];
-        });
+        const doneId = appendAssistantMessage(doneMsg);
         speakAndThenListen(doneMsg, doneId, false);
         showToast("success", `Submitted by voice: ${pubRef}`);
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("jm:grievance-submitted", { detail: { ref: pubRef } }));
-        }
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : v.submitFailedSpoken;
         showToast("error", errMsg);
@@ -1138,48 +986,11 @@ export function CitizenChatPortal({
       const lang = chatLangRef.current;
       const v = VOICE_COPY[lang];
       setStepSafe(step);
-      let body: string;
-      if (step === "confirm") {
-        body = v.confirmReadout(updatedFields, isLoggedInRef.current);
-      } else if (step === "issue") {
-        // Play the friendly call intro strictly ONCE per call — never repeat on resume/retry/edit!
-        body = hasIntroducedInCallRef.current ? SHORT_ISSUE_PROMPT[lang] : v.questions.issue;
-        hasIntroducedInCallRef.current = true;
-      } else {
-        body = v.questions[step];
-      }
+      const body =
+        step === "confirm"
+          ? v.confirmReadout(updatedFields, isLoggedInRef.current)
+          : v.questions[step];
       const fullText = prefix ? `${prefix} ${body}` : body;
-      const askKey = `${step}|${fullText}`;
-      const now = Date.now();
-      // Hard guard: never emit/speak the exact same question twice within 1.2s
-      if (lastAskKeyRef.current.key === askKey && now - lastAskKeyRef.current.at < 1200) {
-        return;
-      }
-      lastAskKeyRef.current = { key: askKey, at: now };
-      if (step === "guest_email" || step === "guest_mobile") {
-        // NEVER listen via mic for email or 10-digit mobile — show clean in-chat typing card!
-        stopRecognitionOnly();
-        stopMediaCapture();
-        callPausedRef.current = true;
-        setPhaseSafe("paused");
-        const msgId = `vc-${Date.now()}`;
-        setMessages((prev) => [
-          ...prev.filter((m) => !("kind" in m && m.kind === "voice_contact" && !m.saved)),
-          { id: msgId, role: "assistant", kind: "voice_contact", text: fullText },
-        ]);
-        speakAndThenListen(fullText, msgId, false);
-        return;
-      }
-      if (step === "confirm") {
-        // Show one clean, live Review & Submit card right inside the chat stream (just like chatting!)
-        const msgId = `vr-${Date.now()}`;
-        setMessages((prev) => [
-          ...prev.filter((m) => !("kind" in m && m.kind === "voice_review" && !m.submittedRef)),
-          { id: msgId, role: "assistant", kind: "voice_review", text: fullText },
-        ]);
-        speakAndThenListen(fullText, msgId, true);
-        return;
-      }
       const msgId = appendAssistantMessage(fullText);
       speakAndThenListen(fullText, msgId, true);
     },
@@ -1255,11 +1066,6 @@ export function CitizenChatPortal({
           askStepQuestion(step, f);
           return;
         }
-        // Prevent check-in words ("hello", "हॅलो", "are you there?") from overwriting fields like Impact!
-        if (detectCheckInGreeting(text)) {
-          askStepQuestion(step, f, v.listeningAck);
-          return;
-        }
 
         // 3. Optional skip commands
         if (detectSkip(text) && (step === "landmark" || step === "impact")) {
@@ -1272,51 +1078,37 @@ export function CitizenChatPortal({
           return;
         }
 
-        // 4. Typed email input from bottom composer (never re-opens mic!)
+        // 4. Instant client-side spoken email parser
         if (step === "guest_email") {
-          const candidate = text.replace(/\s+/g, "").toLowerCase();
-          f.guest_email = candidate.includes("@") ? candidate : parseSpokenEmail(text);
+          const candidate = parseSpokenEmail(text);
+          f.guest_email = candidate;
           setInterviewFields(f);
           fieldsRef.current = f;
-          if (!isValidEmail(f.guest_email)) {
-            callPausedRef.current = true;
-            setPhaseSafe("paused");
-            const retryMsg = v.invalidEmail(f.guest_email);
+          if (!isValidEmail(candidate)) {
+            const retryMsg = v.invalidEmail(candidate);
             const id = appendAssistantMessage(retryMsg);
-            speakAndThenListen(retryMsg, id, false);
+            speakAndThenListen(retryMsg, id, true);
             return;
           }
-          setGuestEmail(f.guest_email);
+          setGuestEmail(candidate);
           const next = findNextMissingStep(f, isLoggedInRef.current);
-          if (next !== "guest_mobile") {
-            callPausedRef.current = false;
-            setMessages((prev) =>
-              prev.map((m) => ("kind" in m && m.kind === "voice_contact" ? { ...m, saved: true } : m)),
-            );
-          }
           askStepQuestion(next, f);
           return;
         }
 
-        // 5. Typed 10-digit Indian mobile input from bottom composer (never re-opens mic!)
+        // 5. Instant client-side spoken 10-digit Indian mobile parser
         if (step === "guest_mobile") {
           const candidate = parseSpokenMobile(text);
           f.guest_mobile = candidate;
           setInterviewFields(f);
           fieldsRef.current = f;
           if (!isValidIndianMobile(candidate)) {
-            callPausedRef.current = true;
-            setPhaseSafe("paused");
             const retryMsg = v.invalidMobile(candidate);
             const id = appendAssistantMessage(retryMsg);
-            speakAndThenListen(retryMsg, id, false);
+            speakAndThenListen(retryMsg, id, true);
             return;
           }
           setGuestMobile(candidate);
-          callPausedRef.current = false;
-          setMessages((prev) =>
-            prev.map((m) => ("kind" in m && m.kind === "voice_contact" ? { ...m, saved: true } : m)),
-          );
           const next = findNextMissingStep(f, isLoggedInRef.current);
           askStepQuestion(next, f);
           return;
@@ -1482,15 +1274,13 @@ export function CitizenChatPortal({
     stopMediaCapture();
     stopSpeaking();
     noSpeechRetriesRef.current = 0;
-    hasIntroducedInCallRef.current = false;
-    lastAskKeyRef.current = { key: "", at: 0 };
     callPausedRef.current = false;
     callActiveRef.current = true;
     setCallActive(true);
     setVoiceEnabled(true);
     setSubmittedVoiceRef(null);
-    // Clear pre-filled "Hi"/"नमस्ते"/"नमस्कार"/"Namaste" so the composer shows cleanly during the call!
-    setInput((prev) => (AUTO_GREET_WORDS.has(prev.trim()) ? "" : prev));
+    setSubmittedVoiceDept("");
+    setSubmittedVoiceSla(null);
     const nextStep = findNextMissingStep(fieldsRef.current, isLoggedInRef.current);
     askStepQuestion(nextStep, fieldsRef.current);
   }, [askStepQuestion, clearTimers, stopMediaCapture, stopRecognitionOnly, stopSpeaking]);
@@ -1553,18 +1343,9 @@ export function CitizenChatPortal({
     setCollectedText("");
     setTurnCount(0);
     setSubmittedVoiceRef(null);
-    setMessages((prev) =>
-      prev.filter(
-        (m) =>
-          !(
-            ("kind" in m && m.kind === "voice_review" && !m.submittedRef) ||
-            ("kind" in m && m.kind === "voice_contact" && !m.saved)
-          ),
-      ),
-    );
+    setSubmittedVoiceDept("");
+    setSubmittedVoiceSla(null);
     noSpeechRetriesRef.current = 0;
-    hasIntroducedInCallRef.current = false;
-    lastAskKeyRef.current = { key: "", at: 0 };
     callPausedRef.current = false;
     callActiveRef.current = true;
     setCallActive(true);
@@ -1599,34 +1380,11 @@ export function CitizenChatPortal({
     setChatLang(locale);
   }, [locale]);
 
-  const messagesCountRef = useRef(1);
   useEffect(() => {
-    messagesCountRef.current = messages.length;
-  }, [messages.length]);
-
-  useEffect(() => {
-    // Only stop speech when the user actually CHANGES chat language (never on initial mount / hydration!)
-    if (prevChatLangRef.current !== chatLang) {
-      prevChatLangRef.current = chatLang;
-      if (!callActiveRef.current) {
-        stopSpeaking();
-      }
-    }
-    const nextCopy = CHAT_COPY[chatLang];
+    stopSpeaking();
     setMessages((prev) =>
-      prev.map((m) => (m.id === "welcome" ? { ...m, text: nextCopy.greeting } : m)),
+      prev.map((m) => (m.id === "welcome" ? { ...m, text: CHAT_COPY[chatLang].greeting } : m)),
     );
-    // Smart auto-switch greeting in chat box without ever overwriting a user's real complaint text!
-    setInput((prev) => {
-      const trimmed = prev.trim();
-      if (AUTO_GREET_WORDS.has(trimmed)) {
-        return nextCopy.greetWord;
-      }
-      if (!trimmed && messagesCountRef.current <= 1 && !callActiveRef.current) {
-        return nextCopy.greetWord;
-      }
-      return prev;
-    });
   }, [chatLang, stopSpeaking]);
 
   useEffect(() => {
@@ -1639,7 +1397,7 @@ export function CitizenChatPortal({
     } else if (!embedded) {
       endRef.current?.scrollIntoView?.({ behavior: "smooth" });
     }
-  }, [messages, busy, embedded, interimTranscript, callPhase]);
+  }, [messages, busy, embedded]);
 
   const handleSend = async (rawOverride?: string) => {
     const text = (rawOverride ?? input).trim();
@@ -1855,9 +1613,6 @@ export function CitizenChatPortal({
     ]);
     speakText(c.submittedSpoken(pubRef), doneId);
     showToast("success", `Submitted: ${pubRef}`);
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("jm:grievance-submitted", { detail: { ref: pubRef } }));
-    }
   };
 
   const isFreshWelcome = messages.length === 1 && !callActive && !busy;
@@ -1999,7 +1754,7 @@ export function CitizenChatPortal({
           </div>
         </header>
 
-        {/* Slim Live Call Strip (renders null when idle; never covers the chat or clips the composer!) */}
+        {/* Compact Active Live Voice Call Strip (renders null when idle!) */}
         <LiveVoiceStudio
           chatLang={chatLang}
           isLoggedIn={isLoggedIn}
@@ -2010,6 +1765,9 @@ export function CitizenChatPortal({
           speechRecognitionSupported={speechSupported}
           fields={interviewFields}
           submittedRef={submittedVoiceRef}
+          submittedDept={submittedVoiceDept}
+          submittedSla={submittedVoiceSla}
+          onStartCall={handleStartLiveCall}
           onEndCall={handleEndLiveCall}
           onPauseToggle={handlePauseToggle}
           onInterruptAndSpeak={handleInterruptAndSpeak}
@@ -2063,7 +1821,17 @@ export function CitizenChatPortal({
                 {messages[0]?.text}
               </p>
 
-              <div className="mt-5 flex items-center justify-center">
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  data-no-translate="true"
+                  onClick={() => void handleSend(c.greetWord)}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[var(--jm-primary)] bg-[var(--jm-primary)] px-6 text-sm font-bold text-white shadow-sm transition-opacity hover:opacity-90"
+                >
+                  <span>{c.greetWord}</span>
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+
                 <button
                   type="button"
                   data-no-translate="true"
@@ -2076,7 +1844,7 @@ export function CitizenChatPortal({
                       speakText(welcomeMsg.text, welcomeMsg.id, true);
                     }
                   }}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--jm-border-strong)] bg-[var(--jm-bg-cream)] px-5 text-xs font-bold text-[var(--jm-primary)] transition-colors hover:bg-[#f4e9dc]"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--jm-border-strong)] bg-[var(--jm-bg-cream)] px-4 text-xs font-bold text-[var(--jm-primary)] transition-colors hover:bg-[#f4e9dc]"
                 >
                   {speakingMsgId === "welcome" ? (
                     <>
@@ -2199,434 +1967,6 @@ export function CitizenChatPortal({
                   </Link>
                 </div>
               )}
-
-              {"kind" in m && m.kind === "voice_contact" && (() => {
-                const v = VOICE_COPY[chatLang];
-                const emailOk = isValidEmail(interviewFields.guest_email);
-                const mobileOk = isValidIndianMobile(interviewFields.guest_mobile);
-                const bothOk = emailOk && mobileOk;
-                return (
-                  <div
-                    data-no-translate="true"
-                    className="space-y-3 rounded-xl border p-3.5 text-xs"
-                    style={{
-                      backgroundColor: "var(--jm-surface)",
-                      borderColor: m.saved ? "var(--jm-status-ok)" : "var(--jm-primary)",
-                    }}
-                  >
-                    {m.saved ? (
-                      <div className="flex flex-wrap items-center gap-2 font-bold" style={{ color: "var(--jm-status-ok)" }}>
-                        <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>
-                          {v.contactSavedLabel}: {interviewFields.guest_email} · {interviewFields.guest_mobile}
-                        </span>
-                      </div>
-                    ) : (
-                      <>
-                        <div>
-                          <p
-                            className="font-extrabold uppercase tracking-wider"
-                            style={{ color: "var(--jm-primary)" }}
-                          >
-                            {v.contactCardHeading}
-                          </p>
-                          <p className="mt-0.5 text-[11px]" style={{ color: "var(--jm-text-muted)" }}>
-                            {v.contactCardSub}
-                          </p>
-                        </div>
-
-                        <div className="grid gap-2.5 sm:grid-cols-2">
-                          <label className="block space-y-1">
-                            <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
-                              {v.fieldLabels.email}
-                            </span>
-                            <input
-                              type="email"
-                              autoComplete="email"
-                              autoCapitalize="none"
-                              autoCorrect="off"
-                              spellCheck={false}
-                              value={interviewFields.guest_email}
-                              onChange={(e) =>
-                                handleInterviewFieldChange({ guest_email: e.target.value.trimStart() })
-                              }
-                              placeholder="name@gmail.com"
-                              className="min-h-9 w-full rounded-lg border px-2.5 text-xs font-medium"
-                              style={{
-                                borderColor:
-                                  interviewFields.guest_email && !emailOk
-                                    ? "var(--jm-status-danger)"
-                                    : emailOk
-                                      ? "var(--jm-status-ok)"
-                                      : "var(--jm-border-strong)",
-                              }}
-                            />
-                          </label>
-
-                          <label className="block space-y-1">
-                            <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
-                              {v.fieldLabels.mobile}
-                            </span>
-                            <input
-                              type="tel"
-                              inputMode="numeric"
-                              autoComplete="tel"
-                              value={interviewFields.guest_mobile}
-                              onChange={(e) => {
-                                let d = e.target.value.replace(/\D/g, "");
-                                if (d.startsWith("91") && d.length === 12) d = d.slice(2);
-                                handleInterviewFieldChange({ guest_mobile: d.slice(0, 10) });
-                              }}
-                              placeholder="9876543210"
-                              className="min-h-9 w-full rounded-lg border px-2.5 text-xs font-medium tabular-nums"
-                              style={{
-                                borderColor:
-                                  interviewFields.guest_mobile && !mobileOk
-                                    ? "var(--jm-status-danger)"
-                                    : mobileOk
-                                      ? "var(--jm-status-ok)"
-                                      : "var(--jm-border-strong)",
-                              }}
-                            />
-                          </label>
-                        </div>
-
-                        <button
-                          type="button"
-                          disabled={!bothOk}
-                          onClick={() => {
-                            const cleanEmail = interviewFields.guest_email.trim().toLowerCase();
-                            const cleanMobile = interviewFields.guest_mobile.trim();
-                            if (!isValidEmail(cleanEmail)) {
-                              showToast("warning", v.invalidEmail(cleanEmail));
-                              return;
-                            }
-                            if (!isValidIndianMobile(cleanMobile)) {
-                              showToast("warning", v.invalidMobile(cleanMobile));
-                              return;
-                            }
-                            const nextF = {
-                              ...fieldsRef.current,
-                              guest_email: cleanEmail,
-                              guest_mobile: cleanMobile,
-                            };
-                            fieldsRef.current = nextF;
-                            setInterviewFields(nextF);
-                            setGuestEmail(cleanEmail);
-                            setGuestMobile(cleanMobile);
-                            setMessages((prev) =>
-                              prev.map((item) =>
-                                item.id === m.id && "kind" in item && item.kind === "voice_contact"
-                                  ? { ...item, saved: true }
-                                  : item,
-                              ),
-                            );
-                            callPausedRef.current = false;
-                            askStepQuestion("confirm", nextF);
-                          }}
-                          className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-full px-4 text-xs font-extrabold text-white transition-opacity hover:opacity-95 disabled:opacity-45"
-                          style={{ backgroundColor: "var(--jm-primary)" }}
-                        >
-                          <span>{v.contactSaveBtn}</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {"kind" in m && m.kind === "voice_review" && (() => {
-                const v = VOICE_COPY[chatLang];
-                const snap = m.submittedSnapshot ?? interviewFields;
-                const done = Boolean(m.submittedRef);
-                return (
-                  <div
-                    data-no-translate="true"
-                    className="space-y-3 rounded-xl border p-3.5 text-xs"
-                    style={{
-                      backgroundColor: "var(--jm-surface)",
-                      borderColor: done ? "var(--jm-status-ok)" : "var(--jm-primary)",
-                    }}
-                  >
-                    {done && m.submittedRef ? (
-                      <div className="space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span
-                            className="inline-flex items-center gap-1.5 font-extrabold"
-                            style={{ color: "var(--jm-status-ok)" }}
-                          >
-                            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                            <span>{v.submittedBanner}</span>
-                          </span>
-                          <CopyableIdPill value={m.submittedRef} />
-                        </div>
-
-                        <div
-                          className="grid gap-1.5 rounded-lg border p-2.5 sm:grid-cols-2"
-                          style={{
-                            backgroundColor: "var(--jm-bg-cream)",
-                            borderColor: "var(--jm-border-subtle)",
-                          }}
-                        >
-                          <p className="sm:col-span-2">
-                            <strong>{v.fieldLabels.issue}:</strong> {snap.issue || "—"}
-                          </p>
-                          <p>
-                            <strong>{v.fieldLabels.category}:</strong> {snap.category_name || "General"}
-                          </p>
-                          <p>
-                            <strong>{v.fieldLabels.location}:</strong>{" "}
-                            {[snap.address, snap.taluka_name].filter(Boolean).join(", ") || "—"}
-                          </p>
-                          {snap.landmark && (
-                            <p>
-                              <strong>{v.fieldLabels.landmark}:</strong> {snap.landmark}
-                            </p>
-                          )}
-                          {snap.duration && (
-                            <p>
-                              <strong>{v.fieldLabels.duration}:</strong> {snap.duration}
-                            </p>
-                          )}
-                          {snap.impact && (
-                            <p>
-                              <strong>{v.fieldLabels.impact}:</strong> {snap.impact}
-                            </p>
-                          )}
-                          {m.submittedDept && (
-                            <p>
-                              <strong>{c.deptLabel}</strong> {m.submittedDept}
-                            </p>
-                          )}
-                          {m.submittedSla && (
-                            <p className="tabular-nums">
-                              <strong>{c.slaLabel}</strong>{" "}
-                              {new Date(m.submittedSla).toLocaleDateString()}
-                            </p>
-                          )}
-                        </div>
-
-                        <ReceiptDownloadButtons
-                          size="sm"
-                          data={{
-                            filenameBase: m.submittedRef,
-                            heading: "JanMitra AI — Voice Grievance Receipt",
-                            subheading: "Submitted via Live Talking AI Assistant",
-                            referenceId: m.submittedRef,
-                            status: "SUBMITTED",
-                            rows: [
-                              { label: "Grievance ID", value: m.submittedRef },
-                              { label: "Problem", value: snap.issue || snap.title || "Grievance" },
-                              { label: "Category", value: snap.category_name || snap.category_id || "General" },
-                              {
-                                label: "Location",
-                                value: [snap.address, snap.taluka_name].filter(Boolean).join(", ") || "—",
-                              },
-                              ...(snap.landmark ? [{ label: "Landmark", value: snap.landmark }] : []),
-                              ...(snap.duration ? [{ label: "Duration", value: snap.duration }] : []),
-                              ...(m.submittedDept ? [{ label: "Department", value: m.submittedDept }] : []),
-                              {
-                                label: "Mode",
-                                value: isLoggedIn ? "Registered Citizen (Linked)" : "Guest Filing",
-                              },
-                              ...(m.submittedSla
-                                ? [{ label: "SLA Target", value: new Date(m.submittedSla).toLocaleDateString() }]
-                                : []),
-                            ],
-                            note: "Keep this receipt to track status anytime at /track (zero login needed).",
-                          }}
-                        />
-
-                        <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
-                          <Link
-                            href={`/track?id=${encodeURIComponent(m.submittedRef)}`}
-                            className="underline"
-                            style={{ color: "var(--jm-primary)" }}
-                          >
-                            {v.viewTimelineBtn}
-                          </Link>
-                          {isLoggedIn && (
-                            <Link
-                              href={`/citizen/grievances/${encodeURIComponent(m.submittedRef)}`}
-                              className="underline"
-                              style={{ color: "var(--jm-status-ok)" }}
-                            >
-                              Open in My Grievances →
-                            </Link>
-                          )}
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        <div>
-                          <p
-                            className="font-extrabold uppercase tracking-wider"
-                            style={{ color: "var(--jm-primary)" }}
-                          >
-                            {v.reviewCardHeading}
-                          </p>
-                          <p className="mt-0.5 text-[11px]" style={{ color: "var(--jm-text-muted)" }}>
-                            {v.reviewCardSub}
-                          </p>
-                        </div>
-
-                        {(interviewFields.category_name || interviewFields.urgency) && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {interviewFields.category_name && (
-                              <span
-                                className="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
-                                style={{
-                                  backgroundColor: "var(--jm-bg-almond)",
-                                  color: "var(--jm-primary)",
-                                }}
-                              >
-                                {v.fieldLabels.category}: {interviewFields.category_name}
-                              </span>
-                            )}
-                            {interviewFields.urgency && (
-                              <span
-                                className="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
-                                style={{
-                                  backgroundColor: "var(--jm-status-warn-bg)",
-                                  color: "var(--jm-status-warn)",
-                                }}
-                              >
-                                {v.fieldLabels.urgency}: {interviewFields.urgency}
-                              </span>
-                            )}
-                          </div>
-                        )}
-
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          <label className="block space-y-0.5 sm:col-span-2">
-                            <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
-                              {v.fieldLabels.issue}
-                            </span>
-                            <input
-                              type="text"
-                              value={interviewFields.issue}
-                              onChange={(e) => handleInterviewFieldChange({ issue: e.target.value })}
-                              className="min-h-8 w-full rounded-lg border px-2.5 text-xs font-medium"
-                              style={{ borderColor: "var(--jm-border-subtle)" }}
-                            />
-                          </label>
-                          <label className="block space-y-0.5">
-                            <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
-                              {v.fieldLabels.location}
-                            </span>
-                            <input
-                              type="text"
-                              value={interviewFields.address || interviewFields.taluka_name}
-                              onChange={(e) => handleInterviewFieldChange({ address: e.target.value })}
-                              className="min-h-8 w-full rounded-lg border px-2.5 text-xs font-medium"
-                              style={{ borderColor: "var(--jm-border-subtle)" }}
-                            />
-                          </label>
-                          <label className="block space-y-0.5">
-                            <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
-                              {v.fieldLabels.landmark}
-                            </span>
-                            <input
-                              type="text"
-                              value={
-                                interviewFields.landmark_skipped && !interviewFields.landmark
-                                  ? v.skippedLabel
-                                  : interviewFields.landmark
-                              }
-                              onChange={(e) =>
-                                handleInterviewFieldChange({
-                                  landmark: e.target.value,
-                                  landmark_skipped: false,
-                                })
-                              }
-                              className="min-h-8 w-full rounded-lg border px-2.5 text-xs font-medium"
-                              style={{ borderColor: "var(--jm-border-subtle)" }}
-                            />
-                          </label>
-                          <label className="block space-y-0.5">
-                            <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
-                              {v.fieldLabels.duration}
-                            </span>
-                            <input
-                              type="text"
-                              value={interviewFields.duration}
-                              onChange={(e) => handleInterviewFieldChange({ duration: e.target.value })}
-                              className="min-h-8 w-full rounded-lg border px-2.5 text-xs font-medium"
-                              style={{ borderColor: "var(--jm-border-subtle)" }}
-                            />
-                          </label>
-                          <label className="block space-y-0.5">
-                            <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
-                              {v.fieldLabels.impact}
-                            </span>
-                            <input
-                              type="text"
-                              value={
-                                interviewFields.impact_skipped && !interviewFields.impact
-                                  ? v.skippedLabel
-                                  : interviewFields.impact
-                              }
-                              onChange={(e) =>
-                                handleInterviewFieldChange({
-                                  impact: e.target.value,
-                                  impact_skipped: false,
-                                })
-                              }
-                              className="min-h-8 w-full rounded-lg border px-2.5 text-xs font-medium"
-                              style={{ borderColor: "var(--jm-border-subtle)" }}
-                            />
-                          </label>
-                          {!isLoggedIn && (
-                            <>
-                              <label className="block space-y-0.5">
-                                <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
-                                  {v.fieldLabels.email}
-                                </span>
-                                <input
-                                  type="email"
-                                  value={interviewFields.guest_email}
-                                  onChange={(e) =>
-                                    handleInterviewFieldChange({ guest_email: e.target.value })
-                                  }
-                                  placeholder="name@gmail.com"
-                                  className="min-h-8 w-full rounded-lg border px-2.5 text-xs font-medium"
-                                  style={{ borderColor: "var(--jm-border-subtle)" }}
-                                />
-                              </label>
-                              <label className="block space-y-0.5">
-                                <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
-                                  {v.fieldLabels.mobile}
-                                </span>
-                                <input
-                                  type="tel"
-                                  value={interviewFields.guest_mobile}
-                                  onChange={(e) =>
-                                    handleInterviewFieldChange({ guest_mobile: e.target.value })
-                                  }
-                                  placeholder="9876543210"
-                                  className="min-h-8 w-full rounded-lg border px-2.5 text-xs font-medium tabular-nums"
-                                  style={{ borderColor: "var(--jm-border-subtle)" }}
-                                />
-                              </label>
-                            </>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => void submitInterviewGrievance(fieldsRef.current)}
-                          disabled={callPhase === "submitting"}
-                          className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-full px-5 text-xs font-extrabold text-white transition-opacity hover:opacity-95 disabled:opacity-60"
-                          style={{ backgroundColor: "#0f7a53" }}
-                        >
-                          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                          <span>{v.confirmNowBtn}</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                );
-              })()}
 
               {"kind" in m && m.kind === "draft" && (
                 <div
@@ -2786,25 +2126,6 @@ export function CitizenChatPortal({
             )}
           </div>
         ))}
-        {callActive && (callPhase === "listening" || interimTranscript) && (
-          <div className="flex justify-end" data-no-translate="true">
-            <div
-              className="max-w-[85%] rounded-2xl border-2 border-dashed px-4 py-2.5 text-sm"
-              style={{
-                borderColor: "#dc2626",
-                backgroundColor: "#fff",
-                color: "var(--jm-text-primary)",
-              }}
-            >
-              <span className="mr-2 text-[10px] font-extrabold uppercase tracking-wider text-red-600">
-                {VOICE_COPY[chatLang].hearingLiveLabel}
-              </span>
-              <span className="font-medium">
-                {interimTranscript || VOICE_COPY[chatLang].waitingVoiceHint}
-              </span>
-            </div>
-          </div>
-        )}
         {busy && (
           <div className="flex items-center gap-2.5 justify-start">
             <span
