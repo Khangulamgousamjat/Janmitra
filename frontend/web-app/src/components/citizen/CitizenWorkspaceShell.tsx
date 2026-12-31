@@ -46,11 +46,13 @@ export function CitizenWorkspaceShell({
   title,
   subtitle,
   summary,
+  fullWidth = false,
   children,
 }: {
   title: string;
   subtitle: string;
   summary?: CitizenGrievanceSummary | null;
+  fullWidth?: boolean;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -290,7 +292,14 @@ export function CitizenWorkspaceShell({
           </div>
         </header>
 
-        <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 space-y-5 p-4 sm:p-6">
+        <main
+          id="main-content"
+          className={
+            fullWidth
+              ? "mx-auto w-full flex-1 px-3 py-3 sm:px-5 sm:py-3.5"
+              : "mx-auto w-full max-w-5xl flex-1 space-y-5 p-4 sm:p-6"
+          }
+        >
           {children}
         </main>
       </div>

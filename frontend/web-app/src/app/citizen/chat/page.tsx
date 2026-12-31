@@ -94,8 +94,9 @@ export default function CitizenChatWorkspacePage() {
 
   return (
     <CitizenWorkspaceShell
+      fullWidth
       title="AI Chat & Voice Call"
-      subtitle={`Signed in as ${user.display_name} — complaints link straight to My Grievances.`}
+      subtitle="Speak or type in English, Hindi, Marathi, or Hinglish — linked to your account."
     >
       <CitizenChatPortal citizenMode />
     </CitizenWorkspaceShell>

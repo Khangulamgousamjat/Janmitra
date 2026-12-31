@@ -5,13 +5,19 @@ import Link from "next/link";
 import {
   Bot,
   CheckCircle2,
+  Droplets,
+  HelpCircle,
   Loader2,
+  MapPin,
+  Phone,
+  Search,
   Send,
-  Sparkles,
   Square,
   User,
   Volume2,
   VolumeX,
+  Wrench,
+  X,
 } from "lucide-react";
 import { isValidEmail, isValidIndianMobile } from "@janmitra/shared";
 import { VoiceNoteRecorder } from "@/components/intake/VoiceNoteRecorder";
@@ -439,6 +445,7 @@ export function CitizenChatPortal({
     () => null,
   );
   const [verifiedUser, setVerifiedUser] = useState<AuthUserProfile | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const isLoggedIn = Boolean(citizenMode || verifiedUser || sessionUser);
   const activeUserName = verifiedUser?.display_name || sessionUser?.display_name || undefined;
 
@@ -1623,139 +1630,142 @@ export function CitizenChatPortal({
     showToast("success", `Submitted: ${pubRef}`);
   };
 
+  const isFreshWelcome = messages.length === 1 && !callActive && !busy;
+  const starterIcons = [Droplets, Wrench, MapPin, Search];
+
   return (
-    <div className={embedded ? "text-left" : "grid items-start gap-6 lg:grid-cols-12"}>
-      {/* Main Big Talking AI Chatbot */}
+    <div className="relative w-full text-left">
+      {/* Main Sleek Full-Height AI Chat Workspace */}
       <div
-        className={`flex min-w-0 flex-col overflow-hidden rounded-3xl border-2 ${
-          embedded ? "w-full" : "lg:col-span-8"
+        className={`flex min-w-0 flex-col overflow-hidden rounded-3xl border ${
+          embedded
+            ? "w-full"
+            : "mx-auto h-[calc(100dvh-116px)] min-h-[520px] max-h-[820px] w-full max-w-5xl"
         }`}
         style={{
           backgroundColor: "var(--jm-surface)",
-          borderColor: "var(--jm-primary)",
+          borderColor: "var(--jm-border-subtle)",
           boxShadow: "var(--jm-shadow-md)",
         }}
       >
-        {/* Big Branded Talking AI Header + Language & Voice Controls */}
-        <div
-          className="space-y-3 border-b px-4 py-4 sm:px-6"
-          style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
+        {/* Slim Single-Row Header (~58px — zero duplicate badges!) */}
+        <header
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 sm:flex-nowrap sm:px-5"
+          style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white"
+              style={{ backgroundColor: "var(--jm-primary)" }}
+            >
+              <Bot className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="flex min-w-0 items-center gap-2">
+              <p className="font-display truncate text-sm font-extrabold tracking-tight sm:text-base">
+                JanMitra AI
+              </p>
               <span
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
-                style={{ backgroundColor: "var(--jm-primary)" }}
+                data-no-translate="true"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold"
+                style={
+                  isLoggedIn
+                    ? { backgroundColor: "#e8f5ee", color: "#0f7a53" }
+                    : { backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }
+                }
+                title={isLoggedIn && activeUserName ? `Linked to ${activeUserName}` : undefined}
               >
-                <Bot className="h-6 w-6" aria-hidden="true" />
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: isLoggedIn ? "#0f7a53" : "var(--jm-primary)" }}
+                />
+                {isLoggedIn ? "Linked" : "Guest"}
               </span>
-              <div>
-                <p className="font-display flex items-center gap-2 text-base font-extrabold tracking-tight sm:text-lg">
-                  <span>JanMitra AI</span>
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
-                    style={{
-                      backgroundColor: "var(--jm-bg-almond)",
-                      color: "var(--jm-primary)",
-                    }}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:flex-nowrap">
+            {/* Compact inline segmented language switcher (1-click, zero extra row!) */}
+            <div
+              className="inline-flex items-center rounded-full border p-0.5"
+              role="group"
+              aria-label="Chat language"
+              style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
+            >
+              {CHAT_LANG_OPTIONS.map((opt) => {
+                const active = chatLang === opt.code;
+                return (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => setChatLang(opt.code)}
+                    className={`inline-flex min-h-7 items-center rounded-full px-2.5 text-[11px] font-bold transition-colors ${
+                      active
+                        ? "bg-[var(--jm-primary)] text-white"
+                        : "bg-transparent text-[var(--jm-text-secondary)] hover:bg-[#efe1d1]"
+                    }`}
                   >
-                    <Sparkles className="h-3 w-3" aria-hidden="true" />
-                    <span data-no-translate="true">
-                      {busy ? c.thinkingLabel : speakingMsgId ? c.speakingLabel : c.voiceOn}
-                    </span>
-                  </span>
-                </p>
-                <p data-no-translate="true" className="text-xs font-medium" style={{ color: "var(--jm-text-muted)" }}>
-                  {c.chatLanguageLabel} · EN / हिंदी / मराठी / Hinglish
-                </p>
-                {isLoggedIn && (
-                  <p
-                    data-no-translate="true"
-                    className="mt-1 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold text-white"
-                    style={{ backgroundColor: "#0f7a53" }}
-                  >
-                    <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                    <span>
-                      {activeUserName ? `Linked to ${activeUserName}` : "Linked to Your Account"}
-                    </span>
-                  </p>
-                )}
-              </div>
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {embedded && (
-                <Link
-                  href="/chat"
-                  data-no-translate="true"
-                  className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-full border bg-white px-3.5 text-xs font-bold transition-colors hover:bg-[#f4e9dc]"
-                  style={{
-                    borderColor: "var(--jm-border-strong)",
-                    color: "var(--jm-primary)",
-                  }}
-                >
-                  <span>
-                    {chatLang === "hi"
-                      ? "फुल स्क्रीन →"
-                      : chatLang === "mr"
-                        ? "पूर्ण स्क्रीन →"
-                        : "Full Screen →"}
-                  </span>
-                </Link>
+            {/* Single compact Voice On/Off toggle */}
+            <button
+              type="button"
+              data-no-translate="true"
+              onClick={() => {
+                if (voiceEnabled) {
+                  stopSpeaking();
+                  setVoiceEnabled(false);
+                } else {
+                  setVoiceEnabled(true);
+                  speakText(c.greeting, "welcome", true);
+                }
+              }}
+              aria-label={voiceEnabled ? c.voiceOn : c.voiceMuted}
+              title={voiceEnabled ? c.voiceOn : c.voiceMuted}
+              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                voiceEnabled
+                  ? "border-[var(--jm-primary)] bg-[var(--jm-primary)] text-white hover:opacity-90"
+                  : "border-[var(--jm-border-strong)] bg-white text-[var(--jm-text-secondary)] hover:bg-[#f4e9dc]"
+              }`}
+            >
+              {voiceEnabled ? (
+                <Volume2 className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <VolumeX className="h-4 w-4" aria-hidden="true" />
               )}
+            </button>
+
+            {embedded ? (
+              <Link
+                href="/chat"
+                data-no-translate="true"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-[var(--jm-border-strong)] bg-white px-3 text-[11px] font-bold text-[var(--jm-primary)] transition-colors hover:bg-[#f4e9dc]"
+              >
+                {chatLang === "hi"
+                  ? "फुल →"
+                  : chatLang === "mr"
+                    ? "पूर्ण →"
+                    : "Expand →"}
+              </Link>
+            ) : (
               <button
                 type="button"
                 data-no-translate="true"
-                onClick={() => {
-                  if (voiceEnabled) {
-                    stopSpeaking();
-                    setVoiceEnabled(false);
-                  } else {
-                    setVoiceEnabled(true);
-                    speakText(c.greeting, "welcome", true);
-                  }
-                }}
-                aria-label={voiceEnabled ? c.voiceOn : c.voiceMuted}
-                className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border-2 px-4 text-xs font-bold transition-colors"
-                style={{
-                  backgroundColor: voiceEnabled ? "var(--jm-primary)" : "var(--jm-surface)",
-                  borderColor: voiceEnabled ? "var(--jm-primary)" : "var(--jm-border-strong)",
-                  color: voiceEnabled ? "#fff" : "var(--jm-text-secondary)",
-                }}
+                onClick={() => setHelpOpen(true)}
+                aria-label="Open help guide"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-[var(--jm-border-strong)] bg-white px-2.5 text-[11px] font-bold text-[var(--jm-text-primary)] transition-colors hover:bg-[#f4e9dc]"
               >
-                {voiceEnabled ? (
-                  <Volume2 className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <VolumeX className="h-4 w-4" aria-hidden="true" />
-                )}
-                <span>{voiceEnabled ? c.voiceOn : c.voiceMuted}</span>
+                <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Help</span>
               </button>
-            </div>
+            )}
           </div>
+        </header>
 
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Chat language">
-            {CHAT_LANG_OPTIONS.map((opt) => {
-              const active = chatLang === opt.code;
-              return (
-                <button
-                  key={opt.code}
-                  type="button"
-                  onClick={() => setChatLang(opt.code)}
-                  className="inline-flex min-h-9 items-center rounded-full border px-4 text-xs font-bold transition-colors"
-                  style={{
-                    backgroundColor: active ? "var(--jm-primary)" : "var(--jm-surface)",
-                    borderColor: active ? "var(--jm-primary)" : "var(--jm-border-strong)",
-                    color: active ? "#fff" : "var(--jm-text-primary)",
-                  }}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Live Hands-Free Step-by-Step Voice Interview Studio */}
+        {/* Compact Active Live Voice Call Strip (renders null when idle!) */}
         <LiveVoiceStudio
           chatLang={chatLang}
           isLoggedIn={isLoggedIn}
@@ -1779,17 +1789,82 @@ export function CitizenChatPortal({
           onFieldChange={handleInterviewFieldChange}
         />
 
-        {/* Messages Feed */}
+        {/* Scrollable Center Conversation Area */}
         <div
           ref={feedRef}
-          className={`jm-shutter-scroll space-y-4 overflow-y-auto p-4 sm:p-6 ${
-            embedded
-              ? callActive
-                ? "max-h-[400px] min-h-[200px]"
-                : "max-h-[280px] min-h-[190px]"
-              : "max-h-[62vh] min-h-[400px] sm:min-h-[460px]"
+          className={`jm-shutter-scroll min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 ${
+            embedded ? (callActive ? "max-h-[380px] min-h-[220px]" : "max-h-[300px] min-h-[200px]") : ""
           }`}
         >
+          {isFreshWelcome && !embedded ? (
+            <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center py-4 text-center">
+              <span
+                className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-sm"
+                style={{ backgroundColor: "var(--jm-primary)" }}
+              >
+                <Bot className="h-6 w-6" aria-hidden="true" />
+              </span>
+              <h2 className="font-display text-xl font-extrabold tracking-tight sm:text-2xl">
+                {activeUserName ? `Namaste, ${activeUserName}` : "Namaste — How can I help?"}
+              </h2>
+              <p
+                className="mt-2 max-w-lg text-sm leading-relaxed"
+                style={{ color: "var(--jm-text-secondary)" }}
+              >
+                {messages[0]?.text}
+              </p>
+              <button
+                type="button"
+                data-no-translate="true"
+                onClick={() => {
+                  const welcomeMsg = messages[0];
+                  if (!welcomeMsg) return;
+                  if (speakingMsgId === welcomeMsg.id) {
+                    stopSpeaking();
+                  } else {
+                    speakText(welcomeMsg.text, welcomeMsg.id, true);
+                  }
+                }}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[var(--jm-border-subtle)] bg-[var(--jm-bg-cream)] px-3 py-1 text-[11px] font-bold text-[var(--jm-primary)] transition-colors hover:bg-[#f4e9dc]"
+              >
+                {speakingMsgId === "welcome" ? (
+                  <>
+                    <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+                    <span>{c.stopVoiceBtn}</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{c.talkGreetingBtn}</span>
+                  </>
+                )}
+              </button>
+
+              {/* 4 Clean 1-Tap Starter Cards */}
+              <div className="mt-6 grid w-full grid-cols-1 gap-2.5 text-left sm:grid-cols-2">
+                {c.examples.slice(0, 4).map((ex, idx) => {
+                  const Icon = starterIcons[idx % starterIcons.length] ?? Search;
+                  return (
+                    <button
+                      key={ex}
+                      type="button"
+                      onClick={() => void handleSend(ex)}
+                      className="flex items-start gap-2.5 rounded-2xl border border-[var(--jm-border-subtle)] bg-[var(--jm-bg-cream)] px-3.5 py-3 text-xs font-semibold leading-snug text-[var(--jm-text-primary)] transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]"
+                    >
+                      <span
+                        className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-[var(--jm-primary)]"
+                        style={{ border: "1px solid var(--jm-border-subtle)" }}
+                      >
+                        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      </span>
+                      <span className="line-clamp-2">{ex}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="mx-auto max-w-3xl space-y-4">
           {messages.map((m) => (
             <div
               key={m.id}
@@ -2072,102 +2147,129 @@ export function CitizenChatPortal({
           </div>
         )}
         <div ref={endRef} />
+            </div>
+          )}
       </div>
 
-      {/* Quick Example Prompts */}
-      <div className="flex flex-wrap gap-2 border-t px-4 py-3 sm:px-6" style={{ borderColor: "var(--jm-border-subtle)" }}>
-        {c.examples.map((ex) => (
-          <button
-            key={ex}
-            type="button"
-            onClick={() => void handleSend(ex)}
-            className="rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors hover:bg-[#f4e9dc]"
-            style={{ borderColor: "var(--jm-border-strong)", color: "var(--jm-text-secondary)" }}
-          >
-            {ex}
-          </button>
-        ))}
-      </div>
-
-      {/* Composer */}
-      {pendingAudios.length > 0 && (
-        <div
-          data-no-translate="true"
-          className="flex items-center justify-between gap-2 border-t px-4 py-2 text-xs font-semibold sm:px-6"
-          style={{ backgroundColor: "var(--jm-bg-ginger-cream)", borderColor: "var(--jm-border-subtle)", color: "var(--jm-primary)" }}
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {c.voiceAttachedText(pendingAudios.length)}
-          </span>
-          <button
-            type="button"
-            onClick={() => setPendingAudios([])}
-            className="shrink-0 underline"
-            style={{ color: "var(--jm-text-muted)" }}
-          >
-            {c.clearBtn}
-          </button>
-        </div>
-      )}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void handleSend();
-        }}
-        className="flex flex-wrap items-center gap-2.5 border-t p-4 sm:flex-nowrap sm:p-5"
-        style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
+      {/* Pinned Floating Bottom Composer Dock (ALWAYS visible on one screen!) */}
+      <div
+        className="shrink-0 border-t px-3 py-3 sm:px-5"
+        style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
       >
-        <input
-          id="chat-composer-input"
-          name="chatMessage"
-          aria-label={c.placeholder}
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={c.placeholder}
-          className="min-h-12 w-full min-w-0 flex-1 rounded-full border-2 px-5 text-[15px] font-medium outline-none focus:ring-2 sm:w-auto"
-          style={{
-            backgroundColor: "var(--jm-surface)",
-            borderColor: "var(--jm-border-strong)",
-            color: "var(--jm-text-primary)",
-          }}
-        />
+        {pendingAudios.length > 0 && (
+          <div
+            data-no-translate="true"
+            className="mx-auto mb-2 flex max-w-3xl items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold"
+            style={{ backgroundColor: "var(--jm-bg-ginger-cream)", borderColor: "var(--jm-border-subtle)", color: "var(--jm-primary)" }}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {c.voiceAttachedText(pendingAudios.length)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPendingAudios([])}
+              className="shrink-0 underline"
+              style={{ color: "var(--jm-text-muted)" }}
+            >
+              {c.clearBtn}
+            </button>
+          </div>
+        )}
 
-        <div className="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto">
-          <div className="shrink-0">
-            <VoiceNoteRecorder
-              compact
-              language={chatLang === "hinglish" ? "hi" : chatLang}
-              onRecordingStart={stopSpeaking}
-              onTranscript={(txt) => setInput((prev) => (prev ? `${prev} ${txt}` : txt))}
-              onAudioRecorded={(blob, filename) => {
-                setPendingAudios((prev) => [...prev, { blob, filename }].slice(-3));
-              }}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSend();
+          }}
+          className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 rounded-3xl border bg-[var(--jm-bg-cream)] px-2.5 py-2 transition-colors focus-within:border-[var(--jm-primary)] sm:flex-nowrap sm:rounded-full sm:pl-4"
+          style={{ borderColor: "var(--jm-border-strong)" }}
+        >
+          <input
+            id="chat-composer-input"
+            name="chatMessage"
+            aria-label={c.placeholder}
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={c.placeholder}
+            className="min-h-10 w-full min-w-0 flex-1 bg-transparent px-2 text-sm font-medium outline-none sm:w-auto"
+            style={{ color: "var(--jm-text-primary)" }}
+          />
+
+          <div className="flex w-full shrink-0 items-center justify-end gap-1.5 sm:w-auto">
+            {!callActive && (
+              <button
+                type="button"
+                data-no-translate="true"
+                onClick={handleStartLiveCall}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                style={{ backgroundColor: "#0f7a53" }}
+                title="Start hands-free live voice call"
+              >
+                <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Live Call</span>
+              </button>
+            )}
+
+            <div className="shrink-0">
+              <VoiceNoteRecorder
+                compact
+                language={chatLang === "hinglish" ? "hi" : chatLang}
+                onRecordingStart={stopSpeaking}
+                onTranscript={(txt) => setInput((prev) => (prev ? `${prev} ${txt}` : txt))}
+                onAudioRecorded={(blob, filename) => {
+                  setPendingAudios((prev) => [...prev, { blob, filename }].slice(-3));
+                }}
+              />
+            </div>
+
+            <ActionButton
+              type="submit"
+              isLoading={busy}
+              size="sm"
+              className="min-h-9 shrink-0 rounded-full px-4 text-xs font-bold"
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{c.send}</span>
+            </ActionButton>
+          </div>
+        </form>
+      </div>
+      </div>
+
+      {/* Collapsible Slide-Over Help Drawer (keeps main screen clean & spacious!) */}
+      {!embedded && helpOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <button
+            type="button"
+            aria-label="Close help drawer"
+            className="flex-1 bg-black/40"
+            onClick={() => setHelpOpen(false)}
+          />
+          <div
+            className="jm-shutter-scroll flex h-dvh w-full max-w-sm flex-col overflow-y-auto border-l p-4"
+            style={{ backgroundColor: "var(--jm-bg-cream)", borderColor: "var(--jm-border-subtle)" }}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <p className="font-display text-sm font-extrabold" style={{ color: "var(--jm-primary)" }}>
+                Help &amp; Filing Guide
+              </p>
+              <button
+                type="button"
+                aria-label="Close help guide"
+                onClick={() => setHelpOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--jm-border-subtle)] bg-white hover:bg-[#f4e9dc]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <ChatHelpSidebar
+              chatLang={chatLang}
+              isLoggedIn={isLoggedIn}
+              userDisplayName={activeUserName}
             />
           </div>
-
-          <ActionButton
-            type="submit"
-            isLoading={busy}
-            size="md"
-            className="min-h-12 shrink-0 rounded-full px-6 text-sm font-bold"
-          >
-            <Send className="h-4 w-4" aria-hidden="true" />
-            <span>{c.send}</span>
-          </ActionButton>
-        </div>
-      </form>
-      </div>
-
-      {/* Multilingual Side Help Guide (Guest Login, Citizen Login, Voice Tips & Tracking) */}
-      {!embedded && (
-        <div className="min-w-0 lg:col-span-4">
-          <ChatHelpSidebar
-            chatLang={chatLang}
-            isLoggedIn={isLoggedIn}
-            userDisplayName={activeUserName}
-          />
         </div>
       )}
     </div>

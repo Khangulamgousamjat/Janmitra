@@ -397,7 +397,7 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
   en: {
     liveTitle: "Live Voice Grievance Call",
     liveIdleSub:
-      "Hands-free step-by-step interview — JanMitra asks each question aloud, listens to your mouth, fills every detail live, and submits when you say 'Yes, submit'.",
+      "Hands-free step-by-step call — JanMitra asks each question aloud, listens live, fills every detail, and submits only after you confirm.",
     startCallBtn: "Start Live Voice Call",
     endCallBtn: "End Call",
     pauseBtn: "Pause",

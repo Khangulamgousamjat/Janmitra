@@ -7,7 +7,6 @@ import {
   Loader2,
   Mic,
   Pause,
-  Phone,
   PhoneOff,
   Play,
   RotateCcw,
@@ -94,48 +93,9 @@ export function LiveVoiceStudio({
   const isSpeaking = callPhase === "speaking";
   const isBusy = callPhase === "processing" || callPhase === "submitting";
 
-  // Idle Hero Call-to-Action Strip
+  // Idle mode is now a sleek "Live Call" pill inside the pinned bottom composer dock (zero screen clutter!)
   if (!callActive && callPhase !== "done") {
-    return (
-      <div
-        data-no-translate="true"
-        className="border-b px-4 py-4 sm:px-6"
-        style={{
-          background:
-            "linear-gradient(135deg, rgba(16,86,98,0.08) 0%, rgba(255,248,238,0.95) 100%)",
-          borderColor: "var(--jm-border-subtle)",
-        }}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex min-w-0 items-start gap-3">
-            <span
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
-              style={{ backgroundColor: "var(--jm-primary)" }}
-            >
-              <Phone className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <p className="font-display text-sm font-extrabold sm:text-base" style={{ color: "var(--jm-text-primary)" }}>
-                {v.liveTitle}
-              </p>
-              <p className="mt-0.5 max-w-xl text-xs leading-relaxed" style={{ color: "var(--jm-text-secondary)" }}>
-                {v.liveIdleSub}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onStartCall}
-            className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-full px-6 text-sm font-extrabold text-white shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98]"
-            style={{ backgroundColor: "#0f7a53" }}
-          >
-            <Mic className="h-4 w-4" aria-hidden="true" />
-            <span>{v.startCallBtn}</span>
-          </button>
-        </div>
-      </div>
-    );
+    return null;
   }
 
   return (

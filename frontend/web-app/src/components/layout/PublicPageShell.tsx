@@ -63,7 +63,7 @@ export function PublicPageShell({
     }
     if (sessionPreview.role === "citizen") {
       return (
-        <CitizenWorkspaceShell title={title} subtitle={subtitle}>
+        <CitizenWorkspaceShell title={title} subtitle={subtitle} fullWidth={wide}>
           {children}
         </CitizenWorkspaceShell>
       );
