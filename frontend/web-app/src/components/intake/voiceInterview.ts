@@ -45,7 +45,7 @@ export function createEmptyInterviewFields(): InterviewFields {
     issue: "",
     title: "",
     summary: "",
-    category_id: "C001",
+    category_id: "",
     category_name: "",
     urgency: "",
     taluka_code: "",
@@ -301,6 +301,13 @@ export function detectRepeat(raw: string): boolean {
   );
 }
 
+/** Detect check-in greetings ("hello", "हॅलो", "are you there?") so they never pollute complaint fields. */
+export function detectCheckInGreeting(raw: string): boolean {
+  return /^(?:hi+|hello+|helo+|hey+|namaste|namaskar|are\s+you\s+there|can\s+you\s+hear\s+me|hello\s+ji|sun\s+rahe\s+ho|aawaz\s+aa\s+rahi\s+hai|हॅलो|हेलो|हैलो|हाय|नमस्ते|नमस्कार|सुन\s+रहे\s+हो|आवाज\s+आ\s+रही\s+है|आवाज\s+येतोय\s+का|ऐकू\s+येतंय\s+का)[!.?,\s]*$/i.test(
+    raw.trim(),
+  );
+}
+
 export function detectCancel(raw: string): boolean {
   return /^(?:cancel|stop|stop\s+call|end\s+call|exit|quit|band\s+karo|ruko|mat\s+karo|रद्द|रद्द\s+करो|बंद\s+करो|रुको|थांबा|बंद\s+करा)[!.?,\s]*$/i.test(
     raw.trim(),
@@ -391,6 +398,11 @@ export interface VoiceCopyPack {
   commandHint: string;
   viewTimelineBtn: string;
   confirmNowBtn: string;
+  listeningAck: string;
+  detailsBtnLabel: string;
+  reviewCardHeading: string;
+  reviewCardSub: string;
+  stepProgressLabel: (idx: number, total: number, label: string) => string;
 }
 
 export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
@@ -484,6 +496,11 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
     commandHint: "Voice commands: say skip • repeat • change email • cancel",
     viewTimelineBtn: "Open Full Timeline →",
     confirmNowBtn: "Yes, Confirm & Submit Now",
+    listeningAck: "Yes, I am listening!",
+    detailsBtnLabel: "Details",
+    reviewCardHeading: "Review & Submit Your Grievance",
+    reviewCardSub: "All details gathered from our call — edit any box if needed, or say 'Yes, submit'.",
+    stepProgressLabel: (idx, total, label) => `Step ${idx}/${total} · ${label}`,
   },
   hi: {
     liveTitle: "लाइव वॉइस शिकायत कॉल",
@@ -574,6 +591,11 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
     commandHint: "वॉइस कमांड: स्किप • दोबारा • ईमेल बदलो • बंद करो",
     viewTimelineBtn: "पूरी टाइमलाइन खोलें →",
     confirmNowBtn: "हाँ, पुष्टि करें और दर्ज करें",
+    listeningAck: "जी हाँ, मैं सुन रहा हूँ!",
+    detailsBtnLabel: "विवरण",
+    reviewCardHeading: "शिकायत विवरण जाँचें और दर्ज करें",
+    reviewCardSub: "कॉल से मिली सारी जानकारी यहाँ है — ज़रूरत हो तो बदलें, या 'हाँ, सबमिट करो' बोलें।",
+    stepProgressLabel: (idx, total, label) => `चरण ${idx}/${total} · ${label}`,
   },
   mr: {
     liveTitle: "लाइव्ह व्हॉइस तक्रार कॉल",
@@ -664,6 +686,11 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
     commandHint: "व्हॉइस कमांड: स्किप • पुन्हा सांगा • ईमेल बदला • थांबा",
     viewTimelineBtn: "संपूर्ण टाइमलाइन पहा →",
     confirmNowBtn: "हो, खात्री करा व नोंदवा",
+    listeningAck: "होय, मी ऐकत आहे!",
+    detailsBtnLabel: "तपशील",
+    reviewCardHeading: "तक्रार तपशील तपासा आणि नोंदवा",
+    reviewCardSub: "कॉलवरून मिळालेली सर्व माहिती खाली आहे — गरज असल्यास दुरुस्त करा किंवा 'हो, नोंदवा' बोला.",
+    stepProgressLabel: (idx, total, label) => `टप्पा ${idx}/${total} · ${label}`,
   },
   hinglish: {
     liveTitle: "Live Voice Grievance Call",
@@ -754,5 +781,10 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
     commandHint: "Voice commands: skip • repeat • change email • cancel",
     viewTimelineBtn: "Puri Timeline Dekho →",
     confirmNowBtn: "Haan, Confirm & Submit Karo",
+    listeningAck: "Haan ji, main sun raha hoon!",
+    detailsBtnLabel: "Details",
+    reviewCardHeading: "Complaint Details Check Karke Submit Karo",
+    reviewCardSub: "Call se mili saari detail yahan hai — zaroorat ho to edit karo ya 'Haan, submit karo' bolo.",
+    stepProgressLabel: (idx, total, label) => `Step ${idx}/${total} · ${label}`,
   },
 };

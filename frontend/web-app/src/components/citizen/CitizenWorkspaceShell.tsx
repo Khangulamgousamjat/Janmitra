@@ -70,15 +70,20 @@ export function CitizenWorkspaceShell({
   useEffect(() => {
     if (summary !== undefined) return;
     let cancelled = false;
-    void fetchMyGrievances({ page: 1, pageSize: 1 })
-      .then((res) => {
-        if (!cancelled) setAutoSummary(res.data?.summary ?? null);
-      })
-      .catch(() => {
-        // Keep sidebar clean even if summary fails
-      });
+    const refreshSummary = () => {
+      void fetchMyGrievances({ page: 1, pageSize: 1 })
+        .then((res) => {
+          if (!cancelled) setAutoSummary(res.data?.summary ?? null);
+        })
+        .catch(() => {
+          // Keep sidebar clean even if summary fails
+        });
+    };
+    refreshSummary();
+    window.addEventListener("jm:grievance-submitted", refreshSummary);
     return () => {
       cancelled = true;
+      window.removeEventListener("jm:grievance-submitted", refreshSummary);
     };
   }, [summary]);
 

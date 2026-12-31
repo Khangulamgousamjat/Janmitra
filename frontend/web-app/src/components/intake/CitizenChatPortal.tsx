@@ -22,6 +22,7 @@ import {
   VOICE_COPY,
   createEmptyInterviewFields,
   detectCancel,
+  detectCheckInGreeting,
   detectConfirmNo,
   detectConfirmYes,
   detectEditField,
@@ -290,6 +291,16 @@ type ChatMessage =
       kind: "track";
       text: string;
       tracking: PublicTrackingPayload;
+    }
+  | {
+      id: string;
+      role: "assistant";
+      kind: "voice_review";
+      text: string;
+      submittedRef?: string;
+      submittedDept?: string;
+      submittedSla?: string | null;
+      submittedSnapshot?: InterviewFields;
     };
 
 const GRV_REF_RE = /\b(GRV-\d{4}-[A-Z0-9]{4,12})\b/i;
@@ -461,8 +472,6 @@ export function CitizenChatPortal({
   const [interimTranscript, setInterimTranscript] = useState("");
   const [speechSupported, setSpeechSupported] = useState(true);
   const [submittedVoiceRef, setSubmittedVoiceRef] = useState<string | null>(null);
-  const [submittedVoiceDept, setSubmittedVoiceDept] = useState("");
-  const [submittedVoiceSla, setSubmittedVoiceSla] = useState<string | null>(null);
 
   // Inline confirmation form state (shared cleanly for the active draft card)
   const [guestEmail, setGuestEmail] = useState("");
@@ -1182,9 +1191,8 @@ export function CitizenChatPortal({
         });
 
         const pubRef = receipt.public_reference;
+        const snapshot: InterviewFields = { ...f };
         setSubmittedVoiceRef(pubRef);
-        setSubmittedVoiceDept(receipt.department_name || "");
-        setSubmittedVoiceSla(receipt.resolution_due_at || null);
         setCollectedText("");
         setTurnCount(0);
         callActiveRef.current = false;
@@ -1193,9 +1201,43 @@ export function CitizenChatPortal({
         stopRecognitionOnly();
         stopMediaCapture();
         const doneMsg = v.submittedSpoken(pubRef);
-        const doneId = appendAssistantMessage(doneMsg);
+        const doneId = `vdone-${Date.now()}`;
+        setMessages((prev) => {
+          const hasOpenReview = prev.some(
+            (m) => "kind" in m && m.kind === "voice_review" && !m.submittedRef,
+          );
+          const updated = hasOpenReview
+            ? prev.map((m) =>
+                "kind" in m && m.kind === "voice_review" && !m.submittedRef
+                  ? {
+                      ...m,
+                      submittedRef: pubRef,
+                      submittedDept: receipt.department_name || "",
+                      submittedSla: receipt.resolution_due_at || null,
+                      submittedSnapshot: snapshot,
+                    }
+                  : m,
+              )
+            : [
+                ...prev,
+                {
+                  id: `vr-${Date.now()}`,
+                  role: "assistant" as const,
+                  kind: "voice_review" as const,
+                  text: v.submittedBanner,
+                  submittedRef: pubRef,
+                  submittedDept: receipt.department_name || "",
+                  submittedSla: receipt.resolution_due_at || null,
+                  submittedSnapshot: snapshot,
+                },
+              ];
+          return [...updated, { id: doneId, role: "assistant", text: doneMsg }];
+        });
         speakAndThenListen(doneMsg, doneId, false);
         showToast("success", `Submitted by voice: ${pubRef}`);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("jm:grievance-submitted", { detail: { ref: pubRef } }));
+        }
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : v.submitFailedSpoken;
         showToast("error", errMsg);
@@ -1224,6 +1266,16 @@ export function CitizenChatPortal({
         body = v.questions[step];
       }
       const fullText = prefix ? `${prefix} ${body}` : body;
+      if (step === "confirm") {
+        // Show one clean, live Review & Submit card right inside the chat stream (just like chatting!)
+        const msgId = `vr-${Date.now()}`;
+        setMessages((prev) => [
+          ...prev.filter((m) => !("kind" in m && m.kind === "voice_review" && !m.submittedRef)),
+          { id: msgId, role: "assistant", kind: "voice_review", text: fullText },
+        ]);
+        speakAndThenListen(fullText, msgId, true);
+        return;
+      }
       const msgId = appendAssistantMessage(fullText);
       speakAndThenListen(fullText, msgId, true);
     },
@@ -1297,6 +1349,11 @@ export function CitizenChatPortal({
         }
         if (detectRepeat(text)) {
           askStepQuestion(step, f);
+          return;
+        }
+        // Prevent check-in words ("hello", "हॅलो", "are you there?") from overwriting fields like Impact!
+        if (detectCheckInGreeting(text)) {
+          askStepQuestion(step, f, v.listeningAck);
           return;
         }
 
@@ -1513,8 +1570,6 @@ export function CitizenChatPortal({
     setCallActive(true);
     setVoiceEnabled(true);
     setSubmittedVoiceRef(null);
-    setSubmittedVoiceDept("");
-    setSubmittedVoiceSla(null);
     const nextStep = findNextMissingStep(fieldsRef.current, isLoggedInRef.current);
     askStepQuestion(nextStep, fieldsRef.current);
   }, [askStepQuestion, clearTimers, stopMediaCapture, stopRecognitionOnly, stopSpeaking]);
@@ -1577,8 +1632,9 @@ export function CitizenChatPortal({
     setCollectedText("");
     setTurnCount(0);
     setSubmittedVoiceRef(null);
-    setSubmittedVoiceDept("");
-    setSubmittedVoiceSla(null);
+    setMessages((prev) =>
+      prev.filter((m) => !("kind" in m && m.kind === "voice_review" && !m.submittedRef)),
+    );
     noSpeechRetriesRef.current = 0;
     hasIntroducedInCallRef.current = false;
     callPausedRef.current = false;
@@ -1655,7 +1711,7 @@ export function CitizenChatPortal({
     } else if (!embedded) {
       endRef.current?.scrollIntoView?.({ behavior: "smooth" });
     }
-  }, [messages, busy, embedded]);
+  }, [messages, busy, embedded, interimTranscript, callPhase]);
 
   const handleSend = async (rawOverride?: string) => {
     const text = (rawOverride ?? input).trim();
@@ -1871,6 +1927,9 @@ export function CitizenChatPortal({
     ]);
     speakText(c.submittedSpoken(pubRef), doneId);
     showToast("success", `Submitted: ${pubRef}`);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("jm:grievance-submitted", { detail: { ref: pubRef } }));
+    }
   };
 
   const isFreshWelcome = messages.length === 1 && !callActive && !busy;
@@ -2012,7 +2071,7 @@ export function CitizenChatPortal({
           </div>
         </header>
 
-        {/* Compact Active Live Voice Call Strip (renders null when idle!) */}
+        {/* Slim Live Call Strip (renders null when idle; never covers the chat or clips the composer!) */}
         <LiveVoiceStudio
           chatLang={chatLang}
           isLoggedIn={isLoggedIn}
@@ -2023,9 +2082,6 @@ export function CitizenChatPortal({
           speechRecognitionSupported={speechSupported}
           fields={interviewFields}
           submittedRef={submittedVoiceRef}
-          submittedDept={submittedVoiceDept}
-          submittedSla={submittedVoiceSla}
-          onStartCall={handleStartLiveCall}
           onEndCall={handleEndLiveCall}
           onPauseToggle={handlePauseToggle}
           onInterruptAndSpeak={handleInterruptAndSpeak}
@@ -2216,6 +2272,299 @@ export function CitizenChatPortal({
                 </div>
               )}
 
+              {"kind" in m && m.kind === "voice_review" && (() => {
+                const v = VOICE_COPY[chatLang];
+                const snap = m.submittedSnapshot ?? interviewFields;
+                const done = Boolean(m.submittedRef);
+                return (
+                  <div
+                    data-no-translate="true"
+                    className="space-y-3 rounded-xl border p-3.5 text-xs"
+                    style={{
+                      backgroundColor: "var(--jm-surface)",
+                      borderColor: done ? "var(--jm-status-ok)" : "var(--jm-primary)",
+                    }}
+                  >
+                    {done && m.submittedRef ? (
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className="inline-flex items-center gap-1.5 font-extrabold"
+                            style={{ color: "var(--jm-status-ok)" }}
+                          >
+                            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                            <span>{v.submittedBanner}</span>
+                          </span>
+                          <CopyableIdPill value={m.submittedRef} />
+                        </div>
+
+                        <div
+                          className="grid gap-1.5 rounded-lg border p-2.5 sm:grid-cols-2"
+                          style={{
+                            backgroundColor: "var(--jm-bg-cream)",
+                            borderColor: "var(--jm-border-subtle)",
+                          }}
+                        >
+                          <p className="sm:col-span-2">
+                            <strong>{v.fieldLabels.issue}:</strong> {snap.issue || "—"}
+                          </p>
+                          <p>
+                            <strong>{v.fieldLabels.category}:</strong> {snap.category_name || "General"}
+                          </p>
+                          <p>
+                            <strong>{v.fieldLabels.location}:</strong>{" "}
+                            {[snap.address, snap.taluka_name].filter(Boolean).join(", ") || "—"}
+                          </p>
+                          {snap.landmark && (
+                            <p>
+                              <strong>{v.fieldLabels.landmark}:</strong> {snap.landmark}
+                            </p>
+                          )}
+                          {snap.duration && (
+                            <p>
+                              <strong>{v.fieldLabels.duration}:</strong> {snap.duration}
+                            </p>
+                          )}
+                          {snap.impact && (
+                            <p>
+                              <strong>{v.fieldLabels.impact}:</strong> {snap.impact}
+                            </p>
+                          )}
+                          {m.submittedDept && (
+                            <p>
+                              <strong>{c.deptLabel}</strong> {m.submittedDept}
+                            </p>
+                          )}
+                          {m.submittedSla && (
+                            <p className="tabular-nums">
+                              <strong>{c.slaLabel}</strong>{" "}
+                              {new Date(m.submittedSla).toLocaleDateString()}
+                            </p>
+                          )}
+                        </div>
+
+                        <ReceiptDownloadButtons
+                          size="sm"
+                          data={{
+                            filenameBase: m.submittedRef,
+                            heading: "JanMitra AI — Voice Grievance Receipt",
+                            subheading: "Submitted via Live Talking AI Assistant",
+                            referenceId: m.submittedRef,
+                            status: "SUBMITTED",
+                            rows: [
+                              { label: "Grievance ID", value: m.submittedRef },
+                              { label: "Problem", value: snap.issue || snap.title || "Grievance" },
+                              { label: "Category", value: snap.category_name || snap.category_id || "General" },
+                              {
+                                label: "Location",
+                                value: [snap.address, snap.taluka_name].filter(Boolean).join(", ") || "—",
+                              },
+                              ...(snap.landmark ? [{ label: "Landmark", value: snap.landmark }] : []),
+                              ...(snap.duration ? [{ label: "Duration", value: snap.duration }] : []),
+                              ...(m.submittedDept ? [{ label: "Department", value: m.submittedDept }] : []),
+                              {
+                                label: "Mode",
+                                value: isLoggedIn ? "Registered Citizen (Linked)" : "Guest Filing",
+                              },
+                              ...(m.submittedSla
+                                ? [{ label: "SLA Target", value: new Date(m.submittedSla).toLocaleDateString() }]
+                                : []),
+                            ],
+                            note: "Keep this receipt to track status anytime at /track (zero login needed).",
+                          }}
+                        />
+
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
+                          <Link
+                            href={`/track?id=${encodeURIComponent(m.submittedRef)}`}
+                            className="underline"
+                            style={{ color: "var(--jm-primary)" }}
+                          >
+                            {v.viewTimelineBtn}
+                          </Link>
+                          {isLoggedIn && (
+                            <Link
+                              href={`/citizen/grievances/${encodeURIComponent(m.submittedRef)}`}
+                              className="underline"
+                              style={{ color: "var(--jm-status-ok)" }}
+                            >
+                              Open in My Grievances →
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div>
+                          <p
+                            className="font-extrabold uppercase tracking-wider"
+                            style={{ color: "var(--jm-primary)" }}
+                          >
+                            {v.reviewCardHeading}
+                          </p>
+                          <p className="mt-0.5 text-[11px]" style={{ color: "var(--jm-text-muted)" }}>
+                            {v.reviewCardSub}
+                          </p>
+                        </div>
+
+                        {(interviewFields.category_name || interviewFields.urgency) && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {interviewFields.category_name && (
+                              <span
+                                className="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                                style={{
+                                  backgroundColor: "var(--jm-bg-almond)",
+                                  color: "var(--jm-primary)",
+                                }}
+                              >
+                                {v.fieldLabels.category}: {interviewFields.category_name}
+                              </span>
+                            )}
+                            {interviewFields.urgency && (
+                              <span
+                                className="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                                style={{
+                                  backgroundColor: "var(--jm-status-warn-bg)",
+                                  color: "var(--jm-status-warn)",
+                                }}
+                              >
+                                {v.fieldLabels.urgency}: {interviewFields.urgency}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <label className="block space-y-0.5 sm:col-span-2">
+                            <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
+                              {v.fieldLabels.issue}
+                            </span>
+                            <input
+                              type="text"
+                              value={interviewFields.issue}
+                              onChange={(e) => handleInterviewFieldChange({ issue: e.target.value })}
+                              className="min-h-8 w-full rounded-lg border px-2.5 text-xs font-medium"
+                              style={{ borderColor: "var(--jm-border-subtle)" }}
+                            />
+                          </label>
+                          <label className="block space-y-0.5">
+                            <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
+                              {v.fieldLabels.location}
+                            </span>
+                            <input
+                              type="text"
+                              value={interviewFields.address || interviewFields.taluka_name}
+                              onChange={(e) => handleInterviewFieldChange({ address: e.target.value })}
+                              className="min-h-8 w-full rounded-lg border px-2.5 text-xs font-medium"
+                              style={{ borderColor: "var(--jm-border-subtle)" }}
+                            />
+                          </label>
+                          <label className="block space-y-0.5">
+                            <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
+                              {v.fieldLabels.landmark}
+                            </span>
+                            <input
+                              type="text"
+                              value={
+                                interviewFields.landmark_skipped && !interviewFields.landmark
+                                  ? v.skippedLabel
+                                  : interviewFields.landmark
+                              }
+                              onChange={(e) =>
+                                handleInterviewFieldChange({
+                                  landmark: e.target.value,
+                                  landmark_skipped: false,
+                                })
+                              }
+                              className="min-h-8 w-full rounded-lg border px-2.5 text-xs font-medium"
+                              style={{ borderColor: "var(--jm-border-subtle)" }}
+                            />
+                          </label>
+                          <label className="block space-y-0.5">
+                            <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
+                              {v.fieldLabels.duration}
+                            </span>
+                            <input
+                              type="text"
+                              value={interviewFields.duration}
+                              onChange={(e) => handleInterviewFieldChange({ duration: e.target.value })}
+                              className="min-h-8 w-full rounded-lg border px-2.5 text-xs font-medium"
+                              style={{ borderColor: "var(--jm-border-subtle)" }}
+                            />
+                          </label>
+                          <label className="block space-y-0.5">
+                            <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
+                              {v.fieldLabels.impact}
+                            </span>
+                            <input
+                              type="text"
+                              value={
+                                interviewFields.impact_skipped && !interviewFields.impact
+                                  ? v.skippedLabel
+                                  : interviewFields.impact
+                              }
+                              onChange={(e) =>
+                                handleInterviewFieldChange({
+                                  impact: e.target.value,
+                                  impact_skipped: false,
+                                })
+                              }
+                              className="min-h-8 w-full rounded-lg border px-2.5 text-xs font-medium"
+                              style={{ borderColor: "var(--jm-border-subtle)" }}
+                            />
+                          </label>
+                          {!isLoggedIn && (
+                            <>
+                              <label className="block space-y-0.5">
+                                <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
+                                  {v.fieldLabels.email}
+                                </span>
+                                <input
+                                  type="email"
+                                  value={interviewFields.guest_email}
+                                  onChange={(e) =>
+                                    handleInterviewFieldChange({ guest_email: e.target.value })
+                                  }
+                                  placeholder="name@gmail.com"
+                                  className="min-h-8 w-full rounded-lg border px-2.5 text-xs font-medium"
+                                  style={{ borderColor: "var(--jm-border-subtle)" }}
+                                />
+                              </label>
+                              <label className="block space-y-0.5">
+                                <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
+                                  {v.fieldLabels.mobile}
+                                </span>
+                                <input
+                                  type="tel"
+                                  value={interviewFields.guest_mobile}
+                                  onChange={(e) =>
+                                    handleInterviewFieldChange({ guest_mobile: e.target.value })
+                                  }
+                                  placeholder="9876543210"
+                                  className="min-h-8 w-full rounded-lg border px-2.5 text-xs font-medium tabular-nums"
+                                  style={{ borderColor: "var(--jm-border-subtle)" }}
+                                />
+                              </label>
+                            </>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => void submitInterviewGrievance(fieldsRef.current)}
+                          disabled={callPhase === "submitting"}
+                          className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-full px-5 text-xs font-extrabold text-white transition-opacity hover:opacity-95 disabled:opacity-60"
+                          style={{ backgroundColor: "#0f7a53" }}
+                        >
+                          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                          <span>{v.confirmNowBtn}</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
+
               {"kind" in m && m.kind === "draft" && (
                 <div
                   className="space-y-3 rounded-xl border p-3.5 text-xs"
@@ -2374,6 +2723,25 @@ export function CitizenChatPortal({
             )}
           </div>
         ))}
+        {callActive && (callPhase === "listening" || interimTranscript) && (
+          <div className="flex justify-end" data-no-translate="true">
+            <div
+              className="max-w-[85%] rounded-2xl border-2 border-dashed px-4 py-2.5 text-sm"
+              style={{
+                borderColor: "#dc2626",
+                backgroundColor: "#fff",
+                color: "var(--jm-text-primary)",
+              }}
+            >
+              <span className="mr-2 text-[10px] font-extrabold uppercase tracking-wider text-red-600">
+                {VOICE_COPY[chatLang].hearingLiveLabel}
+              </span>
+              <span className="font-medium">
+                {interimTranscript || VOICE_COPY[chatLang].waitingVoiceHint}
+              </span>
+            </div>
+          </div>
+        )}
         {busy && (
           <div className="flex items-center gap-2.5 justify-start">
             <span
