@@ -460,7 +460,7 @@ export function CitizenChatScreen({
     };
   }, [stopRecordingRaw, stopSpeaking]);
 
-  /** Language-native neural TTS playback (Prabhat EN only, Manohar MR, Madhur HI & Hinglish). */
+  /** Language-native Indian female neural TTS playback (Neerja EN, Aarohi MR, Swara HI & Hinglish). */
   const playNeuralVoice = useCallback(
     async (text: string, msgId: string, onDone?: () => void, inCall = false, force = false) => {
       if (!force && !inCall && !voiceEnabled) {

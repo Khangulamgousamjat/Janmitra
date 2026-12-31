@@ -42,7 +42,6 @@ import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
 import { ReceiptDownloadButtons } from "@/components/ui/ReceiptDownloadButtons";
 import { fetchMe, type AuthUserProfile } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
-import { webEnv } from "@/lib/env";
 import { fetchPublicStatus, type PublicTrackingPayload } from "@/lib/citizenApi";
 import {
   createDraft,
@@ -345,6 +344,12 @@ function sanitizeForSpeech(raw: string): string {
 }
 
 function pickBestVoice(lang: ChatLanguage): { voice: SpeechSynthesisVoice | null; langTag: string } {
+  const targetMap: Record<ChatLanguage, string[]> = {
+    en: ["en-in", "en-gb", "en-us", "en"],
+    hi: ["hi-in", "hi"],
+    mr: ["mr-in", "mr", "hi-in", "hi"],
+    hinglish: ["hi-in", "en-in", "hi", "en"],
+  };
   const fallbackTag = CHAT_LANG_OPTIONS.find((o) => o.code === lang)?.speechLang ?? "en-IN";
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
     return { voice: null, langTag: fallbackTag };
@@ -352,44 +357,21 @@ function pickBestVoice(lang: ChatLanguage): { voice: SpeechSynthesisVoice | null
   const voices = window.speechSynthesis.getVoices();
   if (!voices.length) return { voice: null, langTag: fallbackTag };
 
-  // Keep Prabhat strictly for English; native Manohar/Aarohi for Marathi, Madhur/Swara for Hindi & Hinglish.
-  const isNotPrabhat = (v: SpeechSynthesisVoice) => !v.name.toLowerCase().includes("prabhat");
-  const pool = lang === "en" ? voices : voices.filter(isNotPrabhat);
+  // Prefer natural browser female Indian voices; never force male voices (Prabhat/Madhur/Manohar).
+  const isMaleVoice = (v: SpeechSynthesisVoice) => {
+    const n = v.name.toLowerCase();
+    return n.includes("prabhat") || n.includes("madhur") || n.includes("manohar") || n.includes("ravi") || n.includes("hemant");
+  };
+  const pool = voices.filter((v) => !isMaleVoice(v));
   const searchPool = pool.length > 0 ? pool : voices;
 
-  const findByNames = (names: string[]) => {
-    for (const np of names) {
-      const match = searchPool.find((v) => v.name.toLowerCase().includes(np));
-      if (match) return match;
-    }
-    return null;
-  };
-  const findByLocales = (locales: string[]) => {
-    for (const pref of locales) {
-      const exact = searchPool.find((v) => v.lang.toLowerCase() === pref);
-      if (exact) return exact;
-      const partial = searchPool.find((v) => v.lang.toLowerCase().startsWith(pref));
-      if (partial) return partial;
-    }
-    return null;
-  };
-
-  let picked: SpeechSynthesisVoice | null = null;
-  if (lang === "en") {
-    picked = findByNames(["prabhat", "ravi", "neerja"]) ?? findByLocales(["en-in", "en-gb", "en-us", "en"]);
-  } else if (lang === "mr") {
-    picked =
-      findByNames(["manohar", "aarohi"]) ??
-      findByLocales(["mr-in", "mr"]) ??
-      findByNames(["madhur", "hemant", "swara", "kalpana"]) ??
-      findByLocales(["hi-in", "hi"]);
-  } else {
-    // Both Hindi and Hinglish stay on Indian Hindi voices — never English Prabhat
-    picked =
-      findByNames(["madhur", "hemant", "swara", "kalpana"]) ??
-      findByLocales(lang === "hi" ? ["hi-in", "hi"] : ["hi-in", "hi", "en-in", "en"]);
+  for (const pref of targetMap[lang]) {
+    const exact = searchPool.find((v) => v.lang.toLowerCase() === pref);
+    if (exact) return { voice: exact, langTag: exact.lang };
+    const partial = searchPool.find((v) => v.lang.toLowerCase().startsWith(pref));
+    if (partial) return { voice: partial, langTag: partial.lang };
   }
-  return picked ? { voice: picked, langTag: picked.lang } : { voice: null, langTag: fallbackTag };
+  return { voice: null, langTag: fallbackTag };
 }
 
 interface LiveSpeechRecognitionEvent {
@@ -539,11 +521,6 @@ export function CitizenChatPortal({
   const capturedTranscriptRef = useRef("");
   const noSpeechRetriesRef = useRef(0);
   const handlingTurnRef = useRef(false);
-  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
-  const persistentAudioRef = useRef<HTMLAudioElement | null>(null);
-  const ttsAbortRef = useRef<AbortController | null>(null);
-  const ttsBlobCacheRef = useRef<Map<string, string>>(new Map());
-  const ttsPrefetchInflightRef = useRef<Set<string>>(new Set());
   const speechGenRef = useRef(0);
   const activeUtterRef = useRef<SpeechSynthesisUtterance | null>(null);
   const speechSpeakDelayRef = useRef<number | null>(null);
@@ -648,28 +625,6 @@ export function CitizenChatPortal({
       window.clearTimeout(speechSpeakDelayRef.current);
       speechSpeakDelayRef.current = null;
     }
-    if (ttsAbortRef.current) {
-      try {
-        ttsAbortRef.current.abort();
-      } catch {
-        // Ignore abort race
-      }
-      ttsAbortRef.current = null;
-    }
-    if (ttsAudioRef.current) {
-      try {
-        ttsAudioRef.current.onloadedmetadata = null;
-        ttsAudioRef.current.onplaying = null;
-        ttsAudioRef.current.onended = null;
-        ttsAudioRef.current.onerror = null;
-        ttsAudioRef.current.pause();
-        ttsAudioRef.current.removeAttribute("src");
-        ttsAudioRef.current.load();
-      } catch {
-        // Ignore audio stop race
-      }
-      ttsAudioRef.current = null;
-    }
     activeUtterRef.current = null;
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
@@ -691,7 +646,8 @@ export function CitizenChatPortal({
     setCurrentStep(step);
   }, []);
 
-  const playBrowserSpeechFallback = useCallback(
+  /** Speak directly via browser SpeechSynthesis (original 0ms girl voice, 1-to-1 with chat bubble). */
+  const speakViaBrowser = useCallback(
     (cleaned: string, msgId: string, onDone: () => void, inCall: boolean, myGen: number) => {
       if (speechGenRef.current !== myGen) return;
       if (typeof window === "undefined" || !("speechSynthesis" in window)) {
@@ -701,7 +657,7 @@ export function CitizenChatPortal({
       try {
         window.speechSynthesis.cancel();
         window.speechSynthesis.resume?.();
-        // Wait 80ms after cancel() so Chromium doesn't silently truncate or drop onend mid-sentence!
+        // Brief 60ms settle after cancel() prevents Chromium from dropping or truncating the new utterance.
         speechSpeakDelayRef.current = window.setTimeout(() => {
           speechSpeakDelayRef.current = null;
           if (speechGenRef.current !== myGen) return;
@@ -710,9 +666,8 @@ export function CitizenChatPortal({
             const { voice, langTag } = pickBestVoice(chatLangRef.current);
             if (voice) utter.voice = voice;
             utter.lang = langTag;
-            utter.rate = 0.98;
+            utter.rate = chatLangRef.current === "en" ? 1.05 : 1.02;
             utter.pitch = 1.0;
-            utter.volume = 0.85;
             // Hold a live ref so Chromium GC never kills the utterance mid-sentence!
             activeUtterRef.current = utter;
             utter.onstart = () => {
@@ -734,7 +689,7 @@ export function CitizenChatPortal({
             if (inCall && callActiveRef.current) setPhaseSafe("speaking");
             window.speechSynthesis.speak(utter);
             // Generous safety net (never truncates long natural sentences!)
-            const estMs = Math.max(cleaned.length * 170, 14000);
+            const estMs = Math.max(cleaned.length * 160, 14000);
             if (ttsFallbackTimerRef.current !== null) window.clearTimeout(ttsFallbackTimerRef.current);
             ttsFallbackTimerRef.current = window.setTimeout(() => {
               if (speechGenRef.current !== myGen) return;
@@ -744,7 +699,7 @@ export function CitizenChatPortal({
           } catch {
             if (speechGenRef.current === myGen) onDone();
           }
-        }, 80);
+        }, 60);
       } catch {
         if (speechGenRef.current === myGen) onDone();
       }
@@ -752,177 +707,14 @@ export function CitizenChatPortal({
     [setPhaseSafe],
   );
 
-  /** Unlock a single persistent Audio element on user click so async MP3s never get autoplay-blocked. */
-  const unlockAudioElement = useCallback(() => {
-    if (typeof window === "undefined") return;
-    if (!persistentAudioRef.current) {
-      persistentAudioRef.current = new Audio();
-      persistentAudioRef.current.preload = "auto";
-    }
-    try {
-      window.speechSynthesis?.resume?.();
-    } catch {
-      // Ignore unavailable API
-    }
-  }, []);
-
-  /** Silently pre-fetch neural TTS MP3 for upcoming call prompts so turn-taking plays in 0ms! */
-  const prefetchTts = useCallback((rawText: string, lang: ChatLanguage) => {
-    if (typeof window === "undefined" || typeof fetch === "undefined") return;
-    const cleaned = sanitizeForSpeech(rawText);
-    if (!cleaned) return;
-    const cacheKey = `${lang}:${cleaned}`;
-    if (ttsBlobCacheRef.current.has(cacheKey) || ttsPrefetchInflightRef.current.has(cacheKey)) {
-      return;
-    }
-    ttsPrefetchInflightRef.current.add(cacheKey);
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 9000);
-    void fetch(`${webEnv.apiBaseUrl}/api/v1/intake/tts`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json", Accept: "audio/mpeg" },
-      body: JSON.stringify({ text: cleaned.slice(0, 1150), language: lang }),
-      signal: controller.signal,
-    })
-      .then(async (resp) => {
-        if (!resp.ok) return;
-        const blob = await resp.blob();
-        if (blob && blob.size >= 200) {
-          ttsBlobCacheRef.current.set(cacheKey, URL.createObjectURL(blob));
-        }
-      })
-      .catch(() => {
-        // Silent prefetch failure — live call still fetches or falls back cleanly
-      })
-      .finally(() => {
-        window.clearTimeout(timer);
-        ttsPrefetchInflightRef.current.delete(cacheKey);
-      });
-  }, []);
-
-  const playNeuralVoiceOrFallback = useCallback(
-    (cleaned: string, msgId: string, onDone: () => void, inCall: boolean) => {
-      const myGen = speechGenRef.current;
-      const lang = chatLangRef.current;
-      const cacheKey = `${lang}:${cleaned}`;
-      const cachedUrl = ttsBlobCacheRef.current.get(cacheKey);
-
-      const safeOnDone = () => {
-        if (speechGenRef.current !== myGen) return;
-        if (ttsFallbackTimerRef.current !== null) {
-          window.clearTimeout(ttsFallbackTimerRef.current);
-          ttsFallbackTimerRef.current = null;
-        }
-        onDone();
-      };
-
-      const startAudioEl = (url: string) => {
-        if (speechGenRef.current !== myGen) return;
-        try {
-          if (!persistentAudioRef.current) {
-            persistentAudioRef.current = new Audio();
-            persistentAudioRef.current.preload = "auto";
-          }
-          const audio = persistentAudioRef.current;
-          audio.onloadedmetadata = null;
-          audio.onplaying = null;
-          audio.onended = null;
-          audio.onerror = null;
-          audio.pause();
-          audio.src = url;
-          audio.volume = 0.85; // Clean, soft, natural neural voice level
-          ttsAudioRef.current = audio;
-
-          const armTimerFromDuration = () => {
-            if (speechGenRef.current !== myGen) return;
-            if (ttsFallbackTimerRef.current !== null) window.clearTimeout(ttsFallbackTimerRef.current);
-            const durSec = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
-            // Always allow the FULL real MP3 duration + 4.5s cushion — NEVER cut off mid-sentence!
-            const safeMs = durSec > 0 ? durSec * 1000 + 4500 : Math.max(cleaned.length * 180, 18000);
-            ttsFallbackTimerRef.current = window.setTimeout(safeOnDone, safeMs);
-          };
-
-          audio.onloadedmetadata = armTimerFromDuration;
-          audio.onplaying = armTimerFromDuration;
-          audio.onended = () => {
-            if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
-            safeOnDone();
-          };
-          audio.onerror = () => {
-            if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
-            if (speechGenRef.current !== myGen) return;
-            playBrowserSpeechFallback(cleaned, msgId, safeOnDone, inCall, myGen);
-          };
-
-          setSpeakingMsgId(msgId);
-          if (inCall && callActiveRef.current) setPhaseSafe("speaking");
-          armTimerFromDuration();
-          void audio.play().catch(() => {
-            if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
-            if (speechGenRef.current !== myGen) return;
-            playBrowserSpeechFallback(cleaned, msgId, safeOnDone, inCall, myGen);
-          });
-        } catch {
-          playBrowserSpeechFallback(cleaned, msgId, safeOnDone, inCall, myGen);
-        }
-      };
-
-      if (cachedUrl) {
-        startAudioEl(cachedUrl);
-        return;
-      }
-
-      const controller = new AbortController();
-      ttsAbortRef.current = controller;
-      // Fail fast on transient Edge TTS stalls so users never sit in 8-12s silence!
-      const reqTimer = window.setTimeout(() => controller.abort(), cleaned.length > 350 ? 9000 : 5200);
-      setSpeakingMsgId(msgId);
-      if (inCall && callActiveRef.current) setPhaseSafe("speaking");
-
-      void fetch(`${webEnv.apiBaseUrl}/api/v1/intake/tts`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json", Accept: "audio/mpeg" },
-        body: JSON.stringify({ text: cleaned.slice(0, 1150), language: lang }),
-        signal: controller.signal,
-      })
-        .then(async (resp) => {
-          window.clearTimeout(reqTimer);
-          if (speechGenRef.current !== myGen || ttsAbortRef.current !== controller) return;
-          ttsAbortRef.current = null;
-          if (!resp.ok) {
-            playBrowserSpeechFallback(cleaned, msgId, safeOnDone, inCall, myGen);
-            return;
-          }
-          const blob = await resp.blob();
-          if (speechGenRef.current !== myGen) return;
-          if (!blob || blob.size < 200) {
-            playBrowserSpeechFallback(cleaned, msgId, safeOnDone, inCall, myGen);
-            return;
-          }
-          const objUrl = URL.createObjectURL(blob);
-          ttsBlobCacheRef.current.set(cacheKey, objUrl);
-          startAudioEl(objUrl);
-        })
-        .catch(() => {
-          window.clearTimeout(reqTimer);
-          if (speechGenRef.current !== myGen) return;
-          if (ttsAbortRef.current === controller) ttsAbortRef.current = null;
-          playBrowserSpeechFallback(cleaned, msgId, safeOnDone, inCall, myGen);
-        });
-    },
-    [playBrowserSpeechFallback, setPhaseSafe],
-  );
-
   const speakText = useCallback(
     (text: string, msgId: string, force = false) => {
       if (!force && !voiceEnabled) return;
-      if (typeof window === "undefined") return;
+      if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
       const cleaned = sanitizeForSpeech(text);
       if (!cleaned) return;
-      unlockAudioElement();
       stopSpeaking();
+      const myGen = speechGenRef.current;
       const onDone = () => {
         if (ttsFallbackTimerRef.current !== null) {
           window.clearTimeout(ttsFallbackTimerRef.current);
@@ -930,22 +722,19 @@ export function CitizenChatPortal({
         }
         setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
       };
-      playNeuralVoiceOrFallback(cleaned, msgId, onDone, false);
+      speakViaBrowser(cleaned, msgId, onDone, false, myGen);
     },
-    [playNeuralVoiceOrFallback, stopSpeaking, unlockAudioElement, voiceEnabled],
+    [speakViaBrowser, stopSpeaking, voiceEnabled],
   );
 
-  // Clean up all timers, mic, audio & blob URLs on unmount
+  // Clean up all timers, mic & speech on unmount
   useEffect(() => {
-    const cache = ttsBlobCacheRef.current;
     return () => {
       callActiveRef.current = false;
       clearTimers();
       stopRecognitionOnly();
       stopMediaCapture();
       stopSpeaking();
-      cache.forEach((url) => URL.revokeObjectURL(url));
-      cache.clear();
     };
   }, [clearTimers, stopMediaCapture, stopRecognitionOnly, stopSpeaking]);
 
@@ -999,9 +788,10 @@ export function CitizenChatPortal({
         }
       };
 
-      playNeuralVoiceOrFallback(cleaned, msgId, onFinish, true);
+      const myGen = speechGenRef.current;
+      speakViaBrowser(cleaned, msgId, onFinish, true, myGen);
     },
-    [clearTimers, playNeuralVoiceOrFallback, stopMediaCapture, stopRecognitionOnly, stopSpeaking],
+    [clearTimers, speakViaBrowser, stopMediaCapture, stopRecognitionOnly, stopSpeaking],
   );
 
   const finalizeListeningCapture = useCallback(() => {
@@ -1392,21 +1182,8 @@ export function CitizenChatPortal({
       }
       const msgId = appendAssistantMessage(fullText);
       speakAndThenListen(fullText, msgId, true);
-      // Silently pre-fetch the very next likely call prompt so it plays instantaneously in 0ms!
-      const nextMap: Partial<Record<InterviewStepId, InterviewStepId>> = {
-        issue: "location",
-        location: "landmark",
-        landmark: "duration",
-        duration: "impact",
-        impact: isLoggedInRef.current ? undefined : "guest_email",
-        guest_email: "guest_mobile",
-      };
-      const upcoming = nextMap[step];
-      if (upcoming) {
-        prefetchTts(v.questions[upcoming], lang);
-      }
     },
-    [appendAssistantMessage, prefetchTts, setStepSafe, speakAndThenListen],
+    [appendAssistantMessage, setStepSafe, speakAndThenListen],
   );
 
   const processInterviewAnswer = useCallback(
@@ -1700,7 +1477,6 @@ export function CitizenChatPortal({
   }, [processInterviewAnswer]);
 
   const handleStartLiveCall = useCallback(() => {
-    unlockAudioElement();
     clearTimers();
     stopRecognitionOnly();
     stopMediaCapture();
@@ -1717,7 +1493,7 @@ export function CitizenChatPortal({
     setInput((prev) => (AUTO_GREET_WORDS.has(prev.trim()) ? "" : prev));
     const nextStep = findNextMissingStep(fieldsRef.current, isLoggedInRef.current);
     askStepQuestion(nextStep, fieldsRef.current);
-  }, [askStepQuestion, clearTimers, stopMediaCapture, stopRecognitionOnly, stopSpeaking, unlockAudioElement]);
+  }, [askStepQuestion, clearTimers, stopMediaCapture, stopRecognitionOnly, stopSpeaking]);
 
   const handleEndLiveCall = useCallback(() => {
     callActiveRef.current = false;
@@ -1837,10 +1613,6 @@ export function CitizenChatPortal({
       }
     }
     const nextCopy = CHAT_COPY[chatLang];
-    if (voiceEnabled) {
-      // Pre-warm Q1 for the active language silently so Live Call starts instantly!
-      prefetchTts(VOICE_COPY[chatLang].questions.issue, chatLang);
-    }
     setMessages((prev) =>
       prev.map((m) => (m.id === "welcome" ? { ...m, text: nextCopy.greeting } : m)),
     );
@@ -1855,7 +1627,7 @@ export function CitizenChatPortal({
       }
       return prev;
     });
-  }, [chatLang, prefetchTts, stopSpeaking, voiceEnabled]);
+  }, [chatLang, stopSpeaking]);
 
   useEffect(() => {
     // Scroll ONLY inside the chat feed container so embedded hero mode never jumps the whole page!

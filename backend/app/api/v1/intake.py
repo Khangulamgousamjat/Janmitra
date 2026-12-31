@@ -763,31 +763,31 @@ _MARATHI_SCRIPT_HINT_RE = re.compile(
     r"(?:ळ|आहे|नाही|तुमची|तक्रार|किंवा|मध्ये|नोंदवा|सांगा|प्रभाग|पाणी|आणि|करा|झाले|माहिती)"
 )
 _TTS_VOICE_BY_LANG: dict[str, str] = {
-    "en": "en-IN-PrabhatNeural",
-    "hi": "hi-IN-MadhurNeural",
-    "mr": "mr-IN-ManoharNeural",
-    "hinglish": "hi-IN-MadhurNeural",
+    "en": "en-IN-NeerjaNeural",
+    "hi": "hi-IN-SwaraNeural",
+    "mr": "mr-IN-AarohiNeural",
+    "hinglish": "hi-IN-SwaraNeural",
 }
 
 
 def _select_tts_voice_candidates(clean_text: str, language: str) -> list[str]:
-    """Use Prabhat strictly for English; native Manohar for Marathi, Madhur for Hindi/Hinglish."""
+    """Soft Indian female neural voices: Neerja (EN), Aarohi (MR), Swara (HI & Hinglish)."""
     lang = (language or "en").strip().lower()
     if lang == "mr":
-        return ["mr-IN-ManoharNeural", "hi-IN-MadhurNeural"]
+        return ["mr-IN-AarohiNeural", "hi-IN-SwaraNeural"]
     if lang in {"hi", "hinglish"}:
-        return ["hi-IN-MadhurNeural"]
+        return ["hi-IN-SwaraNeural"]
     if _DEVANAGARI_RE.search(clean_text):
-        # en-IN-PrabhatNeural returns 0 bytes on Devanagari; auto-route Devanagari text safely.
+        # en-IN-NeerjaNeural returns 0 bytes on Devanagari; auto-route Devanagari text safely.
         if _MARATHI_SCRIPT_HINT_RE.search(clean_text):
-            return ["mr-IN-ManoharNeural", "hi-IN-MadhurNeural"]
-        return ["hi-IN-MadhurNeural"]
+            return ["mr-IN-AarohiNeural", "hi-IN-SwaraNeural"]
+        return ["hi-IN-SwaraNeural"]
     return [_TTS_VOICE_BY_LANG["en"]]
 
 
 @intake_router.post("/intake/tts")
 async def synthesize_speech_tts(payload: SpeakTtsRequest) -> Response:
-    """Language-native Indian neural TTS: Prabhat (EN only), Manohar (MR), Madhur (HI & Hinglish).
+    """Language-native Indian female neural TTS: Neerja (EN), Aarohi (MR), Swara (HI & Hinglish).
 
     Uses strict per-attempt timeouts + fast retry so transient Edge TTS WebSocket stalls NEVER hang
     a voice call. Gracefully returns 503 so browsers fall back cleanly to SpeechSynthesis.

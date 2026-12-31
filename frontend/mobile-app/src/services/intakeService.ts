@@ -332,7 +332,7 @@ export const intakeService = {
   },
 
   /**
-   * Fetch language-native neural MP3 from backend (Prabhat for EN only, Manohar for MR, Madhur for HI/Hinglish)
+   * Fetch language-native Indian female neural MP3 from backend (Neerja EN, Aarohi MR, Swara HI/Hinglish)
    * and cache locally so expo-av plays crisp soft audio smoothly offline on replay.
    */
   async synthesizeSpeechToFile(
