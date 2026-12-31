@@ -327,34 +327,51 @@ function sanitizeForSpeech(raw: string): string {
 }
 
 function pickBestVoice(lang: ChatLanguage): { voice: SpeechSynthesisVoice | null; langTag: string } {
-  const targetMap: Record<ChatLanguage, string[]> = {
-    en: ["en-in", "en-gb", "en-us", "en"],
-    hi: ["hi-in", "hi"],
-    mr: ["mr-in", "mr", "hi-in", "hi"],
-    hinglish: ["hi-in", "en-in", "hi", "en"],
-  };
   const fallbackTag = CHAT_LANG_OPTIONS.find((o) => o.code === lang)?.speechLang ?? "en-IN";
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
     return { voice: null, langTag: fallbackTag };
   }
   const voices = window.speechSynthesis.getVoices();
   if (!voices.length) return { voice: null, langTag: fallbackTag };
-  // Prefer Prabhat (warm Indian male) / Madhur / Ravi first for consistent soft Indian tone
-  const namePrefs =
-    lang === "hi" || lang === "mr"
-      ? ["madhur", "prabhat", "ravi", "hemant"]
-      : ["prabhat", "ravi", "madhur"];
-  for (const np of namePrefs) {
-    const byName = voices.find((v) => v.name.toLowerCase().includes(np));
-    if (byName) return { voice: byName, langTag: byName.lang };
+
+  // Keep Prabhat strictly for English; native Manohar/Aarohi for Marathi, Madhur/Swara for Hindi & Hinglish.
+  const isNotPrabhat = (v: SpeechSynthesisVoice) => !v.name.toLowerCase().includes("prabhat");
+  const pool = lang === "en" ? voices : voices.filter(isNotPrabhat);
+  const searchPool = pool.length > 0 ? pool : voices;
+
+  const findByNames = (names: string[]) => {
+    for (const np of names) {
+      const match = searchPool.find((v) => v.name.toLowerCase().includes(np));
+      if (match) return match;
+    }
+    return null;
+  };
+  const findByLocales = (locales: string[]) => {
+    for (const pref of locales) {
+      const exact = searchPool.find((v) => v.lang.toLowerCase() === pref);
+      if (exact) return exact;
+      const partial = searchPool.find((v) => v.lang.toLowerCase().startsWith(pref));
+      if (partial) return partial;
+    }
+    return null;
+  };
+
+  let picked: SpeechSynthesisVoice | null = null;
+  if (lang === "en") {
+    picked = findByNames(["prabhat", "ravi", "neerja"]) ?? findByLocales(["en-in", "en-gb", "en-us", "en"]);
+  } else if (lang === "mr") {
+    picked =
+      findByNames(["manohar", "aarohi"]) ??
+      findByLocales(["mr-in", "mr"]) ??
+      findByNames(["madhur", "hemant", "swara", "kalpana"]) ??
+      findByLocales(["hi-in", "hi"]);
+  } else {
+    // Both Hindi and Hinglish stay on Indian Hindi voices — never English Prabhat
+    picked =
+      findByNames(["madhur", "hemant", "swara", "kalpana"]) ??
+      findByLocales(lang === "hi" ? ["hi-in", "hi"] : ["hi-in", "hi", "en-in", "en"]);
   }
-  for (const pref of targetMap[lang]) {
-    const exact = voices.find((v) => v.lang.toLowerCase() === pref);
-    if (exact) return { voice: exact, langTag: exact.lang };
-    const partial = voices.find((v) => v.lang.toLowerCase().startsWith(pref));
-    if (partial) return { voice: partial, langTag: partial.lang };
-  }
-  return { voice: null, langTag: fallbackTag };
+  return picked ? { voice: picked, langTag: picked.lang } : { voice: null, langTag: fallbackTag };
 }
 
 interface LiveSpeechRecognitionEvent {
@@ -540,6 +557,13 @@ export function CitizenChatPortal({
   }, [busy]);
   useEffect(() => {
     setSpeechSupported(Boolean(getLiveSpeechCtor()));
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.getVoices();
+      } catch {
+        // Ignore unavailable voices API
+      }
+    }
   }, []);
 
   const clearTimers = useCallback(() => {
@@ -706,7 +730,7 @@ export function CitizenChatPortal({
     [setPhaseSafe],
   );
 
-  const playPrabhatOrFallback = useCallback(
+  const playNeuralVoiceOrFallback = useCallback(
     (cleaned: string, msgId: string, onDone: () => void, inCall: boolean) => {
       const myGen = speechGenRef.current;
       const lang = chatLangRef.current;
@@ -722,7 +746,7 @@ export function CitizenChatPortal({
         if (speechGenRef.current !== myGen) return;
         try {
           const audio = new Audio(url);
-          audio.volume = 0.85; // Clean, soft, natural Prabhat level
+          audio.volume = 0.85; // Clean, soft, natural neural voice level
           ttsAudioRef.current = audio;
 
           const armTimerFromDuration = () => {
@@ -766,7 +790,7 @@ export function CitizenChatPortal({
 
       const controller = new AbortController();
       ttsAbortRef.current = controller;
-      const reqTimer = window.setTimeout(() => controller.abort(), 8500);
+      const reqTimer = window.setTimeout(() => controller.abort(), cleaned.length > 400 ? 12000 : 8500);
       setSpeakingMsgId(msgId);
       if (inCall && callActiveRef.current) setPhaseSafe("speaking");
 
@@ -774,7 +798,7 @@ export function CitizenChatPortal({
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", Accept: "audio/mpeg" },
-        body: JSON.stringify({ text: cleaned.slice(0, 480), language: lang }),
+        body: JSON.stringify({ text: cleaned.slice(0, 1150), language: lang }),
         signal: controller.signal,
       })
         .then(async (resp) => {
@@ -819,9 +843,9 @@ export function CitizenChatPortal({
         }
         setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
       };
-      playPrabhatOrFallback(cleaned, msgId, onDone, false);
+      playNeuralVoiceOrFallback(cleaned, msgId, onDone, false);
     },
-    [playPrabhatOrFallback, stopSpeaking, voiceEnabled],
+    [playNeuralVoiceOrFallback, stopSpeaking, voiceEnabled],
   );
 
   // Clean up all timers, mic, audio & blob URLs on unmount
@@ -859,12 +883,6 @@ export function CitizenChatPortal({
       if (typeof window === "undefined") {
         return;
       }
-      if (!("speechSynthesis" in window)) {
-        if (shouldListenAfter && callActiveRef.current && !callPausedRef.current) {
-          afterSpeakTimerRef.current = globalThis.setTimeout(() => startListeningRef.current(), 250) as unknown as number;
-        }
-        return;
-      }
 
       const cleaned = sanitizeForSpeech(text);
       if (!cleaned) {
@@ -894,9 +912,9 @@ export function CitizenChatPortal({
         }
       };
 
-      playPrabhatOrFallback(cleaned, msgId, onFinish, true);
+      playNeuralVoiceOrFallback(cleaned, msgId, onFinish, true);
     },
-    [clearTimers, playPrabhatOrFallback, stopMediaCapture, stopRecognitionOnly, stopSpeaking],
+    [clearTimers, playNeuralVoiceOrFallback, stopMediaCapture, stopRecognitionOnly, stopSpeaking],
   );
 
   const finalizeListeningCapture = useCallback(() => {
