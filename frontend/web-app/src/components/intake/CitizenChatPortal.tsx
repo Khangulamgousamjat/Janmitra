@@ -3,20 +3,15 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
-  Bot,
   CheckCircle2,
-  Droplets,
   HelpCircle,
   Loader2,
-  MapPin,
   Phone,
-  Search,
   Send,
   Square,
   User,
   Volume2,
   VolumeX,
-  Wrench,
   X,
 } from "lucide-react";
 import { isValidEmail, isValidIndianMobile } from "@janmitra/shared";
@@ -69,6 +64,7 @@ const CHAT_COPY: Record<
   ChatLanguage,
   {
     chatLanguageLabel: string;
+    greetWord: string;
     greeting: string;
     placeholder: string;
     send: string;
@@ -108,17 +104,14 @@ const CHAT_COPY: Record<
 > = {
   en: {
     chatLanguageLabel: "Chat Language",
+    greetWord: "Hi",
     greeting:
-      "Namaste! I am JanMitra AI. What is your grievance today? You can type or speak in your own words — or paste a Grievance ID (e.g. GRV-2026-...) to track status.",
+      "Hi! I am JanMitra AI. What is your grievance today? You can type or speak in your own words — or paste a Grievance ID (e.g. GRV-2026-...) to track status.",
     placeholder: "Type complaint or Grievance ID…",
     send: "Send",
     micStart: "Speak",
     micStop: "Stop",
-    examples: [
-      "Namaste",
-      "No water supply",
-      "Streetlight broken near Nanded bus stand",
-    ],
+    examples: ["Hi"],
     confirmHeading: "Review structured complaint before submitting",
     confirmBtn: "Confirm & Submit Grievance",
     submittedBadge: "Submitted!",
@@ -153,17 +146,14 @@ const CHAT_COPY: Record<
   },
   hi: {
     chatLanguageLabel: "चैट भाषा",
+    greetWord: "नमस्ते",
     greeting:
       "नमस्ते! मैं जनमित्र हूँ। आपकी क्या समस्या है? आप बोलकर या लिखकर बता सकते हैं — या शिकायत आईडी (जैसे GRV-2026-...) भेजकर स्थिति जान सकते हैं।",
     placeholder: "शिकायत या शिकायत आईडी लिखें…",
     send: "भेजें",
     micStart: "बोलें",
     micStop: "रोकें",
-    examples: [
-      "नमस्ते",
-      "पानी नहीं आ रहा है",
-      "नांदेड़ बस स्टैंड के पास स्ट्रीट लाइट बंद है",
-    ],
+    examples: ["नमस्ते"],
     confirmHeading: "दर्ज करने से पहले विवरण जाँचें",
     confirmBtn: "पुष्टि करें और शिकायत दर्ज करें",
     submittedBadge: "शिकायत दर्ज!",
@@ -198,17 +188,14 @@ const CHAT_COPY: Record<
   },
   mr: {
     chatLanguageLabel: "चॅट भाषा",
+    greetWord: "नमस्कार",
     greeting:
       "नमस्कार! मी जनमित्र आहे. तुमची तक्रार काय आहे? तुम्ही बोलून किंवा लिहून सांगू शकता — किंवा तक्रार आयडी (उदा. GRV-2026-...) टाकून स्थिती पाहू शकता.",
     placeholder: "तक्रार किंवा तक्रार आयडी लिहा…",
     send: "पाठवा",
     micStart: "बोला",
     micStop: "थांबा",
-    examples: [
-      "नमस्कार",
-      "पाणी येत नाही आहे",
-      "नांदेड बस स्थानकाजवळ स्ट्रीटलाईट बंद आहे",
-    ],
+    examples: ["नमस्कार"],
     confirmHeading: "नोंदण्यापूर्वी तयार केलेला तपशील तपासा",
     confirmBtn: "खात्री करा आणि तक्रार नोंदवा",
     submittedBadge: "तक्रार नोंदवली!",
@@ -243,17 +230,14 @@ const CHAT_COPY: Record<
   },
   hinglish: {
     chatLanguageLabel: "Chat Language",
+    greetWord: "Namaste",
     greeting:
       "Namaste! Main JanMitra hoon. Aapka kya problem hai? Aap bolkar ya likhkar bata sakte ho — ya Grievance ID (jaise GRV-2026-...) bhejkar status dekh sakte ho.",
     placeholder: "Complaint ya Grievance ID likho…",
     send: "Bhejo",
     micStart: "Bolo",
     micStop: "Roko",
-    examples: [
-      "Namaste",
-      "Mere ghar paani nahi aa raha",
-      "Nanded bus stand ke paas streetlight band hai",
-    ],
+    examples: ["Namaste"],
     confirmHeading: "Submit karne se pehle detail check kar lo",
     confirmBtn: "Confirm & Submit Karo",
     submittedBadge: "Submitted!",
@@ -403,7 +387,8 @@ export function CitizenChatPortal({
   embedded = false,
   citizenMode = false,
 }: CitizenChatPortalProps = {}) {
-  const { locale, showToast } = useAppUi();
+  const { locale, theme, showToast } = useAppUi();
+  const sealSrc = `/assets/brand/logo/seal-${theme}.png`;
   const [chatLang, setChatLang] = useState<ChatLanguage>(locale);
   const c = CHAT_COPY[chatLang];
 
@@ -1631,7 +1616,6 @@ export function CitizenChatPortal({
   };
 
   const isFreshWelcome = messages.length === 1 && !callActive && !busy;
-  const starterIcons = [Droplets, Wrench, MapPin, Search];
 
   return (
     <div className="relative w-full text-left">
@@ -1648,17 +1632,22 @@ export function CitizenChatPortal({
           boxShadow: "var(--jm-shadow-md)",
         }}
       >
-        {/* Slim Single-Row Header (~58px — zero duplicate badges!) */}
+        {/* Slim Single-Row Header (~58px — official civic seal!) */}
         <header
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 sm:flex-nowrap sm:px-5"
           style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
         >
           <div className="flex min-w-0 items-center gap-2.5">
             <span
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white"
-              style={{ backgroundColor: "var(--jm-primary)" }}
+              className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border bg-white p-0.5 shadow-sm"
+              style={{ borderColor: "var(--jm-primary)" }}
             >
-              <Bot className="h-5 w-5" aria-hidden="true" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={sealSrc}
+                alt="JanMitra Official Civic Seal"
+                className="h-full w-full select-none object-contain"
+              />
             </span>
             <div className="flex min-w-0 items-center gap-2">
               <p className="font-display truncate text-sm font-extrabold tracking-tight sm:text-base">
@@ -1797,15 +1786,33 @@ export function CitizenChatPortal({
           }`}
         >
           {isFreshWelcome && !embedded ? (
-            <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center py-4 text-center">
-              <span
-                className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-sm"
-                style={{ backgroundColor: "var(--jm-primary)" }}
+            <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center py-6 text-center">
+              {/* Official Government-Grade Sovereign JanMitra Civic Seal */}
+              <div
+                className="mb-4 flex h-20 w-20 items-center justify-center rounded-full border-2 bg-white p-1.5 shadow-sm"
+                style={{
+                  borderColor: "var(--jm-primary)",
+                  boxShadow: "0 0 0 6px var(--jm-bg-almond)",
+                }}
               >
-                <Bot className="h-6 w-6" aria-hidden="true" />
-              </span>
-              <h2 className="font-display text-xl font-extrabold tracking-tight sm:text-2xl">
-                {activeUserName ? `Namaste, ${activeUserName}` : "Namaste — How can I help?"}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={sealSrc}
+                  alt="JanMitra Official Public Grievance Seal"
+                  className="h-full w-full select-none object-contain"
+                />
+              </div>
+              <p
+                className="mb-1 text-[10px] font-bold uppercase tracking-[0.18em]"
+                style={{ color: "var(--jm-text-muted)" }}
+              >
+                Public Grievance Assistant
+              </p>
+              <h2
+                data-no-translate="true"
+                className="font-display text-xl font-extrabold tracking-tight sm:text-2xl"
+              >
+                {activeUserName ? `${c.greetWord}, ${activeUserName}` : `${c.greetWord} — JanMitra AI`}
               </h2>
               <p
                 className="mt-2 max-w-lg text-sm leading-relaxed"
@@ -1813,54 +1820,44 @@ export function CitizenChatPortal({
               >
                 {messages[0]?.text}
               </p>
-              <button
-                type="button"
-                data-no-translate="true"
-                onClick={() => {
-                  const welcomeMsg = messages[0];
-                  if (!welcomeMsg) return;
-                  if (speakingMsgId === welcomeMsg.id) {
-                    stopSpeaking();
-                  } else {
-                    speakText(welcomeMsg.text, welcomeMsg.id, true);
-                  }
-                }}
-                className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[var(--jm-border-subtle)] bg-[var(--jm-bg-cream)] px-3 py-1 text-[11px] font-bold text-[var(--jm-primary)] transition-colors hover:bg-[#f4e9dc]"
-              >
-                {speakingMsgId === "welcome" ? (
-                  <>
-                    <Square className="h-3 w-3 fill-current" aria-hidden="true" />
-                    <span>{c.stopVoiceBtn}</span>
-                  </>
-                ) : (
-                  <>
-                    <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{c.talkGreetingBtn}</span>
-                  </>
-                )}
-              </button>
 
-              {/* 4 Clean 1-Tap Starter Cards */}
-              <div className="mt-6 grid w-full grid-cols-1 gap-2.5 text-left sm:grid-cols-2">
-                {c.examples.slice(0, 4).map((ex, idx) => {
-                  const Icon = starterIcons[idx % starterIcons.length] ?? Search;
-                  return (
-                    <button
-                      key={ex}
-                      type="button"
-                      onClick={() => void handleSend(ex)}
-                      className="flex items-start gap-2.5 rounded-2xl border border-[var(--jm-border-subtle)] bg-[var(--jm-bg-cream)] px-3.5 py-3 text-xs font-semibold leading-snug text-[var(--jm-text-primary)] transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]"
-                    >
-                      <span
-                        className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-[var(--jm-primary)]"
-                        style={{ border: "1px solid var(--jm-border-subtle)" }}
-                      >
-                        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                      </span>
-                      <span className="line-clamp-2">{ex}</span>
-                    </button>
-                  );
-                })}
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  data-no-translate="true"
+                  onClick={() => void handleSend(c.greetWord)}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[var(--jm-primary)] bg-[var(--jm-primary)] px-6 text-sm font-bold text-white shadow-sm transition-opacity hover:opacity-90"
+                >
+                  <span>{c.greetWord}</span>
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  data-no-translate="true"
+                  onClick={() => {
+                    const welcomeMsg = messages[0];
+                    if (!welcomeMsg) return;
+                    if (speakingMsgId === welcomeMsg.id) {
+                      stopSpeaking();
+                    } else {
+                      speakText(welcomeMsg.text, welcomeMsg.id, true);
+                    }
+                  }}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--jm-border-strong)] bg-[var(--jm-bg-cream)] px-4 text-xs font-bold text-[var(--jm-primary)] transition-colors hover:bg-[#f4e9dc]"
+                >
+                  {speakingMsgId === "welcome" ? (
+                    <>
+                      <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+                      <span>{c.stopVoiceBtn}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{c.talkGreetingBtn}</span>
+                    </>
+                  )}
+                </button>
               </div>
             </div>
           ) : (
@@ -1872,10 +1869,15 @@ export function CitizenChatPortal({
             >
               {m.role === "assistant" && (
                 <span
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white"
-                  style={{ backgroundColor: "var(--jm-primary)" }}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border bg-white p-0.5"
+                  style={{ borderColor: "var(--jm-primary)" }}
                 >
-                  <Bot className="h-4 w-4" aria-hidden="true" />
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={sealSrc}
+                    alt="JanMitra"
+                    className="h-full w-full select-none object-contain"
+                  />
                 </span>
               )}
               <div
@@ -2127,10 +2129,15 @@ export function CitizenChatPortal({
         {busy && (
           <div className="flex items-center gap-2.5 justify-start">
             <span
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white"
-              style={{ backgroundColor: "var(--jm-primary)" }}
+              className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border bg-white p-0.5"
+              style={{ borderColor: "var(--jm-primary)" }}
             >
-              <Bot className="h-4 w-4" aria-hidden="true" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={sealSrc}
+                alt="JanMitra"
+                className="h-full w-full select-none object-contain"
+              />
             </span>
             <div
               data-no-translate="true"
