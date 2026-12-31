@@ -75,6 +75,7 @@ export function LiveVoiceStudio({
   const dataSteps = steps.filter((s) => s !== "confirm");
   const completedCount = dataSteps.filter((s) => isStepCompleted(s, fields)).length;
 
+  const isContactStep = currentStep === "guest_email" || currentStep === "guest_mobile";
   const statusText =
     callPhase === "speaking"
       ? v.speakingState
@@ -84,11 +85,13 @@ export function LiveVoiceStudio({
           ? v.processingState
           : callPhase === "submitting"
             ? v.submittingState
-            : callPhase === "paused"
-              ? v.pausedState
-              : callPhase === "done"
-                ? v.doneState
-                : v.liveTitle;
+            : isContactStep && callPhase === "paused"
+              ? v.typeContactState
+              : callPhase === "paused"
+                ? v.pausedState
+                : callPhase === "done"
+                  ? v.doneState
+                  : v.liveTitle;
 
   const isListening = callPhase === "listening";
   const isSpeaking = callPhase === "speaking";

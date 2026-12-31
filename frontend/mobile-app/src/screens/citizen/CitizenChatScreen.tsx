@@ -283,6 +283,13 @@ type ChatEntry =
   | {
       id: string;
       role: "assistant";
+      kind: "voice_contact";
+      text: string;
+      saved?: boolean;
+    }
+  | {
+      id: string;
+      role: "assistant";
       kind: "voice_review";
       text: string;
       submittedRef?: string;
@@ -605,6 +612,20 @@ export function CitizenChatScreen({
         body = mv.questions[step];
       }
       const fullText = prefix ? `${prefix} ${body}` : body;
+      if (step === "guest_email" || step === "guest_mobile") {
+        // NEVER open the mic for email/mobile — render clean in-chat typing card!
+        void stopRecordingRaw();
+        callPausedRef.current = true;
+        setPhaseSafe("paused");
+        const msgId = `vc-${Date.now()}`;
+        setEntries((prev) => [
+          ...prev.filter((e) => !("kind" in e && e.kind === "voice_contact" && !e.saved)),
+          { id: msgId, role: "assistant", kind: "voice_contact", text: fullText },
+        ]);
+        scrollToEnd();
+        speakAndThenListen(fullText, msgId, false);
+        return;
+      }
       if (step === "confirm") {
         const msgId = `vr-${Date.now()}`;
         setEntries((prev) => [
@@ -640,16 +661,19 @@ export function CitizenChatScreen({
       const loggedIn = isLoggedInRef.current;
 
       if (!loggedIn) {
-        if (!isValidEmail(f.guest_email)) {
-          setStepSafe("guest_email");
-          const msg = mv.invalidEmail(f.guest_email);
-          speakAndThenListen(msg, appendAssistant(msg), true);
-          return;
-        }
-        if (!isValidIndianMobile(f.guest_mobile)) {
-          setStepSafe("guest_mobile");
-          const msg = mv.invalidMobile(f.guest_mobile);
-          speakAndThenListen(msg, appendAssistant(msg), true);
+        if (!isValidEmail(f.guest_email) || !isValidIndianMobile(f.guest_mobile)) {
+          const targetStep = !isValidEmail(f.guest_email) ? "guest_email" : "guest_mobile";
+          setStepSafe(targetStep);
+          callPausedRef.current = true;
+          setPhaseSafe("paused");
+          const msg = mv.questions[targetStep];
+          const msgId = `vc-${Date.now()}`;
+          setEntries((prev) => [
+            ...prev.filter((e) => !("kind" in e && e.kind === "voice_contact" && !e.saved)),
+            { id: msgId, role: "assistant", kind: "voice_contact", text: msg },
+          ]);
+          scrollToEnd();
+          speakAndThenListen(msg, msgId, false);
           return;
         }
       }
@@ -829,17 +853,26 @@ export function CitizenChatScreen({
           return;
         }
         if (step === "guest_email") {
-          const candidate = parseSpokenEmail(text);
-          f.guest_email = candidate;
+          const candidate = text.replace(/\s+/g, "").toLowerCase();
+          f.guest_email = candidate.includes("@") ? candidate : parseSpokenEmail(text);
           setFields(f);
           fieldsRef.current = f;
-          if (!isValidEmail(candidate)) {
-            const msg = mv.invalidEmail(candidate);
-            speakAndThenListen(msg, appendAssistant(msg), true);
+          if (!isValidEmail(f.guest_email)) {
+            callPausedRef.current = true;
+            setPhaseSafe("paused");
+            const msg = mv.invalidEmail(f.guest_email);
+            speakAndThenListen(msg, appendAssistant(msg), false);
             return;
           }
-          setGuestEmail(candidate);
-          askStepQuestion(findNextMissingStep(f, isLoggedInRef.current), f);
+          setGuestEmail(f.guest_email);
+          const next = findNextMissingStep(f, isLoggedInRef.current);
+          if (next !== "guest_mobile") {
+            callPausedRef.current = false;
+            setEntries((prev) =>
+              prev.map((e) => ("kind" in e && e.kind === "voice_contact" ? { ...e, saved: true } : e)),
+            );
+          }
+          askStepQuestion(next, f);
           return;
         }
         if (step === "guest_mobile") {
@@ -848,11 +881,17 @@ export function CitizenChatScreen({
           setFields(f);
           fieldsRef.current = f;
           if (!isValidIndianMobile(candidate)) {
+            callPausedRef.current = true;
+            setPhaseSafe("paused");
             const msg = mv.invalidMobile(candidate);
-            speakAndThenListen(msg, appendAssistant(msg), true);
+            speakAndThenListen(msg, appendAssistant(msg), false);
             return;
           }
           setGuestMobile(candidate);
+          callPausedRef.current = false;
+          setEntries((prev) =>
+            prev.map((e) => ("kind" in e && e.kind === "voice_contact" ? { ...e, saved: true } : e)),
+          );
           askStepQuestion(findNextMissingStep(f, isLoggedInRef.current), f);
           return;
         }
@@ -1019,7 +1058,15 @@ export function CitizenChatScreen({
     setCollectedText("");
     setTurnCount(0);
     setSubmittedVoiceRef(null);
-    setEntries((prev) => prev.filter((e) => !("kind" in e && e.kind === "voice_review" && !e.submittedRef)));
+    setEntries((prev) =>
+      prev.filter(
+        (e) =>
+          !(
+            ("kind" in e && e.kind === "voice_review" && !e.submittedRef) ||
+            ("kind" in e && e.kind === "voice_contact" && !e.saved)
+          ),
+      ),
+    );
     hasIntroducedRef.current = false;
     callPausedRef.current = false;
     callActiveRef.current = true;
@@ -1367,7 +1414,9 @@ export function CitizenChatScreen({
                               ? v.processingState
                               : callPhase === "submitting"
                                 ? v.submittingState
-                                : v.pausedState}
+                                : (currentStep === "guest_email" || currentStep === "guest_mobile") && callPhase === "paused"
+                                  ? v.typeContactState
+                                  : v.pausedState}
                       </Text>
                       <Text style={{ fontSize: 10, color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }}>
                         {v.stepProgressLabel(activeStepIdx + 1, steps.length, v.stepLabels[currentStep])}
@@ -1522,6 +1571,121 @@ export function CitizenChatScreen({
                             </Text>
                           </View>
                         )}
+
+                        {"kind" in entry && entry.kind === "voice_contact" && (() => {
+                          const emailOk = isValidEmail(fields.guest_email);
+                          const mobileOk = isValidIndianMobile(fields.guest_mobile);
+                          const bothOk = emailOk && mobileOk;
+                          return (
+                            <View
+                              style={[
+                                styles.cardInner,
+                                {
+                                  backgroundColor: colors.bgCream,
+                                  borderColor: entry.saved ? colors.statusSuccess : colors.primary,
+                                },
+                              ]}
+                            >
+                              {entry.saved ? (
+                                <Text style={{ fontSize: 12, color: colors.statusSuccess, fontFamily: resolveFont(fontsLoaded, "latoBold") }}>
+                                  {`${v.contactSavedLabel}: ${fields.guest_email} · ${fields.guest_mobile}`}
+                                </Text>
+                              ) : (
+                                <View style={{ gap: 8 }}>
+                                  <Text style={{ fontSize: 11.5, color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") }}>
+                                    {v.contactCardHeading}
+                                  </Text>
+                                  <Text style={{ fontSize: 10.5, color: colors.textMuted }}>
+                                    {v.contactCardSub}
+                                  </Text>
+                                  <TextInput
+                                    value={fields.guest_email}
+                                    onChangeText={(txt) => patchField({ guest_email: txt.trimStart() })}
+                                    autoCapitalize="none"
+                                    autoCorrect={false}
+                                    keyboardType="email-address"
+                                    placeholder={v.fieldLabels.email}
+                                    placeholderTextColor={colors.textMuted}
+                                    style={[
+                                      styles.fieldInput,
+                                      {
+                                        borderColor:
+                                          fields.guest_email && !emailOk
+                                            ? colors.statusDanger
+                                            : emailOk
+                                              ? colors.statusSuccess
+                                              : colors.borderStrong,
+                                        backgroundColor: colors.surface,
+                                        color: colors.textPrimary,
+                                      },
+                                    ]}
+                                  />
+                                  <TextInput
+                                    value={fields.guest_mobile}
+                                    onChangeText={(txt) => {
+                                      let d = txt.replace(/\D/g, "");
+                                      if (d.startsWith("91") && d.length === 12) d = d.slice(2);
+                                      patchField({ guest_mobile: d.slice(0, 10) });
+                                    }}
+                                    keyboardType="phone-pad"
+                                    placeholder={v.fieldLabels.mobile}
+                                    placeholderTextColor={colors.textMuted}
+                                    style={[
+                                      styles.fieldInput,
+                                      tabularNums,
+                                      {
+                                        borderColor:
+                                          fields.guest_mobile && !mobileOk
+                                            ? colors.statusDanger
+                                            : mobileOk
+                                              ? colors.statusSuccess
+                                              : colors.borderStrong,
+                                        backgroundColor: colors.surface,
+                                        color: colors.textPrimary,
+                                      },
+                                    ]}
+                                  />
+                                  <ActionButton
+                                    size="sm"
+                                    disabled={!bothOk}
+                                    onAction={() => {
+                                      const cleanEmail = fieldsRef.current.guest_email.trim().toLowerCase();
+                                      const cleanMobile = fieldsRef.current.guest_mobile.trim();
+                                      if (!isValidEmail(cleanEmail)) {
+                                        showToast("warning", v.invalidEmail(cleanEmail));
+                                        return;
+                                      }
+                                      if (!isValidIndianMobile(cleanMobile)) {
+                                        showToast("warning", v.invalidMobile(cleanMobile));
+                                        return;
+                                      }
+                                      const nextF = {
+                                        ...fieldsRef.current,
+                                        guest_email: cleanEmail,
+                                        guest_mobile: cleanMobile,
+                                      };
+                                      fieldsRef.current = nextF;
+                                      setFields(nextF);
+                                      setGuestEmail(cleanEmail);
+                                      setGuestMobile(cleanMobile);
+                                      setEntries((prev) =>
+                                        prev.map((item) =>
+                                          item.id === entry.id && "kind" in item && item.kind === "voice_contact"
+                                            ? { ...item, saved: true }
+                                            : item,
+                                        ),
+                                      );
+                                      callPausedRef.current = false;
+                                      askStepQuestion("confirm", nextF);
+                                    }}
+                                  >
+                                    {v.contactSaveBtn}
+                                  </ActionButton>
+                                </View>
+                              )}
+                            </View>
+                          );
+                        })()}
 
                         {"kind" in entry && entry.kind === "voice_review" && (() => {
                           const snap = entry.submittedSnapshot ?? fields;

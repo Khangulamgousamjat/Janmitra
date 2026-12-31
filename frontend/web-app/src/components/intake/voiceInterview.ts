@@ -406,6 +406,11 @@ export interface VoiceCopyPack {
   detailsBtnLabel: string;
   reviewCardHeading: string;
   reviewCardSub: string;
+  contactCardHeading: string;
+  contactCardSub: string;
+  contactSaveBtn: string;
+  contactSavedLabel: string;
+  typeContactState: string;
   stepProgressLabel: (idx: number, total: number, label: string) => string;
 }
 
@@ -466,15 +471,15 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
       impact:
         "How is this affecting people, or is there any safety risk? Say skip if you want.",
       guest_email:
-        "Please say your email address for the receipt. For example, rahul dot sharma at gmail dot com. You can also type it below.",
+        "Please type your email address and 10-digit mobile number in the box below so your receipt is sent accurately without spelling mistakes.",
       guest_mobile:
-        "Now please say your 10-digit Indian mobile number, digit by digit.",
+        "Please type your 10-digit Indian mobile number in the box below so we save it accurately.",
       confirm: "Please review your details and say yes submit to file.",
     },
     invalidEmail: (heard) =>
-      `I heard ${heard || "an incomplete email"}, which does not look like a valid email address. Please repeat it clearly, or type it in the box below.`,
+      `${heard ? `"${heard}"` : "That"} does not look like a valid email address. Please type your email carefully in the box below.`,
     invalidMobile: (heard) =>
-      `I heard ${heard || "less than 10 digits"}. Please say your 10-digit Indian mobile number again, or type it below.`,
+      `${heard ? `"${heard}"` : "That"} is not a valid 10-digit Indian mobile number. Please type all 10 digits in the box below.`,
     confirmReadout: (f, isLoggedIn) => {
       const loc = [f.address, f.taluka_name].filter(Boolean).join(", ") || "not specified";
       const lm = f.landmark ? ` near ${f.landmark}` : "";
@@ -504,6 +509,11 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
     detailsBtnLabel: "Details",
     reviewCardHeading: "Review & Submit Your Grievance",
     reviewCardSub: "All details gathered from our call — edit any box if needed, or say 'Yes, submit'.",
+    contactCardHeading: "Type Your Email & Mobile Number",
+    contactCardSub: "Typing avoids spelling mistakes so your official receipt reaches you accurately.",
+    contactSaveBtn: "Save & Continue →",
+    contactSavedLabel: "Contact details saved",
+    typeContactState: "Please type your email & mobile below",
     stepProgressLabel: (idx, total, label) => `Step ${idx}/${total} · ${label}`,
   },
   hi: {
@@ -562,14 +572,14 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
       impact:
         "इससे लोगों को क्या परेशानी हो रही है या कोई खतरा है? न बताना हो तो 'स्किप' बोलें।",
       guest_email:
-        "रसीद के लिए कृपया अपना ईमेल बोलें, जैसे राहुल डॉट शर्मा एट जीमेल डॉट कॉम। आप नीचे लिख भी सकते हैं।",
-      guest_mobile: "अब कृपया अपना 10 अंकों का मोबाइल नंबर धीरे-धीरे बोलें।",
+        "रसीद सही से भेजने के लिए कृपया अपना ईमेल और 10 अंकों का मोबाइल नंबर नीचे बॉक्स में टाइप करें।",
+      guest_mobile: "कृपया अपना 10 अंकों का मोबाइल नंबर नीचे बॉक्स में टाइप करें ताकि कोई गलती न हो।",
       confirm: "कृपया सारा विवरण सुनकर 'हाँ, सबमिट करो' बोलें।",
     },
     invalidEmail: (heard) =>
-      `मुझे ${heard || "अधूरा ईमेल"} सुनाई दिया, जो सही ईमेल नहीं लग रहा। कृपया दोबारा साफ़ बोलें या नीचे बॉक्स में लिखें।`,
+      `${heard ? `"${heard}"` : "यह"} सही ईमेल नहीं लग रहा। कृपया नीचे बॉक्स में अपना ईमेल सही से टाइप करें।`,
     invalidMobile: (heard) =>
-      `मुझे ${heard || "10 अंकों से कम नंबर"} सुनाई दिया। कृपया 10 अंकों का मोबाइल नंबर फिर से बोलें या नीचे लिखें।`,
+      `${heard ? `"${heard}"` : "यह"} सही 10 अंकों का मोबाइल नंबर नहीं है। कृपया सभी 10 अंक नीचे बॉक्स में टाइप करें।`,
     confirmReadout: (f, isLoggedIn) => {
       const loc = [f.address, f.taluka_name].filter(Boolean).join(", ") || "उल्लेखित नहीं";
       const lm = f.landmark ? `, ${f.landmark} के पास` : "";
@@ -599,6 +609,11 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
     detailsBtnLabel: "विवरण",
     reviewCardHeading: "शिकायत विवरण जाँचें और दर्ज करें",
     reviewCardSub: "कॉल से मिली सारी जानकारी यहाँ है — ज़रूरत हो तो बदलें, या 'हाँ, सबमिट करो' बोलें।",
+    contactCardHeading: "अपना ईमेल और मोबाइल नंबर टाइप करें",
+    contactCardSub: "टाइप करने से स्पेलिंग की गलती नहीं होती और आपकी रसीद सही जगह पहुँचती है।",
+    contactSaveBtn: "सेव करें और आगे बढ़ें →",
+    contactSavedLabel: "संपर्क जानकारी सेव हुई",
+    typeContactState: "कृपया नीचे ईमेल और मोबाइल टाइप करें",
     stepProgressLabel: (idx, total, label) => `चरण ${idx}/${total} · ${label}`,
   },
   mr: {
@@ -657,14 +672,14 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
       impact:
         "यामुळे लोकांना कोणता त्रास होतोय किंवा काही धोका आहे का? नसेल तर 'स्किप' बोला.",
       guest_email:
-        "पावतीसाठी कृपया तुमचा ईमेल सांगा, जसे राहुल डॉट शर्मा एट जीमेल डॉट कॉम. तुम्ही खाली लिहूही शकता.",
-      guest_mobile: "आता कृपया तुमचा 10 अंकी मोबाइल नंबर हळूहळू सांगा.",
+        "पावती अचूक मिळण्यासाठी कृपया तुमचा ईमेल आणि 10 अंकी मोबाइल नंबर खाली बॉक्समध्ये टाइप करा.",
+      guest_mobile: "कृपया तुमचा 10 अंकी मोबाइल नंबर खाली बॉक्समध्ये टाइप करा म्हणजे कोणतीही चूक होणार नाही.",
       confirm: "कृपया सर्व तपशील ऐकून 'हो, नोंदवा' बोला.",
     },
     invalidEmail: (heard) =>
-      `मला ${heard || "अपूर्ण ईमेल"} ऐकू आले, जे योग्य ईमेल नाही. कृपया पुन्हा स्पष्ट बोला किंवा खाली लिहा.`,
+      `${heard ? `"${heard}"` : "हा"} योग्य ईमेल नाही. कृपया खाली बॉक्समध्ये ईमेल अचूक टाइप करा.`,
     invalidMobile: (heard) =>
-      `मला ${heard || "10 अंकांपेक्षा कमी नंबर"} ऐकू आले. कृपया 10 अंकी मोबाइल नंबर पुन्हा सांगा किंवा खाली लिहा.`,
+      `${heard ? `"${heard}"` : "हा"} योग्य 10 अंकी मोबाइल नंबर नाही. कृपया सर्व 10 अंक खाली टाइप करा.`,
     confirmReadout: (f, isLoggedIn) => {
       const loc = [f.address, f.taluka_name].filter(Boolean).join(", ") || "उल्लेख नाही";
       const lm = f.landmark ? `, ${f.landmark} जवळ` : "";
@@ -694,6 +709,11 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
     detailsBtnLabel: "तपशील",
     reviewCardHeading: "तक्रार तपशील तपासा आणि नोंदवा",
     reviewCardSub: "कॉलवरून मिळालेली सर्व माहिती खाली आहे — गरज असल्यास दुरुस्त करा किंवा 'हो, नोंदवा' बोला.",
+    contactCardHeading: "तुमचा ईमेल व मोबाइल नंबर टाइप करा",
+    contactCardSub: "टाइप केल्यामुळे स्पेलिंगची चूक होत नाही आणि तुमची पावती अचूक पोहोचते.",
+    contactSaveBtn: "जतन करा आणि पुढे जा →",
+    contactSavedLabel: "संपर्क माहिती जतन झाली",
+    typeContactState: "कृपया खाली ईमेल आणि मोबाइल टाइप करा",
     stepProgressLabel: (idx, total, label) => `टप्पा ${idx}/${total} · ${label}`,
   },
   hinglish: {
@@ -752,14 +772,14 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
       impact:
         "Isse logon ko kya dikkat aa rahi hai ya koi safety risk hai? Chahein to 'skip' bolo.",
       guest_email:
-        "Receipt ke liye apna email bolo, jaise rahul dot sharma at gmail dot com. Aap niche type bhi kar sakte ho.",
-      guest_mobile: "Ab apna 10-digit Indian mobile number dheere-dheere bolo.",
+        "Receipt sahi se bhejne ke liye apna email aur 10-digit mobile number niche box mein type kar dijiye.",
+      guest_mobile: "Apna 10-digit Indian mobile number niche box mein type kar dijiye taaki koi galti na ho.",
       confirm: "Saari detail check karke 'Haan, submit karo' bolo.",
     },
     invalidEmail: (heard) =>
-      `Mujhe ${heard || "adhura email"} sunai diya, jo valid email nahi lag raha. Ek baar saaf bolo ya niche box mein type karo.`,
+      `${heard ? `"${heard}"` : "Yeh"} valid email nahi lag raha. Apna email niche box mein sahi se type karo.`,
     invalidMobile: (heard) =>
-      `Mujhe ${heard || "10 se kam digits"} sunai diya. Apna 10-digit mobile number phir se bolo ya niche type karo.`,
+      `${heard ? `"${heard}"` : "Yeh"} valid 10-digit Indian mobile number nahi hai. Saare 10 digits niche type karo.`,
     confirmReadout: (f, isLoggedIn) => {
       const loc = [f.address, f.taluka_name].filter(Boolean).join(", ") || "not specified";
       const lm = f.landmark ? `, ${f.landmark} ke paas` : "";
@@ -789,6 +809,11 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
     detailsBtnLabel: "Details",
     reviewCardHeading: "Complaint Details Check Karke Submit Karo",
     reviewCardSub: "Call se mili saari detail yahan hai — zaroorat ho to edit karo ya 'Haan, submit karo' bolo.",
+    contactCardHeading: "Apna Email & Mobile Number Type Karo",
+    contactCardSub: "Type karne se spelling ki galti nahi hoti aur receipt sahi pahunchti hai.",
+    contactSaveBtn: "Save & Continue →",
+    contactSavedLabel: "Contact details save ho gayi",
+    typeContactState: "Please niche email & mobile type karo",
     stepProgressLabel: (idx, total, label) => `Step ${idx}/${total} · ${label}`,
   },
 };

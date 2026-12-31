@@ -295,6 +295,13 @@ type ChatMessage =
   | {
       id: string;
       role: "assistant";
+      kind: "voice_contact";
+      text: string;
+      saved?: boolean;
+    }
+  | {
+      id: string;
+      role: "assistant";
       kind: "voice_review";
       text: string;
       submittedRef?: string;
@@ -1193,18 +1200,18 @@ export function CitizenChatPortal({
       const loggedIn = isLoggedInRef.current;
 
       if (!loggedIn) {
-        if (!isValidEmail(f.guest_email)) {
-          setStepSafe("guest_email");
-          const msg = v.invalidEmail(f.guest_email);
-          const id = appendAssistantMessage(msg);
-          speakAndThenListen(msg, id, true);
-          return;
-        }
-        if (!isValidIndianMobile(f.guest_mobile)) {
-          setStepSafe("guest_mobile");
-          const msg = v.invalidMobile(f.guest_mobile);
-          const id = appendAssistantMessage(msg);
-          speakAndThenListen(msg, id, true);
+        if (!isValidEmail(f.guest_email) || !isValidIndianMobile(f.guest_mobile)) {
+          const targetStep = !isValidEmail(f.guest_email) ? "guest_email" : "guest_mobile";
+          setStepSafe(targetStep);
+          callPausedRef.current = true;
+          setPhaseSafe("paused");
+          const msg = v.questions[targetStep];
+          const msgId = `vc-${Date.now()}`;
+          setMessages((prev) => [
+            ...prev.filter((m) => !("kind" in m && m.kind === "voice_contact" && !m.saved)),
+            { id: msgId, role: "assistant", kind: "voice_contact", text: msg },
+          ]);
+          speakAndThenListen(msg, msgId, false);
           return;
         }
       }
@@ -1359,6 +1366,20 @@ export function CitizenChatPortal({
         return;
       }
       lastAskKeyRef.current = { key: askKey, at: now };
+      if (step === "guest_email" || step === "guest_mobile") {
+        // NEVER listen via mic for email or 10-digit mobile — show clean in-chat typing card!
+        stopRecognitionOnly();
+        stopMediaCapture();
+        callPausedRef.current = true;
+        setPhaseSafe("paused");
+        const msgId = `vc-${Date.now()}`;
+        setMessages((prev) => [
+          ...prev.filter((m) => !("kind" in m && m.kind === "voice_contact" && !m.saved)),
+          { id: msgId, role: "assistant", kind: "voice_contact", text: fullText },
+        ]);
+        speakAndThenListen(fullText, msgId, false);
+        return;
+      }
       if (step === "confirm") {
         // Show one clean, live Review & Submit card right inside the chat stream (just like chatting!)
         const msgId = `vr-${Date.now()}`;
@@ -1474,37 +1495,51 @@ export function CitizenChatPortal({
           return;
         }
 
-        // 4. Instant client-side spoken email parser
+        // 4. Typed email input from bottom composer (never re-opens mic!)
         if (step === "guest_email") {
-          const candidate = parseSpokenEmail(text);
-          f.guest_email = candidate;
+          const candidate = text.replace(/\s+/g, "").toLowerCase();
+          f.guest_email = candidate.includes("@") ? candidate : parseSpokenEmail(text);
           setInterviewFields(f);
           fieldsRef.current = f;
-          if (!isValidEmail(candidate)) {
-            const retryMsg = v.invalidEmail(candidate);
+          if (!isValidEmail(f.guest_email)) {
+            callPausedRef.current = true;
+            setPhaseSafe("paused");
+            const retryMsg = v.invalidEmail(f.guest_email);
             const id = appendAssistantMessage(retryMsg);
-            speakAndThenListen(retryMsg, id, true);
+            speakAndThenListen(retryMsg, id, false);
             return;
           }
-          setGuestEmail(candidate);
+          setGuestEmail(f.guest_email);
           const next = findNextMissingStep(f, isLoggedInRef.current);
+          if (next !== "guest_mobile") {
+            callPausedRef.current = false;
+            setMessages((prev) =>
+              prev.map((m) => ("kind" in m && m.kind === "voice_contact" ? { ...m, saved: true } : m)),
+            );
+          }
           askStepQuestion(next, f);
           return;
         }
 
-        // 5. Instant client-side spoken 10-digit Indian mobile parser
+        // 5. Typed 10-digit Indian mobile input from bottom composer (never re-opens mic!)
         if (step === "guest_mobile") {
           const candidate = parseSpokenMobile(text);
           f.guest_mobile = candidate;
           setInterviewFields(f);
           fieldsRef.current = f;
           if (!isValidIndianMobile(candidate)) {
+            callPausedRef.current = true;
+            setPhaseSafe("paused");
             const retryMsg = v.invalidMobile(candidate);
             const id = appendAssistantMessage(retryMsg);
-            speakAndThenListen(retryMsg, id, true);
+            speakAndThenListen(retryMsg, id, false);
             return;
           }
           setGuestMobile(candidate);
+          callPausedRef.current = false;
+          setMessages((prev) =>
+            prev.map((m) => ("kind" in m && m.kind === "voice_contact" ? { ...m, saved: true } : m)),
+          );
           const next = findNextMissingStep(f, isLoggedInRef.current);
           askStepQuestion(next, f);
           return;
@@ -1743,7 +1778,13 @@ export function CitizenChatPortal({
     setTurnCount(0);
     setSubmittedVoiceRef(null);
     setMessages((prev) =>
-      prev.filter((m) => !("kind" in m && m.kind === "voice_review" && !m.submittedRef)),
+      prev.filter(
+        (m) =>
+          !(
+            ("kind" in m && m.kind === "voice_review" && !m.submittedRef) ||
+            ("kind" in m && m.kind === "voice_contact" && !m.saved)
+          ),
+      ),
     );
     noSpeechRetriesRef.current = 0;
     hasIntroducedInCallRef.current = false;
@@ -2386,6 +2427,141 @@ export function CitizenChatPortal({
                   </Link>
                 </div>
               )}
+
+              {"kind" in m && m.kind === "voice_contact" && (() => {
+                const v = VOICE_COPY[chatLang];
+                const emailOk = isValidEmail(interviewFields.guest_email);
+                const mobileOk = isValidIndianMobile(interviewFields.guest_mobile);
+                const bothOk = emailOk && mobileOk;
+                return (
+                  <div
+                    data-no-translate="true"
+                    className="space-y-3 rounded-xl border p-3.5 text-xs"
+                    style={{
+                      backgroundColor: "var(--jm-surface)",
+                      borderColor: m.saved ? "var(--jm-status-ok)" : "var(--jm-primary)",
+                    }}
+                  >
+                    {m.saved ? (
+                      <div className="flex flex-wrap items-center gap-2 font-bold" style={{ color: "var(--jm-status-ok)" }}>
+                        <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          {v.contactSavedLabel}: {interviewFields.guest_email} · {interviewFields.guest_mobile}
+                        </span>
+                      </div>
+                    ) : (
+                      <>
+                        <div>
+                          <p
+                            className="font-extrabold uppercase tracking-wider"
+                            style={{ color: "var(--jm-primary)" }}
+                          >
+                            {v.contactCardHeading}
+                          </p>
+                          <p className="mt-0.5 text-[11px]" style={{ color: "var(--jm-text-muted)" }}>
+                            {v.contactCardSub}
+                          </p>
+                        </div>
+
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          <label className="block space-y-1">
+                            <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
+                              {v.fieldLabels.email}
+                            </span>
+                            <input
+                              type="email"
+                              autoComplete="email"
+                              autoCapitalize="none"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              value={interviewFields.guest_email}
+                              onChange={(e) =>
+                                handleInterviewFieldChange({ guest_email: e.target.value.trimStart() })
+                              }
+                              placeholder="name@gmail.com"
+                              className="min-h-9 w-full rounded-lg border px-2.5 text-xs font-medium"
+                              style={{
+                                borderColor:
+                                  interviewFields.guest_email && !emailOk
+                                    ? "var(--jm-status-danger)"
+                                    : emailOk
+                                      ? "var(--jm-status-ok)"
+                                      : "var(--jm-border-strong)",
+                              }}
+                            />
+                          </label>
+
+                          <label className="block space-y-1">
+                            <span className="text-[11px] font-bold" style={{ color: "var(--jm-text-secondary)" }}>
+                              {v.fieldLabels.mobile}
+                            </span>
+                            <input
+                              type="tel"
+                              inputMode="numeric"
+                              autoComplete="tel"
+                              value={interviewFields.guest_mobile}
+                              onChange={(e) => {
+                                let d = e.target.value.replace(/\D/g, "");
+                                if (d.startsWith("91") && d.length === 12) d = d.slice(2);
+                                handleInterviewFieldChange({ guest_mobile: d.slice(0, 10) });
+                              }}
+                              placeholder="9876543210"
+                              className="min-h-9 w-full rounded-lg border px-2.5 text-xs font-medium tabular-nums"
+                              style={{
+                                borderColor:
+                                  interviewFields.guest_mobile && !mobileOk
+                                    ? "var(--jm-status-danger)"
+                                    : mobileOk
+                                      ? "var(--jm-status-ok)"
+                                      : "var(--jm-border-strong)",
+                              }}
+                            />
+                          </label>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={!bothOk}
+                          onClick={() => {
+                            const cleanEmail = interviewFields.guest_email.trim().toLowerCase();
+                            const cleanMobile = interviewFields.guest_mobile.trim();
+                            if (!isValidEmail(cleanEmail)) {
+                              showToast("warning", v.invalidEmail(cleanEmail));
+                              return;
+                            }
+                            if (!isValidIndianMobile(cleanMobile)) {
+                              showToast("warning", v.invalidMobile(cleanMobile));
+                              return;
+                            }
+                            const nextF = {
+                              ...fieldsRef.current,
+                              guest_email: cleanEmail,
+                              guest_mobile: cleanMobile,
+                            };
+                            fieldsRef.current = nextF;
+                            setInterviewFields(nextF);
+                            setGuestEmail(cleanEmail);
+                            setGuestMobile(cleanMobile);
+                            setMessages((prev) =>
+                              prev.map((item) =>
+                                item.id === m.id && "kind" in item && item.kind === "voice_contact"
+                                  ? { ...item, saved: true }
+                                  : item,
+                              ),
+                            );
+                            callPausedRef.current = false;
+                            askStepQuestion("confirm", nextF);
+                          }}
+                          className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-full px-4 text-xs font-extrabold text-white transition-opacity hover:opacity-95 disabled:opacity-45"
+                          style={{ backgroundColor: "var(--jm-primary)" }}
+                        >
+                          <span>{v.contactSaveBtn}</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
 
               {"kind" in m && m.kind === "voice_review" && (() => {
                 const v = VOICE_COPY[chatLang];

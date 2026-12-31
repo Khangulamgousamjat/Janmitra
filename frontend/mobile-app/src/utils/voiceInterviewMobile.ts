@@ -307,6 +307,11 @@ export interface MobileVoiceCopy {
   listeningAck: string;
   reviewHeading: string;
   reviewSub: string;
+  contactCardHeading: string;
+  contactCardSub: string;
+  contactSaveBtn: string;
+  contactSavedLabel: string;
+  typeContactState: string;
   confirmNowBtn: string;
   submittedBanner: string;
   downloadPdfBtn: string;
@@ -356,6 +361,11 @@ export const MOBILE_VOICE_COPY: Record<VoiceLang, MobileVoiceCopy> = {
     listeningAck: "Yes, I am listening!",
     reviewHeading: "Review & Submit Your Grievance",
     reviewSub: "Edit any box below if needed, or say 'Yes, submit'.",
+    contactCardHeading: "Type Your Email & Mobile Number",
+    contactCardSub: "Typing avoids spelling mistakes so your receipt reaches you accurately.",
+    contactSaveBtn: "Save & Continue →",
+    contactSavedLabel: "Contact details saved",
+    typeContactState: "Type email & mobile below",
     confirmNowBtn: "Yes, Confirm & Submit Now",
     submittedBanner: "Grievance Registered by Voice!",
     downloadPdfBtn: "Download / Share PDF Receipt",
@@ -367,8 +377,8 @@ export const MOBILE_VOICE_COPY: Record<VoiceLang, MobileVoiceCopy> = {
     editJumpSpoken: (label) => `Okay, let us update your ${label}.`,
     submittedSpoken: (ref) => `Done! Your complaint is registered. Your Grievance ID is ${ref}. Thank you for using JanMitra.`,
     submitFailedSpoken: "Sorry, submission could not complete right now. Please tap Confirm & Submit to retry.",
-    invalidEmail: (h) => `I heard ${h || "an incomplete email"}. Please repeat your email or type it below.`,
-    invalidMobile: (h) => `I heard ${h || "less than 10 digits"}. Please say your 10-digit mobile number or type it below.`,
+    invalidEmail: (h) => `${h ? `"${h}"` : "That"} is not a valid email. Please type it carefully below.`,
+    invalidMobile: (h) => `${h ? `"${h}"` : "That"} is not a valid 10-digit mobile number. Please type it below.`,
     autoCapturedPrefix: (items) => `Great, I also noted your ${items.join(" and ")}.`,
     stepProgressLabel: (i, t, l) => `Step ${i}/${t} · ${l}`,
     stepLabels: {
@@ -386,8 +396,8 @@ export const MOBILE_VOICE_COPY: Record<VoiceLang, MobileVoiceCopy> = {
       landmark: "Is there any nearby landmark like a school, temple, or bus stand? You can say skip.",
       duration: "Since how many days or hours has this problem been happening?",
       impact: "How is this affecting people, or is there any safety risk? Say skip if you want.",
-      guest_email: "Please say your email address for the receipt, or type it below.",
-      guest_mobile: "Now please say your 10-digit Indian mobile number, digit by digit.",
+      guest_email: "Please type your email address and 10-digit mobile number below so your receipt is accurate.",
+      guest_mobile: "Please type your 10-digit Indian mobile number below so there are no mistakes.",
       confirm: "Please review your details and say yes submit to file.",
     },
     confirmReadout: (f, isLoggedIn) => {
@@ -414,6 +424,11 @@ export const MOBILE_VOICE_COPY: Record<VoiceLang, MobileVoiceCopy> = {
     listeningAck: "जी हाँ, मैं सुन रहा हूँ!",
     reviewHeading: "शिकायत विवरण जाँचें और दर्ज करें",
     reviewSub: "ज़रूरत हो तो नीचे बदलें या 'हाँ, सबमिट करो' बोलें।",
+    contactCardHeading: "ईमेल और मोबाइल नंबर टाइप करें",
+    contactCardSub: "टाइप करने से स्पेलिंग की गलती नहीं होती और रसीद सही पहुँचती है।",
+    contactSaveBtn: "सेव करें और आगे बढ़ें →",
+    contactSavedLabel: "संपर्क जानकारी सेव हुई",
+    typeContactState: "नीचे ईमेल व मोबाइल टाइप करें",
     confirmNowBtn: "हाँ, पुष्टि करें और दर्ज करें",
     submittedBanner: "आवाज़ से शिकायत सफलतापूर्वक दर्ज!",
     downloadPdfBtn: "PDF रसीद डाउनलोड / शेयर करें",
@@ -425,8 +440,8 @@ export const MOBILE_VOICE_COPY: Record<VoiceLang, MobileVoiceCopy> = {
     editJumpSpoken: (l) => `ठीक है, अब ${l} दोबारा बताइए।`,
     submittedSpoken: (ref) => `हो गया! आपकी शिकायत दर्ज हो गई है। शिकायत आईडी है ${ref}। धन्यवाद।`,
     submitFailedSpoken: "अभी सबमिट नहीं हो पाया। कृपया बटन दबाकर दोबारा कोशिश करें।",
-    invalidEmail: (h) => `मुझे ${h || "अधूरा ईमेल"} सुनाई दिया। कृपया दोबारा बोलें या नीचे लिखें।`,
-    invalidMobile: (h) => `मुझे ${h || "10 से कम अंक"} सुनाई दिया। कृपया 10 अंकों का मोबाइल नंबर बताएं।`,
+    invalidEmail: (h) => `${h ? `"${h}"` : "यह"} सही ईमेल नहीं है। कृपया नीचे बॉक्स में टाइप करें।`,
+    invalidMobile: (h) => `${h ? `"${h}"` : "यह"} सही 10 अंकों का मोबाइल नंबर नहीं है। कृपया नीचे टाइप करें।`,
     autoCapturedPrefix: (items) => `बढ़िया, मैंने ${items.join(" और ")} भी नोट कर लिया।`,
     stepProgressLabel: (i, t, l) => `चरण ${i}/${t} · ${l}`,
     stepLabels: {
@@ -444,8 +459,8 @@ export const MOBILE_VOICE_COPY: Record<VoiceLang, MobileVoiceCopy> = {
       landmark: "पास में कोई निशानी है जैसे स्कूल, मंदिर या बस स्टैंड? न हो तो 'स्किप' बोलें।",
       duration: "यह समस्या कितने दिनों या घंटों से चल रही है?",
       impact: "इससे लोगों को क्या परेशानी या खतरा है? न बताना हो तो 'स्किप' बोलें।",
-      guest_email: "रसीद के लिए कृपया अपना ईमेल बोलें या नीचे लिखें।",
-      guest_mobile: "अब कृपया अपना 10 अंकों का मोबाइल नंबर बोलें।",
+      guest_email: "रसीद सही से भेजने के लिए कृपया अपना ईमेल और 10 अंकों का मोबाइल नंबर नीचे टाइप करें।",
+      guest_mobile: "कृपया अपना 10 अंकों का मोबाइल नंबर नीचे बॉक्स में टाइप करें।",
       confirm: "कृपया सारा विवरण जाँचकर 'हाँ, सबमिट करो' बोलें।",
     },
     confirmReadout: (f, isLoggedIn) => {
@@ -472,6 +487,11 @@ export const MOBILE_VOICE_COPY: Record<VoiceLang, MobileVoiceCopy> = {
     listeningAck: "होय, मी ऐकत आहे!",
     reviewHeading: "तक्रार तपशील तपासा आणि नोंदवा",
     reviewSub: "गरज असल्यास खाली बदला किंवा 'हो, नोंदवा' बोला.",
+    contactCardHeading: "ईमेल व मोबाइल नंबर टाइप करा",
+    contactCardSub: "टाइप केल्यामुळे स्पेलिंगची चूक होत नाही आणि पावती अचूक पोहोचते.",
+    contactSaveBtn: "जतन करा आणि पुढे जा →",
+    contactSavedLabel: "संपर्क माहिती जतन झाली",
+    typeContactState: "खाली ईमेल व मोबाइल टाइप करा",
     confirmNowBtn: "हो, खात्री करा व नोंदवा",
     submittedBanner: "आवाजाद्वारे तक्रार यशस्वीरित्या नोंदवली!",
     downloadPdfBtn: "PDF पावती डाउनलोड / शेअर करा",
@@ -483,8 +503,8 @@ export const MOBILE_VOICE_COPY: Record<VoiceLang, MobileVoiceCopy> = {
     editJumpSpoken: (l) => `ठीक आहे, आता ${l} पुन्हा सांगा.`,
     submittedSpoken: (ref) => `झाले! तुमची तक्रार नोंदवली गेली आहे. तक्रार आयडी आहे ${ref}. धन्यवाद.`,
     submitFailedSpoken: "सध्या नोंदणी पूर्ण झाली नाही. कृपया बटण दाबून पुन्हा प्रयत्न करा.",
-    invalidEmail: (h) => `मला ${h || "अपूर्ण ईमेल"} ऐकू आले. कृपया पुन्हा सांगा किंवा खाली लिहा.`,
-    invalidMobile: (h) => `मला ${h || "10 पेक्षा कमी अंक"} ऐकू आले. कृपया 10 अंकी नंबर पुन्हा सांगा.`,
+    invalidEmail: (h) => `${h ? `"${h}"` : "हा"} योग्य ईमेल नाही. कृपया खाली बॉक्समध्ये टाइप करा.`,
+    invalidMobile: (h) => `${h ? `"${h}"` : "हा"} योग्य 10 अंकी नंबर नाही. कृपया खाली बॉक्समध्ये टाइप करा.`,
     autoCapturedPrefix: (items) => `छान, मी ${items.join(" आणि ")} सुद्धा नोंदवले.`,
     stepProgressLabel: (i, t, l) => `टप्पा ${i}/${t} · ${l}`,
     stepLabels: {
@@ -502,8 +522,8 @@ export const MOBILE_VOICE_COPY: Record<VoiceLang, MobileVoiceCopy> = {
       landmark: "जवळ काही ओळखीची जागा आहे का? नसेल तर 'स्किप' बोला.",
       duration: "ही समस्या किती दिवसांपासून किंवा तासांपासून सुरू आहे?",
       impact: "यामुळे लोकांना कोणता त्रास किंवा धोका आहे का? नसेल तर 'स्किप' बोला.",
-      guest_email: "पावतीसाठी तुमचा ईमेल सांगा किंवा खाली लिहा.",
-      guest_mobile: "आता तुमचा 10 अंकी मोबाइल नंबर सांगा.",
+      guest_email: "पावती अचूक मिळण्यासाठी कृपया तुमचा ईमेल आणि 10 अंकी मोबाइल नंबर खाली टाइप करा.",
+      guest_mobile: "कृपया तुमचा 10 अंकी मोबाइल नंबर खाली बॉक्समध्ये टाइप करा.",
       confirm: "कृपया सर्व तपशील तपासून 'हो, नोंदवा' बोला.",
     },
     confirmReadout: (f, isLoggedIn) => {
@@ -530,6 +550,11 @@ export const MOBILE_VOICE_COPY: Record<VoiceLang, MobileVoiceCopy> = {
     listeningAck: "Haan ji, main sun raha hoon!",
     reviewHeading: "Complaint Details Check Karke Submit Karo",
     reviewSub: "Zaroorat ho to edit karo ya 'Haan, submit karo' bolo.",
+    contactCardHeading: "Email & Mobile Number Type Karo",
+    contactCardSub: "Type karne se spelling ki galti nahi hoti aur receipt sahi pahunchti hai.",
+    contactSaveBtn: "Save & Continue →",
+    contactSavedLabel: "Contact details save ho gayi",
+    typeContactState: "Niche email & mobile type karo",
     confirmNowBtn: "Haan, Confirm & Submit Karo",
     submittedBanner: "Voice Se Complaint Register Ho Gayi!",
     downloadPdfBtn: "PDF Receipt Download / Share Karo",
@@ -541,8 +566,8 @@ export const MOBILE_VOICE_COPY: Record<VoiceLang, MobileVoiceCopy> = {
     editJumpSpoken: (l) => `Theek hai, ab apna ${l} phir se batao.`,
     submittedSpoken: (ref) => `Ho gaya! Complaint register ho gayi hai. Grievance ID hai ${ref}. Thank you!`,
     submitFailedSpoken: "Abhi submit nahi ho paya. Please button dabakar retry karo.",
-    invalidEmail: (h) => `Mujhe ${h || "adhura email"} sunai diya. Phir se bolo ya niche type karo.`,
-    invalidMobile: (h) => `Mujhe ${h || "10 se kam digits"} sunai diya. 10-digit mobile number bolo.`,
+    invalidEmail: (h) => `${h ? `"${h}"` : "Yeh"} valid email nahi hai. Niche box mein sahi se type karo.`,
+    invalidMobile: (h) => `${h ? `"${h}"` : "Yeh"} valid 10-digit mobile number nahi hai. Niche type karo.`,
     autoCapturedPrefix: (items) => `Badhiya, maine ${items.join(" aur ")} bhi note kar liya.`,
     stepProgressLabel: (i, t, l) => `Step ${i}/${t} · ${l}`,
     stepLabels: {
@@ -560,8 +585,8 @@ export const MOBILE_VOICE_COPY: Record<VoiceLang, MobileVoiceCopy> = {
       landmark: "Paas mein koi landmark hai jaise school, mandir ya bus stand? Na ho to 'skip' bolo.",
       duration: "Yeh problem kitne din ya ghante se ho raha hai?",
       impact: "Isse logon ko kya dikkat ya safety risk hai? Chahein to 'skip' bolo.",
-      guest_email: "Receipt ke liye apna email bolo ya niche type karo.",
-      guest_mobile: "Ab apna 10-digit Indian mobile number bolo.",
+      guest_email: "Receipt sahi se bhejne ke liye apna email aur 10-digit mobile number niche box mein type karo.",
+      guest_mobile: "Apna 10-digit Indian mobile number niche box mein type karo.",
       confirm: "Saari detail check karke 'Haan, submit karo' bolo.",
     },
     confirmReadout: (f, isLoggedIn) => {
