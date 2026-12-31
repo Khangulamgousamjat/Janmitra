@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, FilePlus2, FolderKanban } from "lucide-react";
+import { ArrowRight, FilePlus2, FolderKanban, Mic, Phone } from "lucide-react";
 import { CitizenWorkspaceShell } from "@/components/citizen/CitizenWorkspaceShell";
 import { PublicPageShell } from "@/components/layout/PublicPageShell";
 import { useAppUi } from "@/components/providers/AppUiProvider";
@@ -95,25 +95,45 @@ export default function CitizenDashboardPage() {
       subtitle="All counts, navigation, drafts, and account security live in the sidebar."
       summary={summary}
     >
-      {/* Compact Welcome Action Bar */}
+      {/* Compact Welcome Action Bar + Direct AI Voice Call Entry */}
       <section
-        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-5"
-        style={{ backgroundColor: "var(--jm-surface)", borderColor: "var(--jm-border-subtle)" }}
+        className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 p-5"
+        style={{
+          backgroundColor: "var(--jm-surface)",
+          borderColor: "var(--jm-primary)",
+          boxShadow: "var(--jm-shadow-sm)",
+        }}
       >
-        <div>
-          <p className="font-display text-lg font-bold">Welcome back</p>
-          <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
-            Your live totals (Total, Pending, In Progress, Resolved, Rejected) are shown in the left sidebar.
-          </p>
+        <div className="flex min-w-0 items-start gap-3">
+          <span
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
+            style={{ backgroundColor: "#0f7a53" }}
+          >
+            <Phone className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="font-display text-lg font-bold">Welcome back — Talk or Chat with AI</p>
+            <p className="text-xs" style={{ color: "var(--jm-text-muted)" }}>
+              Start a hands-free Voice Call or AI Chat in EN, Hindi, Marathi, or Hinglish. Your complaint links automatically to My Grievances — no need to repeat email or mobile!
+            </p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link
+            href="/citizen/chat"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-full px-5 text-xs font-extrabold text-white shadow-sm transition-opacity hover:opacity-95"
+            style={{ backgroundColor: "#0f7a53" }}
+          >
+            <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>AI Voice Call &amp; Chat</span>
+          </Link>
           <Link
             href="/submit"
             className="inline-flex min-h-10 items-center gap-1.5 rounded-full px-5 text-xs font-bold text-white"
             style={{ backgroundColor: "var(--jm-primary)" }}
           >
             <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>File New Grievance</span>
+            <span>File Form</span>
           </Link>
           <Link
             href="/citizen/grievances"

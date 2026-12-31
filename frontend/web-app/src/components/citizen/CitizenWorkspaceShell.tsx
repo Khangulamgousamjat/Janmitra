@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   Search,
   ShieldCheck,
   UserRound,
@@ -27,6 +28,7 @@ import { broadcastLogout } from "@/lib/logoutChannel";
 
 const CITIZEN_NAV_ITEMS = [
   { href: "/citizen", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/citizen/chat", label: "AI Chat & Voice Call", icon: MessageSquare },
   { href: "/submit", label: "File Grievance", icon: FilePlus2 },
   { href: "/citizen/grievances", label: "My Grievances", icon: FolderKanban },
   { href: "/citizen/drafts", label: "Saved Drafts", icon: FileText },

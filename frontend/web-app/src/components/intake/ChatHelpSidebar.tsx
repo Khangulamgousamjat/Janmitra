@@ -190,7 +190,15 @@ const HELP_COPY: Record<ChatLanguage, HelpCopy> = {
   },
 };
 
-export function ChatHelpSidebar({ chatLang }: { chatLang: ChatLanguage }) {
+export function ChatHelpSidebar({
+  chatLang,
+  isLoggedIn = false,
+  userDisplayName,
+}: {
+  chatLang: ChatLanguage;
+  isLoggedIn?: boolean;
+  userDisplayName?: string;
+}) {
   const h = HELP_COPY[chatLang];
 
   return (
@@ -226,88 +234,148 @@ export function ChatHelpSidebar({ chatLang }: { chatLang: ChatLanguage }) {
         </div>
       </div>
 
-      {/* 1. Guest Mode */}
-      <div
-        className="rounded-2xl border-2 p-4"
-        style={{
-          backgroundColor: "var(--jm-surface)",
-          borderColor: "var(--jm-primary)",
-          boxShadow: "var(--jm-shadow-sm)",
-        }}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <FilePlus2 className="h-4 w-4 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
-            <h3 className="text-sm font-extrabold">{h.guestTitle}</h3>
+      {/* 1. Primary Mode Card — flips to Auto-Linked Citizen Card when signed in! */}
+      {isLoggedIn ? (
+        <div
+          className="rounded-2xl border-2 p-4"
+          style={{
+            backgroundColor: "var(--jm-surface)",
+            borderColor: "#0f7a53",
+            boxShadow: "var(--jm-shadow-sm)",
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <UserCheck className="h-4 w-4 shrink-0" style={{ color: "#0f7a53" }} aria-hidden="true" />
+              <h3 className="text-sm font-extrabold">
+                {userDisplayName ? `Signed In: ${userDisplayName}` : "Citizen Account Active"}
+              </h3>
+            </div>
+            <span
+              className="rounded-full px-2.5 py-0.5 text-[10px] font-bold text-white"
+              style={{ backgroundColor: "#0f7a53" }}
+            >
+              Auto-Linked
+            </span>
           </div>
-          <span
-            className="rounded-full px-2.5 py-0.5 text-[10px] font-bold"
-            style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}
+          <ol className="mt-3 space-y-1.5 text-xs leading-relaxed" style={{ color: "var(--jm-text-secondary)" }}>
+            <li className="flex gap-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ backgroundColor: "#0f7a53" }}>1</span>
+              <span>Speak or type your issue — email &amp; mobile are skipped automatically.</span>
+            </li>
+            <li className="flex gap-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ backgroundColor: "#0f7a53" }}>2</span>
+              <span>Submitted complaints save straight into My Grievances with PNG &amp; PDF receipt.</span>
+            </li>
+            <li className="flex gap-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ backgroundColor: "#0f7a53" }}>3</span>
+              <span>Need to attach photos, videos, or PDFs? Switch to your Citizen Full Form below.</span>
+            </li>
+          </ol>
+          <div className="mt-3.5 grid grid-cols-2 gap-2">
+            <Link
+              href="/submit"
+              className="inline-flex min-h-9 items-center justify-center gap-1 rounded-full px-3 text-xs font-bold text-white transition-opacity hover:opacity-95"
+              style={{ backgroundColor: "var(--jm-primary)" }}
+            >
+              <span>Full Form</span>
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+            <Link
+              href="/citizen/grievances"
+              className="inline-flex min-h-9 items-center justify-center gap-1 rounded-full border border-[var(--jm-border-strong)] px-3 text-xs font-bold transition-colors hover:bg-[#f4e9dc]"
+              style={{ color: "var(--jm-text-primary)" }}
+            >
+              <span>My Cases</span>
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <div
+          className="rounded-2xl border-2 p-4"
+          style={{
+            backgroundColor: "var(--jm-surface)",
+            borderColor: "var(--jm-primary)",
+            boxShadow: "var(--jm-shadow-sm)",
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <FilePlus2 className="h-4 w-4 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
+              <h3 className="text-sm font-extrabold">{h.guestTitle}</h3>
+            </div>
+            <span
+              className="rounded-full px-2.5 py-0.5 text-[10px] font-bold"
+              style={{ backgroundColor: "var(--jm-bg-almond)", color: "var(--jm-primary)" }}
+            >
+              {h.guestBadge}
+            </span>
+          </div>
+          <ol className="mt-3 space-y-1.5 text-xs leading-relaxed" style={{ color: "var(--jm-text-secondary)" }}>
+            {h.guestSteps.map((step, idx) => (
+              <li key={step} className="flex gap-2">
+                <span
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                  style={{ backgroundColor: "var(--jm-primary)" }}
+                >
+                  {idx + 1}
+                </span>
+                <span>{step}</span>
+              </li>
+            ))}
+          </ol>
+          <Link
+            href="/submit/guest"
+            className="mt-3.5 inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold text-white transition-opacity hover:opacity-95"
+            style={{ backgroundColor: "var(--jm-primary)" }}
           >
-            {h.guestBadge}
-          </span>
+            <span>{h.guestBtn}</span>
+            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
         </div>
-        <ol className="mt-3 space-y-1.5 text-xs leading-relaxed" style={{ color: "var(--jm-text-secondary)" }}>
-          {h.guestSteps.map((step, idx) => (
-            <li key={step} className="flex gap-2">
-              <span
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
-                style={{ backgroundColor: "var(--jm-primary)" }}
-              >
-                {idx + 1}
-              </span>
-              <span>{step}</span>
-            </li>
-          ))}
-        </ol>
-        <Link
-          href="/submit/guest"
-          className="mt-3.5 inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold text-white transition-opacity hover:opacity-95"
-          style={{ backgroundColor: "var(--jm-primary)" }}
-        >
-          <span>{h.guestBtn}</span>
-          <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-        </Link>
-      </div>
+      )}
 
-      {/* 2. Citizen Login Mode */}
-      <div
-        className="rounded-2xl border p-4"
-        style={{
-          backgroundColor: "var(--jm-surface)",
-          borderColor: "var(--jm-border-subtle)",
-          boxShadow: "var(--jm-shadow-sm)",
-        }}
-      >
-        <div className="flex items-center gap-2">
-          <UserCheck className="h-4 w-4 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
-          <h3 className="text-sm font-extrabold">{h.loginTitle}</h3>
-        </div>
-        <ol className="mt-3 space-y-1.5 text-xs leading-relaxed" style={{ color: "var(--jm-text-secondary)" }}>
-          {h.loginSteps.map((step, idx) => (
-            <li key={step} className="flex gap-2">
-              <span
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold"
-                style={{
-                  backgroundColor: "var(--jm-bg-ginger-cream)",
-                  borderColor: "var(--jm-border-strong)",
-                  color: "var(--jm-primary)",
-                }}
-              >
-                {idx + 1}
-              </span>
-              <span>{step}</span>
-            </li>
-          ))}
-        </ol>
-        <Link
-          href="/login"
-          className="mt-3.5 inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-full border border-[var(--jm-border-strong)] bg-[var(--jm-surface)] px-4 text-xs font-bold text-[var(--jm-text-primary)] transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]"
+      {/* 2. Citizen Login Mode (shown only when guest) */}
+      {!isLoggedIn && (
+        <div
+          className="rounded-2xl border p-4"
+          style={{
+            backgroundColor: "var(--jm-surface)",
+            borderColor: "var(--jm-border-subtle)",
+            boxShadow: "var(--jm-shadow-sm)",
+          }}
         >
-          <span>{h.loginBtn}</span>
-          <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-        </Link>
-      </div>
+          <div className="flex items-center gap-2">
+            <UserCheck className="h-4 w-4 shrink-0" style={{ color: "var(--jm-primary)" }} aria-hidden="true" />
+            <h3 className="text-sm font-extrabold">{h.loginTitle}</h3>
+          </div>
+          <ol className="mt-3 space-y-1.5 text-xs leading-relaxed" style={{ color: "var(--jm-text-secondary)" }}>
+            {h.loginSteps.map((step, idx) => (
+              <li key={step} className="flex gap-2">
+                <span
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold"
+                  style={{
+                    backgroundColor: "var(--jm-bg-ginger-cream)",
+                    borderColor: "var(--jm-border-strong)",
+                    color: "var(--jm-primary)",
+                  }}
+                >
+                  {idx + 1}
+                </span>
+                <span>{step}</span>
+              </li>
+            ))}
+          </ol>
+          <Link
+            href="/login"
+            className="mt-3.5 inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-full border border-[var(--jm-border-strong)] bg-[var(--jm-surface)] px-4 text-xs font-bold text-[var(--jm-text-primary)] transition-colors hover:border-[var(--jm-primary)] hover:bg-[#f4e9dc]"
+          >
+            <span>{h.loginBtn}</span>
+            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+        </div>
+      )}
 
       {/* 3. Talking AI Tips */}
       <div

@@ -15,6 +15,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
+import { ReceiptDownloadButtons } from "@/components/ui/ReceiptDownloadButtons";
 import {
   VOICE_COPY,
   getActiveSteps,
@@ -173,13 +174,45 @@ export function LiveVoiceStudio({
                   </span>
                 )}
               </div>
-              <Link
-                href={`/track?id=${encodeURIComponent(submittedRef)}`}
-                className="inline-block text-xs font-bold underline"
-                style={{ color: "var(--jm-primary)" }}
-              >
-                {v.viewTimelineBtn}
-              </Link>
+              <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                <Link
+                  href={`/track?id=${encodeURIComponent(submittedRef)}`}
+                  className="inline-block text-xs font-bold underline"
+                  style={{ color: "var(--jm-primary)" }}
+                >
+                  {v.viewTimelineBtn}
+                </Link>
+                {isLoggedIn && (
+                  <Link
+                    href={`/citizen/grievances/${encodeURIComponent(submittedRef)}`}
+                    className="inline-block text-xs font-bold underline"
+                    style={{ color: "var(--jm-status-ok)" }}
+                  >
+                    Open in My Grievances →
+                  </Link>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <ReceiptDownloadButtons
+                  size="sm"
+                  data={{
+                    filenameBase: submittedRef,
+                    heading: "JanMitra AI — Voice Grievance Receipt",
+                    subheading: "Submitted via Live Talking AI Assistant",
+                    referenceId: submittedRef,
+                    status: "SUBMITTED",
+                    rows: [
+                      { label: "Grievance ID", value: submittedRef },
+                      { label: "Department", value: submittedDept || "Assigned Office" },
+                      { label: "Mode", value: isLoggedIn ? "Registered Citizen (Linked)" : "Guest Filing" },
+                      ...(submittedSla
+                        ? [{ label: "SLA Target", value: new Date(submittedSla).toLocaleDateString() }]
+                        : []),
+                    ],
+                    note: "Keep this receipt to track status anytime at /track (zero login needed).",
+                  }}
+                />
+              </div>
             </div>
           </div>
 

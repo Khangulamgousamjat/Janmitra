@@ -37,6 +37,8 @@ import {
 import { useAppUi } from "@/components/providers/AppUiProvider";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
+import { ReceiptDownloadButtons } from "@/components/ui/ReceiptDownloadButtons";
+import { fetchMe, type AuthUserProfile } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
 import { fetchPublicStatus, type PublicTrackingPayload } from "@/lib/citizenApi";
 import {
@@ -387,9 +389,14 @@ function buildRichDescription(f: InterviewFields, lang: ChatLanguage): string {
 export interface CitizenChatPortalProps {
   /** Compact embedded mode for the main homepage hero (hides side help guide & keeps balanced height). */
   embedded?: boolean;
+  /** Authenticated Citizen Workspace mode (/citizen/chat) — guarantees account-linked submission & skips guest contact prompts. */
+  citizenMode?: boolean;
 }
 
-export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps = {}) {
+export function CitizenChatPortal({
+  embedded = false,
+  citizenMode = false,
+}: CitizenChatPortalProps = {}) {
   const { locale, showToast } = useAppUi();
   const [chatLang, setChatLang] = useState<ChatLanguage>(locale);
   const c = CHAT_COPY[chatLang];
@@ -431,7 +438,25 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
     getSessionPreview,
     () => null,
   );
-  const isLoggedIn = Boolean(sessionUser);
+  const [verifiedUser, setVerifiedUser] = useState<AuthUserProfile | null>(null);
+  const isLoggedIn = Boolean(citizenMode || verifiedUser || sessionUser);
+  const activeUserName = verifiedUser?.display_name || sessionUser?.display_name || undefined;
+
+  // Verify live HttpOnly session cookie & refresh in-memory CSRF token on mount
+  // so logged-in citizens are NEVER mistakenly treated as Guests after a reload/new tab!
+  useEffect(() => {
+    let cancelled = false;
+    void fetchMe({ skipIdleRefresh: true })
+      .then((res) => {
+        if (!cancelled) setVerifiedUser(res.data?.user ?? null);
+      })
+      .catch(() => {
+        // Stay gracefully in guest mode when unauthenticated or offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Always-fresh refs for live voice callbacks (prevents stale closures)
   const callActiveRef = useRef(false);
@@ -1516,19 +1541,26 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
 
     // Store official DB language as en|hi|mr (Hinglish maps cleanly to 'hi' for downstream record).
     const submitLocale: "en" | "hi" | "mr" = chatLang === "hinglish" ? "hi" : chatLang;
-    const draftRes = await createDraft({
-      submission_mode: isLoggedIn ? "REGISTERED_CITIZEN" : "GUEST",
-      locale: submitLocale,
-      guest_email: isLoggedIn ? undefined : guestEmail.trim().toLowerCase(),
-      guest_mobile: isLoggedIn ? undefined : guestMobile.trim(),
-      payload: {
-        title: draftTitle || analysis.suggested_title || rawText.slice(0, 90),
-        description: analysis.ai_summary || rawText,
-        category_id: draftCatId || analysis.suggested_category_id || "C001",
-      },
-    });
-    const draftId = draftRes.data!.id;
-    const guestToken = draftRes.data?.guest_draft_token ?? undefined;
+    let draftId: string;
+    let guestToken: string | undefined;
+    try {
+      const draftRes = await createDraft({
+        submission_mode: isLoggedIn ? "REGISTERED_CITIZEN" : "GUEST",
+        locale: submitLocale,
+        guest_email: isLoggedIn ? undefined : guestEmail.trim().toLowerCase(),
+        guest_mobile: isLoggedIn ? undefined : guestMobile.trim(),
+        payload: {
+          title: draftTitle || analysis.suggested_title || rawText.slice(0, 90),
+          description: analysis.ai_summary || rawText,
+          category_id: draftCatId || analysis.suggested_category_id || "C001",
+        },
+      });
+      draftId = draftRes.data!.id;
+      guestToken = draftRes.data?.guest_draft_token ?? undefined;
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Could not start grievance draft.");
+      throw err;
+    }
 
     // Attach any recorded citizen voice notes so the officer receives the actual audio!
     if (pendingAudios.length > 0) {
@@ -1636,6 +1668,18 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
                 <p data-no-translate="true" className="text-xs font-medium" style={{ color: "var(--jm-text-muted)" }}>
                   {c.chatLanguageLabel} · EN / हिंदी / मराठी / Hinglish
                 </p>
+                {isLoggedIn && (
+                  <p
+                    data-no-translate="true"
+                    className="mt-1 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold text-white"
+                    style={{ backgroundColor: "#0f7a53" }}
+                  >
+                    <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                    <span>
+                      {activeUserName ? `Linked to ${activeUserName}` : "Linked to Your Account"}
+                    </span>
+                  </p>
+                )}
               </div>
             </div>
 
@@ -1856,12 +1900,51 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
                   }}
                 >
                   {m.submittedRef ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-bold" style={{ color: "var(--jm-status-ok)" }} data-no-translate="true">
-                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                        <span>{c.submittedBadge}</span>
-                      </span>
-                      <CopyableIdPill value={m.submittedRef} />
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-bold" style={{ color: "var(--jm-status-ok)" }} data-no-translate="true">
+                          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                          <span>{c.submittedBadge}</span>
+                        </span>
+                        <CopyableIdPill value={m.submittedRef} />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <ReceiptDownloadButtons
+                          size="sm"
+                          data={{
+                            filenameBase: m.submittedRef,
+                            heading: "JanMitra AI — Grievance Receipt",
+                            subheading: "Submitted via AI Chat Assistant",
+                            referenceId: m.submittedRef,
+                            status: "SUBMITTED",
+                            rows: [
+                              { label: "Grievance ID", value: m.submittedRef },
+                              { label: "Title", value: draftTitle || m.analysis.suggested_title || "Grievance" },
+                              { label: "Category", value: m.analysis.suggested_category_name ?? draftCatId },
+                              { label: "Mode", value: isLoggedIn ? "Registered Citizen (Linked)" : "Guest Filing" },
+                            ],
+                            note: "Keep this receipt to track status anytime at /track (zero login needed).",
+                          }}
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
+                        <Link
+                          href={`/track?id=${encodeURIComponent(m.submittedRef)}`}
+                          className="underline"
+                          style={{ color: "var(--jm-primary)" }}
+                        >
+                          Track by ID →
+                        </Link>
+                        {isLoggedIn && (
+                          <Link
+                            href={`/citizen/grievances/${encodeURIComponent(m.submittedRef)}`}
+                            className="underline"
+                            style={{ color: "var(--jm-status-ok)" }}
+                          >
+                            Open in My Grievances →
+                          </Link>
+                        )}
+                      </div>
                     </div>
                   ) : (
                     <>
@@ -1941,7 +2024,7 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
                         {c.confirmBtn}
                       </ActionButton>
                       <Link
-                        href={`/submit/guest?q=${encodeURIComponent(m.rawText)}`}
+                        href={`${isLoggedIn ? "/submit" : "/submit/guest"}?q=${encodeURIComponent(m.rawText)}`}
                         className="block text-center text-[11px] font-semibold underline"
                         style={{ color: "var(--jm-text-muted)" }}
                       >
@@ -2080,7 +2163,11 @@ export function CitizenChatPortal({ embedded = false }: CitizenChatPortalProps =
       {/* Multilingual Side Help Guide (Guest Login, Citizen Login, Voice Tips & Tracking) */}
       {!embedded && (
         <div className="min-w-0 lg:col-span-4">
-          <ChatHelpSidebar chatLang={chatLang} />
+          <ChatHelpSidebar
+            chatLang={chatLang}
+            isLoggedIn={isLoggedIn}
+            userDisplayName={activeUserName}
+          />
         </div>
       )}
     </div>
