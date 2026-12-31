@@ -46,6 +46,8 @@ export interface MobileRequestOptions {
   skipIdleRefresh?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
+  maxAttempts?: number;
+  suppressSessionExpired?: boolean;
   skipAuth?: boolean;
   requireNetwork?: boolean;
   onSlow?: () => void;
@@ -95,6 +97,8 @@ export async function apiRequest<T>(
     skipIdleRefresh = false,
     signal,
     timeoutMs = 60_000,
+    maxAttempts: customMaxAttempts,
+    suppressSessionExpired = false,
     skipAuth = false,
     requireNetwork = method !== "GET",
     onSlow,
@@ -104,7 +108,7 @@ export async function apiRequest<T>(
     NetworkService.requireOnline();
   }
 
-  const maxAttempts = method === "GET" ? 2 : 1;
+  const maxAttempts = customMaxAttempts ?? (method === "GET" ? 2 : 1);
   let lastError: unknown = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -178,7 +182,9 @@ export async function apiRequest<T>(
         if (resp.status === 401 && !skipAuth) {
           await secureTokenService.clearToken();
           abortAllPendingRequests();
-          onSessionExpiredHandler?.();
+          if (!suppressSessionExpired) {
+            onSessionExpiredHandler?.();
+          }
         }
 
         // Transient 5xx retry strictly on GET reads

@@ -281,7 +281,12 @@ export default function App() {
       .then(async (tok) => {
         if (!tok) return;
         try {
-          const res = await authService.fetchMe();
+          const res = await authService.fetchMe({
+            skipIdleRefresh: true,
+            timeoutMs: 12_000,
+            maxAttempts: 1,
+            suppressSessionExpired: true,
+          });
           if (res.data?.user) {
             if (res.data.user.role === "citizen") {
               setInitialUser(res.data.user);

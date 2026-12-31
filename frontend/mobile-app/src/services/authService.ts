@@ -194,9 +194,17 @@ export const authService = {
     );
   },
 
-  async fetchMe(options?: { skipIdleRefresh?: boolean }) {
+  async fetchMe(options?: {
+    skipIdleRefresh?: boolean;
+    timeoutMs?: number;
+    maxAttempts?: number;
+    suppressSessionExpired?: boolean;
+  }) {
     return apiRequest<{ user: AuthUser }>(JANMITRA_API_PATHS.authMe, {
       skipIdleRefresh: options?.skipIdleRefresh,
+      timeoutMs: options?.timeoutMs,
+      maxAttempts: options?.maxAttempts,
+      suppressSessionExpired: options?.suppressSessionExpired,
     });
   },
 

@@ -96,6 +96,15 @@ export function TurnstileWidgetNative({
     onVerifyRef.current(null);
   }, [resetSignal, manualReload]);
 
+  // Surface a helpful Reload control if Cloudflare challenge stalls on a slow Android WebView.
+  useEffect(() => {
+    if (status !== "loading") return;
+    const t = setTimeout(() => {
+      setStatus((cur) => (cur === "loading" ? "error" : cur));
+    }, 15_000);
+    return () => clearTimeout(t);
+  }, [status, resetSignal, manualReload]);
+
   const html = useMemo(() => {
     if (!cfg.enabled || !cfg.siteKey) return "";
     const safeKey = JSON.stringify(cfg.siteKey);
@@ -199,12 +208,23 @@ export function TurnstileWidgetNative({
             onVerifyRef.current(null);
           }}
           javaScriptEnabled
-          domStorageEnabled={false}
+          domStorageEnabled
+          thirdPartyCookiesEnabled
+          sharedCookiesEnabled
           scrollEnabled={false}
           mixedContentMode="never"
           style={styles.webview}
         />
       </View>
+
+      {status === "verified" && (
+        <View style={styles.errRow}>
+          <Feather name="check-circle" size={13} color={colors.statusSuccess} />
+          <Text style={[styles.errTxt, { color: colors.statusSuccess, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+            Security check verified.
+          </Text>
+        </View>
+      )}
 
       {status === "error" && (
         <View style={styles.errRow}>

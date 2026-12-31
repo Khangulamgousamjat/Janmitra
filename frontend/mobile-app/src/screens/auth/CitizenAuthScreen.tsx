@@ -458,9 +458,20 @@ export function CitizenAuthScreen({
                 />
 
                 {error ? (
-                  <Text accessibilityLiveRegion="polite" style={[styles.alertText, { color: colors.statusDanger, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
-                    {error}
-                  </Text>
+                  <View
+                    accessibilityRole="alert"
+                    style={[
+                      styles.alertBox,
+                      { backgroundColor: colors.statusDangerBg, borderColor: colors.statusDangerBorder },
+                    ]}
+                  >
+                    <Feather name="alert-circle" size={16} color={colors.statusDanger} />
+                    <View style={styles.alertCol}>
+                      <Text style={[styles.alertText, { color: colors.statusDanger, fontFamily: resolveFont(fontsLoaded, "latoBold") }]}>
+                        {error}
+                      </Text>
+                    </View>
+                  </View>
                 ) : null}
 
                 <TurnstileWidgetNative
@@ -478,40 +489,65 @@ export function CitizenAuthScreen({
         )}
 
         {step === "otp" && (
-          <OtpCodeInput
-            maskedEmail={maskedEmail}
-            initialCooldown={cooldown}
-            lockoutSeconds={lockoutSeconds}
-            submitLabel="Verify Email"
-            error={error}
-            onSubmit={async (otp) => {
-              setError(null);
-              try {
-                await authService.verifyOtp({ email: pendingEmail, purpose: "SIGNUP", otp });
-                showToast("success", "Email verified! You can now sign in.");
-                setIdentifier(pendingEmail);
-                setTab("login");
+          <View style={styles.form}>
+            <OtpCodeInput
+              maskedEmail={maskedEmail}
+              initialCooldown={cooldown}
+              lockoutSeconds={lockoutSeconds}
+              submitLabel="Verify Email"
+              error={error}
+              onSubmit={async (otp) => {
+                setError(null);
+                try {
+                  const res = await authService.verifyOtp({ email: pendingEmail, purpose: "SIGNUP", otp });
+                  if (res.data?.session_token && res.data?.user) {
+                    finishAuth(res.data.user);
+                    return;
+                  }
+                  showToast("success", "Email verified! You can now sign in.");
+                  setIdentifier(pendingEmail);
+                  setTab("login");
+                  setStep("form");
+                } catch (err) {
+                  if (err instanceof MobileApiError && err.statusCode === 423) {
+                    setLockoutSeconds(err.retryAfterSeconds || 120);
+                  }
+                  setError(err instanceof Error ? err.message : "Invalid verification code.");
+                  throw err;
+                }
+              }}
+              onResend={async () => {
+                try {
+                  const res = await authService.resendOtp({ email: pendingEmail, purpose: "SIGNUP" });
+                  return res.data?.resend_cooldown_seconds ?? 60;
+                } catch (err) {
+                  if (err instanceof MobileApiError && err.statusCode === 423) {
+                    setLockoutSeconds(err.retryAfterSeconds || 120);
+                  }
+                  throw err;
+                }
+              }}
+              onResendSuccess={() => setError(null)}
+            />
+            <Pressable
+              onPress={() => {
+                setError(null);
                 setStep("form");
-              } catch (err) {
-                if (err instanceof MobileApiError && err.statusCode === 423) {
-                  setLockoutSeconds(err.retryAfterSeconds || 120);
-                }
-                setError(err instanceof Error ? err.message : "Invalid verification code.");
-                throw err;
-              }
-            }}
-            onResend={async () => {
-              try {
-                const res = await authService.resendOtp({ email: pendingEmail, purpose: "SIGNUP" });
-                return res.data?.resend_cooldown_seconds ?? 60;
-              } catch (err) {
-                if (err instanceof MobileApiError && err.statusCode === 423) {
-                  setLockoutSeconds(err.retryAfterSeconds || 120);
-                }
-                throw err;
-              }
-            }}
-          />
+              }}
+              hitSlop={8}
+              style={styles.backOtpLink}
+            >
+              <Feather name="arrow-left" size={14} color={colors.primary} />
+              <AutoText
+                style={[
+                  styles.forgotText,
+                  { color: colors.primary, fontFamily: resolveFont(fontsLoaded, "latoBold") },
+                ]}
+              >
+                Back to Sign In / Change Email
+              </AutoText>
+            </Pressable>
+          </View>
         )}
 
         {step === "onboarding" && (
@@ -645,6 +681,13 @@ const styles = StyleSheet.create({
   },
   forgotLink: {
     alignSelf: "flex-end",
+  },
+  backOtpLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "center",
+    gap: 6,
+    paddingTop: 4,
   },
   forgotText: {
     fontSize: 13,

@@ -12,6 +12,7 @@ interface OtpCodeInputProps {
   error?: string | null;
   onSubmit: (otp: string) => Promise<void>;
   onResend: () => Promise<number>;
+  onResendSuccess?: () => void;
 }
 
 function fmtMmSs(total: number): string {
@@ -32,6 +33,7 @@ export function OtpCodeInput({
   error,
   onSubmit,
   onResend,
+  onResendSuccess,
 }: OtpCodeInputProps) {
   const { colors, fontsLoaded } = useAppTheme();
   const [otp, setOtp] = useState("");
@@ -57,6 +59,8 @@ export function OtpCodeInput({
     try {
       const next = await onResend();
       setCooldown(next);
+      setOtp("");
+      onResendSuccess?.();
       setResendNotice("A new 6-digit verification code has been sent.");
     } catch (err) {
       setResendError(

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { isValidEmail, validatePasswordPolicy } from "@janmitra/shared";
 import { ActionButton } from "@/components/inputs/ActionButton";
@@ -67,7 +67,10 @@ export function ForgotPasswordModal({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
-      <View style={styles.backdrop}>
+      <KeyboardAvoidingView
+        style={styles.backdrop}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
         <View
           style={[
             styles.card,
@@ -156,7 +159,7 @@ export function ForgotPasswordModal({
                       setCooldown(res.data?.resend_cooldown_seconds ?? 60);
                       setStep("reset");
                     } catch (err) {
-                      setCaptchaReset((v) => v + 1);
+                      if (captchaToken) setCaptchaReset((v) => v + 1);
                       setError(err instanceof Error ? err.message : "Could not send reset OTP.");
                       throw err;
                     }
@@ -246,12 +249,32 @@ export function ForgotPasswordModal({
                       throw err;
                     }
                   }}
+                  onResendSuccess={() => setError(null)}
                 />
+                <Pressable
+                  onPress={() => {
+                    setError(null);
+                    setStep("email");
+                  }}
+                  hitSlop={8}
+                  style={{ alignSelf: "center", paddingTop: 4 }}
+                >
+                  <AutoText
+                    style={{
+                      fontSize: 13,
+                      color: colors.primary,
+                      textDecorationLine: "underline",
+                      fontFamily: resolveFont(fontsLoaded, "latoBold"),
+                    }}
+                  >
+                    Change Email Address
+                  </AutoText>
+                </Pressable>
               </>
             )}
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
