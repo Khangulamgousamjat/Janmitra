@@ -10,7 +10,8 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.agents.utils import detect_language_script
@@ -748,3 +749,71 @@ def submit_grievance(
             schema_version=get_settings().schema_version,
         ),
     )
+
+
+class SpeakTtsRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=500)
+    language: str = Field(default="en", pattern="^(en|hi|mr|hinglish)$")
+
+
+_TTS_CACHE: dict[tuple[str, str], bytes] = {}
+_TTS_CACHE_MAX = 120
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+
+
+@intake_router.post("/intake/tts")
+async def synthesize_speech_tts(payload: SpeakTtsRequest) -> Response:
+    """Soft Indian neural TTS (Prabhat for English/Hinglish, matching Madhur for Devanagari HI/MR).
+
+    Returns cached audio/mpeg bytes. Gracefully returns 503 so browsers fall back silently to SpeechSynthesis.
+    """
+    clean_text = re.sub(r"\s+", " ", payload.text).strip()[:500]
+    if not clean_text:
+        raise AppError(
+            message="Text is required for speech.",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+        )
+
+    # Prabhat speaks English & Hinglish cleanly; Devanagari automatically uses matching warm Indian male Madhur.
+    voice = (
+        "hi-IN-MadhurNeural"
+        if _DEVANAGARI_RE.search(clean_text) or payload.language in {"hi", "mr"}
+        and _DEVANAGARI_RE.search(clean_text)
+        else "en-IN-PrabhatNeural"
+    )
+    cache_key = (voice, clean_text)
+    cached = _TTS_CACHE.get(cache_key)
+    if cached:
+        return Response(
+            content=cached,
+            media_type="audio/mpeg",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    try:
+        import edge_tts  # type: ignore[import-not-found]
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "error", "message": "TTS unavailable"})
+
+    try:
+        audio = bytearray()
+        async for chunk in edge_tts.Communicate(
+            clean_text, voice, rate="-4%", pitch="-1Hz"
+        ).stream():
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                audio.extend(chunk["data"])
+        if not audio:
+            return JSONResponse(status_code=503, content={"status": "error", "message": "TTS empty"})
+        data = bytes(audio)
+        if len(_TTS_CACHE) >= _TTS_CACHE_MAX:
+            _TTS_CACHE.pop(next(iter(_TTS_CACHE)), None)
+        _TTS_CACHE[cache_key] = data
+        return Response(
+            content=data,
+            media_type="audio/mpeg",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+    except Exception:
+        logging.getLogger(__name__).warning("edge-tts synthesis failed gracefully")
+        return JSONResponse(status_code=503, content={"status": "error", "message": "TTS unavailable"})

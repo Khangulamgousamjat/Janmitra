@@ -41,6 +41,7 @@ import { CopyableIdPill } from "@/components/ui/CopyableIdPill";
 import { ReceiptDownloadButtons } from "@/components/ui/ReceiptDownloadButtons";
 import { fetchMe, type AuthUserProfile } from "@/lib/authApi";
 import { getSessionPreview, subscribeSessionPreview } from "@/lib/csrfStore";
+import { webEnv } from "@/lib/env";
 import { fetchPublicStatus, type PublicTrackingPayload } from "@/lib/citizenApi";
 import {
   createDraft,
@@ -316,6 +317,15 @@ function pickBestVoice(lang: ChatLanguage): { voice: SpeechSynthesisVoice | null
   }
   const voices = window.speechSynthesis.getVoices();
   if (!voices.length) return { voice: null, langTag: fallbackTag };
+  // Prefer Prabhat (warm Indian male) / Madhur / Ravi first for consistent soft Indian tone
+  const namePrefs =
+    lang === "hi" || lang === "mr"
+      ? ["madhur", "prabhat", "ravi", "hemant"]
+      : ["prabhat", "ravi", "madhur"];
+  for (const np of namePrefs) {
+    const byName = voices.find((v) => v.name.toLowerCase().includes(np));
+    if (byName) return { voice: byName, langTag: byName.lang };
+  }
   for (const pref of targetMap[lang]) {
     const exact = voices.find((v) => v.lang.toLowerCase() === pref);
     if (exact) return { voice: exact, langTag: exact.lang };
@@ -474,6 +484,9 @@ export function CitizenChatPortal({
   const capturedTranscriptRef = useRef("");
   const noSpeechRetriesRef = useRef(0);
   const handlingTurnRef = useRef(false);
+  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const ttsBlobCacheRef = useRef<Map<string, string>>(new Map());
 
   // Sync refs
   useEffect(() => {
@@ -557,6 +570,25 @@ export function CitizenChatPortal({
       window.clearTimeout(afterSpeakTimerRef.current);
       afterSpeakTimerRef.current = null;
     }
+    if (ttsAbortRef.current) {
+      try {
+        ttsAbortRef.current.abort();
+      } catch {
+        // Ignore abort race
+      }
+      ttsAbortRef.current = null;
+    }
+    if (ttsAudioRef.current) {
+      try {
+        ttsAudioRef.current.onended = null;
+        ttsAudioRef.current.onerror = null;
+        ttsAudioRef.current.pause();
+        ttsAudioRef.current.currentTime = 0;
+      } catch {
+        // Ignore audio stop race
+      }
+      ttsAudioRef.current = null;
+    }
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();
@@ -577,40 +609,147 @@ export function CitizenChatPortal({
     setCurrentStep(step);
   }, []);
 
-  const speakText = useCallback(
-    (text: string, msgId: string, force = false) => {
-      if (!force && !voiceEnabled) return;
-      if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-      const cleaned = sanitizeForSpeech(text);
-      if (!cleaned) return;
+  const playBrowserSpeechFallback = useCallback(
+    (cleaned: string, msgId: string, onDone: () => void, inCall: boolean) => {
+      if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+        onDone();
+        return;
+      }
       try {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(cleaned);
         const { voice, langTag } = pickBestVoice(chatLangRef.current);
         if (voice) utter.voice = voice;
         utter.lang = langTag;
-        utter.rate = chatLangRef.current === "en" ? 1.08 : 1.05;
-        utter.pitch = 1.0;
-        utter.onstart = () => setSpeakingMsgId(msgId);
-        utter.onend = () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
-        utter.onerror = () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+        // Soft, natural, calm pace & comfortable volume
+        utter.rate = 0.96;
+        utter.pitch = 0.98;
+        utter.volume = 0.85;
+        utter.onstart = () => {
+          setSpeakingMsgId(msgId);
+          if (inCall && callActiveRef.current) setPhaseSafe("speaking");
+        };
+        utter.onend = onDone;
+        utter.onerror = onDone;
         setSpeakingMsgId(msgId);
+        if (inCall && callActiveRef.current) setPhaseSafe("speaking");
         window.speechSynthesis.speak(utter);
+        const estMs = Math.min(Math.max(cleaned.length * 72, 2200), 15000);
+        ttsFallbackTimerRef.current = window.setTimeout(onDone, estMs);
       } catch {
-        setSpeakingMsgId(null);
+        onDone();
       }
     },
-    [voiceEnabled],
+    [setPhaseSafe],
   );
 
-  // Clean up all timers, mic & speech on unmount
+  const playPrabhatOrFallback = useCallback(
+    (cleaned: string, msgId: string, onDone: () => void, inCall: boolean) => {
+      const lang = chatLangRef.current;
+      const cacheKey = `${lang}:${cleaned}`;
+      const cachedUrl = ttsBlobCacheRef.current.get(cacheKey);
+
+      const startAudioEl = (url: string) => {
+        try {
+          const audio = new Audio(url);
+          audio.volume = 0.82; // Soft, soothing listening level
+          ttsAudioRef.current = audio;
+          audio.onended = () => {
+            if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
+            onDone();
+          };
+          audio.onerror = () => {
+            if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
+            playBrowserSpeechFallback(cleaned, msgId, onDone, inCall);
+          };
+          setSpeakingMsgId(msgId);
+          if (inCall && callActiveRef.current) setPhaseSafe("speaking");
+          const estMs = Math.min(Math.max(cleaned.length * 85, 3000), 20000);
+          ttsFallbackTimerRef.current = window.setTimeout(onDone, estMs);
+          void audio.play().catch(() => {
+            if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
+            playBrowserSpeechFallback(cleaned, msgId, onDone, inCall);
+          });
+        } catch {
+          playBrowserSpeechFallback(cleaned, msgId, onDone, inCall);
+        }
+      };
+
+      if (cachedUrl) {
+        startAudioEl(cachedUrl);
+        return;
+      }
+
+      const controller = new AbortController();
+      ttsAbortRef.current = controller;
+      const reqTimer = window.setTimeout(() => controller.abort(), 4500);
+      setSpeakingMsgId(msgId);
+      if (inCall && callActiveRef.current) setPhaseSafe("speaking");
+
+      void fetch(`${webEnv.apiBaseUrl}/api/v1/intake/tts`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", Accept: "audio/mpeg" },
+        body: JSON.stringify({ text: cleaned.slice(0, 480), language: lang }),
+        signal: controller.signal,
+      })
+        .then(async (resp) => {
+          window.clearTimeout(reqTimer);
+          if (ttsAbortRef.current !== controller) return; // Cancelled while loading
+          ttsAbortRef.current = null;
+          if (!resp.ok) {
+            playBrowserSpeechFallback(cleaned, msgId, onDone, inCall);
+            return;
+          }
+          const blob = await resp.blob();
+          if (!blob || blob.size < 200) {
+            playBrowserSpeechFallback(cleaned, msgId, onDone, inCall);
+            return;
+          }
+          const objUrl = URL.createObjectURL(blob);
+          ttsBlobCacheRef.current.set(cacheKey, objUrl);
+          startAudioEl(objUrl);
+        })
+        .catch(() => {
+          window.clearTimeout(reqTimer);
+          if (controller.signal.aborted && ttsAbortRef.current !== controller) return;
+          if (ttsAbortRef.current === controller) ttsAbortRef.current = null;
+          playBrowserSpeechFallback(cleaned, msgId, onDone, inCall);
+        });
+    },
+    [playBrowserSpeechFallback, setPhaseSafe],
+  );
+
+  const speakText = useCallback(
+    (text: string, msgId: string, force = false) => {
+      if (!force && !voiceEnabled) return;
+      if (typeof window === "undefined") return;
+      const cleaned = sanitizeForSpeech(text);
+      if (!cleaned) return;
+      stopSpeaking();
+      const onDone = () => {
+        if (ttsFallbackTimerRef.current !== null) {
+          window.clearTimeout(ttsFallbackTimerRef.current);
+          ttsFallbackTimerRef.current = null;
+        }
+        setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+      };
+      playPrabhatOrFallback(cleaned, msgId, onDone, false);
+    },
+    [playPrabhatOrFallback, stopSpeaking, voiceEnabled],
+  );
+
+  // Clean up all timers, mic, audio & blob URLs on unmount
   useEffect(() => {
+    const cache = ttsBlobCacheRef.current;
     return () => {
       callActiveRef.current = false;
       clearTimers();
       stopRecognitionOnly();
       stopMediaCapture();
       stopSpeaking();
+      cache.forEach((url) => URL.revokeObjectURL(url));
+      cache.clear();
     };
   }, [clearTimers, stopMediaCapture, stopRecognitionOnly, stopSpeaking]);
 
@@ -626,10 +765,11 @@ export function CitizenChatPortal({
 
   const speakAndThenListen = useCallback(
     (text: string, msgId: string, shouldListenAfter = true) => {
-      // Echo prevention: ALWAYS kill mic BEFORE speaking aloud!
+      // Echo prevention: ALWAYS kill mic & prior speech BEFORE speaking aloud!
       stopRecognitionOnly();
       stopMediaCapture();
       clearTimers();
+      stopSpeaking();
 
       if (typeof window === "undefined") {
         return;
@@ -668,32 +808,9 @@ export function CitizenChatPortal({
         }
       };
 
-      try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(cleaned);
-        const { voice, langTag } = pickBestVoice(chatLangRef.current);
-        if (voice) utter.voice = voice;
-        utter.lang = langTag;
-        utter.rate = chatLangRef.current === "en" ? 1.08 : 1.05;
-        utter.pitch = 1.0;
-        utter.onstart = () => {
-          setSpeakingMsgId(msgId);
-          if (callActiveRef.current) setPhaseSafe("speaking");
-        };
-        utter.onend = onFinish;
-        utter.onerror = onFinish;
-        setSpeakingMsgId(msgId);
-        if (callActiveRef.current) setPhaseSafe("speaking");
-        window.speechSynthesis.speak(utter);
-
-        // Tight safety net in case Chrome stalls `onend`
-        const estMs = Math.min(Math.max(cleaned.length * 68, 2000), 14000);
-        ttsFallbackTimerRef.current = window.setTimeout(onFinish, estMs);
-      } catch {
-        onFinish();
-      }
+      playPrabhatOrFallback(cleaned, msgId, onFinish, true);
     },
-    [clearTimers, setPhaseSafe, stopMediaCapture, stopRecognitionOnly],
+    [clearTimers, playPrabhatOrFallback, stopMediaCapture, stopRecognitionOnly, stopSpeaking],
   );
 
   const finalizeListeningCapture = useCallback(() => {
