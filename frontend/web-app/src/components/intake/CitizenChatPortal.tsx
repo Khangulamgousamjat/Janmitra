@@ -533,8 +533,10 @@ export function CitizenChatPortal({
   const noSpeechRetriesRef = useRef(0);
   const handlingTurnRef = useRef(false);
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const persistentAudioRef = useRef<HTMLAudioElement | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const ttsBlobCacheRef = useRef<Map<string, string>>(new Map());
+  const ttsPrefetchInflightRef = useRef<Set<string>>(new Set());
   const speechGenRef = useRef(0);
   const activeUtterRef = useRef<SpeechSynthesisUtterance | null>(null);
   const speechSpeakDelayRef = useRef<number | null>(null);
@@ -654,7 +656,8 @@ export function CitizenChatPortal({
         ttsAudioRef.current.onended = null;
         ttsAudioRef.current.onerror = null;
         ttsAudioRef.current.pause();
-        ttsAudioRef.current.currentTime = 0;
+        ttsAudioRef.current.removeAttribute("src");
+        ttsAudioRef.current.load();
       } catch {
         // Ignore audio stop race
       }
@@ -690,6 +693,7 @@ export function CitizenChatPortal({
       }
       try {
         window.speechSynthesis.cancel();
+        window.speechSynthesis.resume?.();
         // Wait 80ms after cancel() so Chromium doesn't silently truncate or drop onend mid-sentence!
         speechSpeakDelayRef.current = window.setTimeout(() => {
           speechSpeakDelayRef.current = null;
@@ -741,6 +745,55 @@ export function CitizenChatPortal({
     [setPhaseSafe],
   );
 
+  /** Unlock a single persistent Audio element on user click so async MP3s never get autoplay-blocked. */
+  const unlockAudioElement = useCallback(() => {
+    if (typeof window === "undefined") return;
+    if (!persistentAudioRef.current) {
+      persistentAudioRef.current = new Audio();
+      persistentAudioRef.current.preload = "auto";
+    }
+    try {
+      window.speechSynthesis?.resume?.();
+    } catch {
+      // Ignore unavailable API
+    }
+  }, []);
+
+  /** Silently pre-fetch neural TTS MP3 for upcoming call prompts so turn-taking plays in 0ms! */
+  const prefetchTts = useCallback((rawText: string, lang: ChatLanguage) => {
+    if (typeof window === "undefined" || typeof fetch === "undefined") return;
+    const cleaned = sanitizeForSpeech(rawText);
+    if (!cleaned) return;
+    const cacheKey = `${lang}:${cleaned}`;
+    if (ttsBlobCacheRef.current.has(cacheKey) || ttsPrefetchInflightRef.current.has(cacheKey)) {
+      return;
+    }
+    ttsPrefetchInflightRef.current.add(cacheKey);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 9000);
+    void fetch(`${webEnv.apiBaseUrl}/api/v1/intake/tts`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json", Accept: "audio/mpeg" },
+      body: JSON.stringify({ text: cleaned.slice(0, 1150), language: lang }),
+      signal: controller.signal,
+    })
+      .then(async (resp) => {
+        if (!resp.ok) return;
+        const blob = await resp.blob();
+        if (blob && blob.size >= 200) {
+          ttsBlobCacheRef.current.set(cacheKey, URL.createObjectURL(blob));
+        }
+      })
+      .catch(() => {
+        // Silent prefetch failure — live call still fetches or falls back cleanly
+      })
+      .finally(() => {
+        window.clearTimeout(timer);
+        ttsPrefetchInflightRef.current.delete(cacheKey);
+      });
+  }, []);
+
   const playNeuralVoiceOrFallback = useCallback(
     (cleaned: string, msgId: string, onDone: () => void, inCall: boolean) => {
       const myGen = speechGenRef.current;
@@ -750,13 +803,27 @@ export function CitizenChatPortal({
 
       const safeOnDone = () => {
         if (speechGenRef.current !== myGen) return;
+        if (ttsFallbackTimerRef.current !== null) {
+          window.clearTimeout(ttsFallbackTimerRef.current);
+          ttsFallbackTimerRef.current = null;
+        }
         onDone();
       };
 
       const startAudioEl = (url: string) => {
         if (speechGenRef.current !== myGen) return;
         try {
-          const audio = new Audio(url);
+          if (!persistentAudioRef.current) {
+            persistentAudioRef.current = new Audio();
+            persistentAudioRef.current.preload = "auto";
+          }
+          const audio = persistentAudioRef.current;
+          audio.onloadedmetadata = null;
+          audio.onplaying = null;
+          audio.onended = null;
+          audio.onerror = null;
+          audio.pause();
+          audio.src = url;
           audio.volume = 0.85; // Clean, soft, natural neural voice level
           ttsAudioRef.current = audio;
 
@@ -801,7 +868,8 @@ export function CitizenChatPortal({
 
       const controller = new AbortController();
       ttsAbortRef.current = controller;
-      const reqTimer = window.setTimeout(() => controller.abort(), cleaned.length > 400 ? 12000 : 8500);
+      // Fail fast on transient Edge TTS stalls so users never sit in 8-12s silence!
+      const reqTimer = window.setTimeout(() => controller.abort(), cleaned.length > 350 ? 9000 : 5200);
       setSpeakingMsgId(msgId);
       if (inCall && callActiveRef.current) setPhaseSafe("speaking");
 
@@ -846,6 +914,7 @@ export function CitizenChatPortal({
       if (typeof window === "undefined") return;
       const cleaned = sanitizeForSpeech(text);
       if (!cleaned) return;
+      unlockAudioElement();
       stopSpeaking();
       const onDone = () => {
         if (ttsFallbackTimerRef.current !== null) {
@@ -856,7 +925,7 @@ export function CitizenChatPortal({
       };
       playNeuralVoiceOrFallback(cleaned, msgId, onDone, false);
     },
-    [playNeuralVoiceOrFallback, stopSpeaking, voiceEnabled],
+    [playNeuralVoiceOrFallback, stopSpeaking, unlockAudioElement, voiceEnabled],
   );
 
   // Clean up all timers, mic, audio & blob URLs on unmount
@@ -1302,8 +1371,21 @@ export function CitizenChatPortal({
       }
       const msgId = appendAssistantMessage(fullText);
       speakAndThenListen(fullText, msgId, true);
+      // Silently pre-fetch the very next likely call prompt so it plays instantaneously in 0ms!
+      const nextMap: Partial<Record<InterviewStepId, InterviewStepId>> = {
+        issue: "location",
+        location: "landmark",
+        landmark: "duration",
+        duration: "impact",
+        impact: isLoggedInRef.current ? undefined : "guest_email",
+        guest_email: "guest_mobile",
+      };
+      const upcoming = nextMap[step];
+      if (upcoming) {
+        prefetchTts(v.questions[upcoming], lang);
+      }
     },
-    [appendAssistantMessage, setStepSafe, speakAndThenListen],
+    [appendAssistantMessage, prefetchTts, setStepSafe, speakAndThenListen],
   );
 
   const processInterviewAnswer = useCallback(
@@ -1583,6 +1665,7 @@ export function CitizenChatPortal({
   }, [processInterviewAnswer]);
 
   const handleStartLiveCall = useCallback(() => {
+    unlockAudioElement();
     clearTimers();
     stopRecognitionOnly();
     stopMediaCapture();
@@ -1599,7 +1682,7 @@ export function CitizenChatPortal({
     setInput((prev) => (AUTO_GREET_WORDS.has(prev.trim()) ? "" : prev));
     const nextStep = findNextMissingStep(fieldsRef.current, isLoggedInRef.current);
     askStepQuestion(nextStep, fieldsRef.current);
-  }, [askStepQuestion, clearTimers, stopMediaCapture, stopRecognitionOnly, stopSpeaking]);
+  }, [askStepQuestion, clearTimers, stopMediaCapture, stopRecognitionOnly, stopSpeaking, unlockAudioElement]);
 
   const handleEndLiveCall = useCallback(() => {
     callActiveRef.current = false;
@@ -1713,6 +1796,10 @@ export function CitizenChatPortal({
       }
     }
     const nextCopy = CHAT_COPY[chatLang];
+    if (voiceEnabled) {
+      // Pre-warm Q1 for the active language silently so Live Call starts instantly!
+      prefetchTts(VOICE_COPY[chatLang].questions.issue, chatLang);
+    }
     setMessages((prev) =>
       prev.map((m) => (m.id === "welcome" ? { ...m, text: nextCopy.greeting } : m)),
     );
@@ -1727,7 +1814,7 @@ export function CitizenChatPortal({
       }
       return prev;
     });
-  }, [chatLang, stopSpeaking]);
+  }, [chatLang, prefetchTts, stopSpeaking, voiceEnabled]);
 
   useEffect(() => {
     // Scroll ONLY inside the chat feed container so embedded hero mode never jumps the whole page!

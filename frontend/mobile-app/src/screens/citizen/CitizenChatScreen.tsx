@@ -470,7 +470,7 @@ export function CitizenChatScreen({
       setSpeakingMsgId(msgId);
       if (inCall && callActiveRef.current) setPhaseSafe("speaking");
 
-      const mp3Uri = await intakeService.synthesizeSpeechToFile(cleaned, chatLangRef.current);
+      const mp3Uri = await intakeService.synthesizeSpeechToFile(cleaned, chatLangRef.current, 6_000);
       if (speechGenRef.current !== myGen) return;
       if (!mp3Uri) {
         setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
@@ -617,6 +617,18 @@ export function CitizenChatScreen({
       }
       const id = appendAssistant(fullText);
       speakAndThenListen(fullText, id, true);
+      const nextMap: Partial<Record<InterviewStepId, InterviewStepId>> = {
+        issue: "location",
+        location: "landmark",
+        landmark: "duration",
+        duration: "impact",
+        impact: isLoggedInRef.current ? undefined : "guest_email",
+        guest_email: "guest_mobile",
+      };
+      const upcoming = nextMap[step];
+      if (upcoming) {
+        void intakeService.synthesizeSpeechToFile(sanitizeForSpeech(mv.questions[upcoming]), lang);
+      }
     },
     [appendAssistant, scrollToEnd, setStepSafe, speakAndThenListen],
   );

@@ -789,8 +789,11 @@ def _select_tts_voice_candidates(clean_text: str, language: str) -> list[str]:
 async def synthesize_speech_tts(payload: SpeakTtsRequest) -> Response:
     """Language-native Indian neural TTS: Prabhat (EN only), Manohar (MR), Madhur (HI & Hinglish).
 
-    Returns cached audio/mpeg bytes. Gracefully returns 503 so browsers fall back silently to SpeechSynthesis.
+    Uses strict per-attempt timeouts + fast retry so transient Edge TTS WebSocket stalls NEVER hang
+    a voice call. Gracefully returns 503 so browsers fall back cleanly to SpeechSynthesis.
     """
+    import asyncio
+
     clean_text = re.sub(r"\s+", " ", payload.text).strip()[:1200]
     if not clean_text:
         raise AppError(
@@ -814,27 +817,41 @@ async def synthesize_speech_tts(payload: SpeakTtsRequest) -> Response:
     except Exception:
         return JSONResponse(status_code=503, content={"status": "error", "message": "TTS unavailable"})
 
+    async def _synthesize_once(text: str, voice_name: str) -> bytes:
+        audio = bytearray()
+        async for chunk in edge_tts.Communicate(
+            text, voice_name, rate="+0%", pitch="+0Hz"
+        ).stream():
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                audio.extend(chunk["data"])
+        return bytes(audio)
+
+    # Cap per-attempt wait strictly so a stalled Edge WebSocket fails fast & retries cleanly.
+    attempt_timeout = 6.5 if len(clean_text) > 350 else 3.8
     for voice in candidates:
-        try:
-            audio = bytearray()
-            async for chunk in edge_tts.Communicate(
-                clean_text, voice, rate="+0%", pitch="+0Hz"
-            ).stream():
-                if chunk.get("type") == "audio" and chunk.get("data"):
-                    audio.extend(chunk["data"])
-            if not audio:
+        max_tries = 2 if len(candidates) == 1 else 1
+        for _attempt in range(max_tries):
+            try:
+                data = await asyncio.wait_for(
+                    _synthesize_once(clean_text, voice),
+                    timeout=attempt_timeout,
+                )
+                if not data:
+                    continue
+                if len(_TTS_CACHE) >= _TTS_CACHE_MAX:
+                    _TTS_CACHE.pop(next(iter(_TTS_CACHE)), None)
+                _TTS_CACHE[(voice, clean_text)] = data
+                return Response(
+                    content=data,
+                    media_type="audio/mpeg",
+                    headers={"Cache-Control": "public, max-age=3600", "X-TTS-Voice": voice},
+                )
+            except Exception as exc:
+                logging.getLogger(__name__).warning(
+                    "edge-tts synthesis failed for voice=%s err=%s",
+                    voice,
+                    type(exc).__name__,
+                )
                 continue
-            data = bytes(audio)
-            if len(_TTS_CACHE) >= _TTS_CACHE_MAX:
-                _TTS_CACHE.pop(next(iter(_TTS_CACHE)), None)
-            _TTS_CACHE[(voice, clean_text)] = data
-            return Response(
-                content=data,
-                media_type="audio/mpeg",
-                headers={"Cache-Control": "public, max-age=3600", "X-TTS-Voice": voice},
-            )
-        except Exception:
-            logging.getLogger(__name__).warning("edge-tts synthesis failed for voice=%s", voice)
-            continue
 
     return JSONResponse(status_code=503, content={"status": "error", "message": "TTS unavailable"})
