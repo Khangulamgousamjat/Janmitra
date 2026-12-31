@@ -293,6 +293,7 @@ type ChatMessage =
     };
 
 const GRV_REF_RE = /\b(GRV-\d{4}-[A-Z0-9]{4,12})\b/i;
+const AUTO_GREET_WORDS = new Set(Object.values(CHAT_COPY).map((entry) => entry.greetWord));
 
 function sanitizeForSpeech(raw: string): string {
   return raw
@@ -405,7 +406,7 @@ export function CitizenChatPortal({
   const [messages, setMessages] = useState<ChatMessage[]>([
     { id: "welcome", role: "assistant", text: CHAT_COPY[locale].greeting },
   ]);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(() => CHAT_COPY[locale].greetWord);
   const [busy, setBusy] = useState(false);
   const [collectedText, setCollectedText] = useState("");
   const [turnCount, setTurnCount] = useState(0);
@@ -1497,11 +1498,28 @@ export function CitizenChatPortal({
     setChatLang(locale);
   }, [locale]);
 
+  const messagesCountRef = useRef(1);
+  useEffect(() => {
+    messagesCountRef.current = messages.length;
+  }, [messages.length]);
+
   useEffect(() => {
     stopSpeaking();
+    const nextCopy = CHAT_COPY[chatLang];
     setMessages((prev) =>
-      prev.map((m) => (m.id === "welcome" ? { ...m, text: CHAT_COPY[chatLang].greeting } : m)),
+      prev.map((m) => (m.id === "welcome" ? { ...m, text: nextCopy.greeting } : m)),
     );
+    // Smart auto-switch greeting in chat box without ever overwriting a user's real complaint text!
+    setInput((prev) => {
+      const trimmed = prev.trim();
+      if (AUTO_GREET_WORDS.has(trimmed)) {
+        return nextCopy.greetWord;
+      }
+      if (!trimmed && messagesCountRef.current <= 1 && !callActiveRef.current) {
+        return nextCopy.greetWord;
+      }
+      return prev;
+    });
   }, [chatLang, stopSpeaking]);
 
   useEffect(() => {
@@ -1938,17 +1956,7 @@ export function CitizenChatPortal({
                 {messages[0]?.text}
               </p>
 
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-                <button
-                  type="button"
-                  data-no-translate="true"
-                  onClick={() => void handleSend(c.greetWord)}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[var(--jm-primary)] bg-[var(--jm-primary)] px-6 text-sm font-bold text-white shadow-sm transition-opacity hover:opacity-90"
-                >
-                  <span>{c.greetWord}</span>
-                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-
+              <div className="mt-5 flex items-center justify-center">
                 <button
                   type="button"
                   data-no-translate="true"
@@ -1961,7 +1969,7 @@ export function CitizenChatPortal({
                       speakText(welcomeMsg.text, welcomeMsg.id, true);
                     }
                   }}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--jm-border-strong)] bg-[var(--jm-bg-cream)] px-4 text-xs font-bold text-[var(--jm-primary)] transition-colors hover:bg-[#f4e9dc]"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--jm-border-strong)] bg-[var(--jm-bg-cream)] px-5 text-xs font-bold text-[var(--jm-primary)] transition-colors hover:bg-[#f4e9dc]"
                 >
                   {speakingMsgId === "welcome" ? (
                     <>
