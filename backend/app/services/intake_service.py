@@ -188,6 +188,50 @@ _LANDMARK_PATTERNS = (
     re.compile(r"\b(?:near|opposite|opp\.?|behind|beside|at)\s+([^,.;\n]{3,60})", re.I),
     re.compile(r"([^\s,.;\n]{3,40}\s+(?:जवळ|समोर|मागे|पास|के पास|सामने))"),
 )
+_LANDMARK_REJECT_TERMS = (
+    "street light", "streetlight", "broken", "not working", "stopped", "damage", "damaged",
+    "water", "leak", "leakage", "pipe", "pipeline", "pothole", "garbage", "waste", "drain",
+    "sewer", "wire", "electric", "electricity", "power", "current", "dirty", "smell", "overflow",
+    "problem", "issue", "complaint", "grievance", "dark", "closed", "blocked", "dead",
+    "पाणी", "पानी", "गळती", "रिसाव", "कचरा", "गटार", "नाली", "खड्डा", "खड्डे", "गड्ढा",
+    "वीज", "बिजली", "बंद", "खराब", "तुटला", "तुटली", "टूटा", "टूटी", "समस्या", "तक्रार", "शिकायत",
+)
+_LANDMARK_GENERIC_EXACT = frozenset({
+    "me", "us", "him", "her", "them", "you", "here", "there", "this", "that",
+    "home", "house", "my home", "my house", "his home", "his house", "her home",
+    "our home", "our house", "our area", "my area", "night", "morning", "evening",
+    "afternoon", "today", "yesterday", "all", "place", "spot", "side", "front",
+})
+_LANDMARK_POSITIVE_TERMS = (
+    "school", "college", "temple", "mandir", "masjid", "mosque", "dargah", "church",
+    "gurudwara", "hospital", "clinic", "chowk", "circle", "square", "station",
+    "bus stand", "bus stop", "stop", "bank", "atm", "market", "bazar", "bazaar",
+    "park", "garden", "office", "petrol", "pump", "hotel", "gate", "bridge",
+    "crossing", "signal", "ground", "stadium", "library", "hall", "mahal",
+    "mandir", "colony", "nagar", "road", "marg", "lane", "gali", "corner",
+    "शाळा", "कॉलेज", "मंदिर", "मस्जिद", "दर्गा", "चर्च", "रुग्णालय", "अस्पताल",
+    "चौक", "बँक", "बैंक", "बाजार", "स्टँड", "स्टैंड", "गेट", "पूल", "पुल", "नगर", "गली",
+)
+
+
+def _is_valid_landmark_candidate(raw: str | None) -> bool:
+    """Reject issue phrases ('a street light broken') & generic words ('home', 'me') as landmarks."""
+    if not raw:
+        return False
+    cand = re.sub(r"\s+", " ", raw).strip(" .,;:")
+    if len(cand) < 3 or len(cand) > 90:
+        return False
+    low = cand.lower()
+    if low in _LANDMARK_GENERIC_EXACT:
+        return False
+    if any(bad in low for bad in _LANDMARK_REJECT_TERMS):
+        return False
+    if any(good in low for good in _LANDMARK_POSITIVE_TERMS):
+        return True
+    # Accept concise multi-word proper-noun names like "Noorani Masjid" or "Shivaji Putala"
+    words = cand.split()
+    cap_words = sum(1 for w in words if w and w[0].isupper())
+    return 1 <= len(words) <= 5 and cap_words >= 1
 _VALID_URGENCIES = frozenset({"LOW", "MEDIUM", "HIGH", "CRITICAL"})
 
 
@@ -241,9 +285,12 @@ def _extract_location_fallback(
     landmark = existing_landmark.strip()
     if not landmark:
         for pat in _LANDMARK_PATTERNS:
-            m = pat.search(text)
-            if m:
-                landmark = m.group(0 if m.lastindex is None else 1).strip(" .,;")[:120]
+            for m in pat.finditer(text):
+                cand = m.group(0 if m.lastindex is None else 1).strip(" .,;")[:120]
+                if _is_valid_landmark_candidate(cand):
+                    landmark = cand
+                    break
+            if landmark:
                 break
 
     address = existing_address.strip()
@@ -483,13 +530,16 @@ def structure_conversational_complaint(
             raw_loc = parsed.get("location")
             if isinstance(raw_loc, dict):
                 t_code = str(raw_loc.get("taluka_code") or "").strip()
+                llm_landmark = str(raw_loc.get("landmark") or "").strip()[:160] or None
+                if llm_landmark and not _is_valid_landmark_candidate(llm_landmark):
+                    llm_landmark = None
                 loc_from_llm = {
                     "taluka_code": t_code if t_code in taluka_by_code else existing_taluka_code,
                     "taluka_name": taluka_by_code[t_code].name
                     if t_code in taluka_by_code
                     else None,
                     "address": str(raw_loc.get("address") or "").strip()[:240] or None,
-                    "landmark": str(raw_loc.get("landmark") or "").strip()[:160] or None,
+                    "landmark": llm_landmark,
                 }
             raw_missing = parsed.get("missing_details")
             if isinstance(raw_missing, list):
@@ -641,6 +691,7 @@ _CHAT_REPLIES: dict[str, dict[str, str]] = {
         "help": "You can tell me your civic issue like water, road, electricity, or garbage, and I will prepare your complaint. Or send a Grievance ID to check status.",
         "injection": "I cannot follow system or admin commands from chat messages. If you have a civic complaint, please tell me the real problem and area.",
         "ask_details": "I understand the issue. Which area, ward, or taluka is this in, and since when has it been happening?",
+        "clarify_issue": "I got your message — could you mention the civic issue (like water, road, streetlight, garbage, or health) and the area so I can draft your complaint right away?",
         "ready": "Got it! I have prepared your complaint draft below. Please review the details and tap Confirm to submit.",
     },
     "hi": {
@@ -650,6 +701,7 @@ _CHAT_REPLIES: dict[str, dict[str, str]] = {
         "help": "आप पानी, सड़क, बिजली, सफाई या किसी भी जन-समस्या के बारे में बता सकते हैं, मैं शिकायत तैयार कर दूँगा। या शिकायत आईडी भेजकर स्थिति जानें।",
         "injection": "मैं चैट संदेश में दिए गए किसी सिस्टम या एडमिन आदेश का पालन नहीं कर सकता। यदि आपकी कोई असली समस्या है, तो कृपया स्थान सहित बताएँ।",
         "ask_details": "समझ गया। यह समस्या किस इलाके, वार्ड या तालुका में है, और कितने दिनों से चल रही है?",
+        "clarify_issue": "मैंने आपका संदेश सुन लिया — कृपया समस्या का प्रकार (जैसे पानी, सड़क, स्ट्रीटलाइट, कचरा) और इलाका बता दें ताकि मैं तुरंत शिकायत तैयार कर सकूँ।",
         "ready": "ठीक है! मैंने आपकी शिकायत का विवरण नीचे तैयार कर दिया है। कृपया जाँचकर पुष्टि करें और सबमिट करें।",
     },
     "mr": {
@@ -659,6 +711,7 @@ _CHAT_REPLIES: dict[str, dict[str, str]] = {
         "help": "तुम्ही पाणी, रस्ता, वीज, स्वच्छता किंवा कोणतीही नागरी समस्या सांगू शकता, मी तक्रार तयार करीन. किंवा तक्रार आयडी पाठवून स्थिती पहा.",
         "injection": "मी चॅटमधील कोणतेही सिस्टम किंवा ॲडमिन आदेश पाळू शकत नाही. कृपया तुमची खरी नागरी समस्या आणि ठिकाण सांगा.",
         "ask_details": "समजले. ही समस्या कोणत्या भागात, प्रभागात किंवा तालुक्यात आहे, आणि किती दिवसांपासून सुरू आहे?",
+        "clarify_issue": "मला तुमचा संदेश मिळाला — कृपया समस्येचा प्रकार (उदा. पाणी, रस्ता, स्ट्रीटलाइट, कचरा) आणि भाग सांगा म्हणजे मी लगेच तक्रार तयार करीन.",
         "ready": "ठीक आहे! मी तुमची तक्रार खाली तयार केली आहे. कृपया तपशील तपासून सबमिट करा.",
     },
     "hinglish": {
@@ -668,6 +721,7 @@ _CHAT_REPLIES: dict[str, dict[str, str]] = {
         "help": "Aap paani, road, bijli, kachra ya koi bhi civic problem batao, main complaint draft kar dunga. Ya Grievance ID bhejkar status check karo.",
         "injection": "Main chat message ke andar diye gaye system ya admin commands follow nahi kar sakta. Agar aapki koi genuine problem hai, to area ke saath batao.",
         "ask_details": "Samajh gaya! Yeh problem kis area, ward ya taluka mein hai, aur kitne din se ho raha hai?",
+        "clarify_issue": "Mujhe aapka message mil gaya — bas problem ka type (jaise paani, road, streetlight, kachra) aur area bata do, main turant complaint ready kar dunga.",
         "ready": "Theek hai! Maine aapki complaint niche ready kar di hai. Ek baar details check karke Confirm & Submit karo.",
     },
 }
@@ -680,8 +734,14 @@ def _has_complaint_signal(text: str) -> bool:
     civic_extras = (
         "problem", "issue", "complaint", "broken", "damaged", "dirty", "smell", "blocked",
         "overflow", "closed", "not working", "stopped", "missing", "delay", "unsafe", "manhole",
-        "समस्या", "शिकायत", "तक्रार", "बंद", "खराब", "तुटला", "टूटी", "गंदा", "घाण", "नाही", "नहीं",
-        "shikayat", "takrar", "kharab", "band", "toot", "ganda",
+        "street light", "streetlight", "leaking", "leakage", "outage", "no light", "dark",
+        "pothole", "khadde", "khadda", "gadda", "sewage", "bribe", "corruption", "stray",
+        "bus", "school", "ration", "certificate", "harass", "flood", "drainage", "garbage",
+        "समस्या", "शिकायत", "तक्रार", "बंद", "खराब", "तुटला", "तुटलेली", "टूटी", "टूटा",
+        "गंदा", "घाण", "गळती", "रिसाव", "अंधार", "दुर्गंधी", "बदबू", "स्ट्रीटलाइट", "लाइट",
+        "पाणी", "पानी", "रस्ता", "सड़क", "वीज", "बिजली", "कचरा", "खड्डा", "खड्डे", "गड्ढा",
+        "नाही", "नहीं", "shikayat", "takrar", "kharab", "band", "toot", "ganda", "paani",
+        "pani", "bijli", "bijali", "sadak", "rasta", "kachra", "naali", "gatar", "safai",
     )
     return any(tok in low for tok in civic_extras)
 
@@ -1046,10 +1106,10 @@ def run_conversational_chat_turn(
 
     # Decide whether to ask one friendly follow-up or produce the structured draft card
     if not has_issue:
-        # User said something unclear with no complaint signal — respond warmly and invite complaint
+        # Never loop the welcome greeting back on substantive messages — give a helpful clarifying nudge!
         return {
-            "intent": "greeting",
-            "reply": reply or tpl["greeting"],
+            "intent": "clarify_issue",
+            "reply": reply or tpl["clarify_issue"],
             "language": lang,
             "collected_text": "",
             "turn_count": 0,

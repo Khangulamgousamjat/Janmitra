@@ -210,7 +210,9 @@ export function detectSkip(raw: string): boolean {
 }
 
 export function detectRepeat(raw: string): boolean {
-  return /(?:repeat|say\s+again|pardon|dobara|phir\s+se\s+bolo|दोबारा|फिर\s+से\s+बोलो|पुन्हा\s+सांगा|परत\s+सांगा)/i.test(raw);
+  const t = raw.trim().toLowerCase();
+  if (t.split(/\s+/).length > 6) return false;
+  return /^(?:please\s+)?(?:repeat(?:\s+(?:that|it|the\s+question|please))?|say\s+(?:that\s+)?again|pardon(?:\s+me)?|dobara(?:\s+bolo)?|phir\s+se\s+bolo|दोबारा(?:\s+बोलो)?|फिर\s+से\s+बोलो|पुन्हा\s+सांगा|परत\s+सांगा)[!.?,\s]*$/i.test(t);
 }
 
 export function detectCheckInGreeting(raw: string): boolean {
@@ -226,7 +228,9 @@ export function detectCancel(raw: string): boolean {
 }
 
 export function detectReset(raw: string): boolean {
-  return /(?:start\s+over|restart|reset\s+form|new\s+complaint|shuru\s+se|शुरू\s+से|पुन्हा\s+सुरू\s+करा)/i.test(raw);
+  const t = raw.trim().toLowerCase();
+  if (t.split(/\s+/).length > 6) return false;
+  return /^(?:please\s+)?(?:start\s+over|restart(?:\s+(?:call|form))?|reset(?:\s+form)?|shuru\s+se(?:\s+shuru\s+karo)?|naye\s+sire\s+se|शुरू\s+से(?:\s+शुरू\s+करो)?|नए\s+सिरे\s+से|पुन्हा\s+सुरू\s+करा)[!.?,\s]*$/i.test(t);
 }
 
 export function detectConfirmNo(raw: string): boolean {

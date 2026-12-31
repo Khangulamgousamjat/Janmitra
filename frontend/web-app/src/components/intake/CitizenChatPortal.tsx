@@ -541,6 +541,8 @@ export function CitizenChatPortal({
   const listeningOpenedAtRef = useRef(0);
   const hasIntroducedInCallRef = useRef(false);
   const prevChatLangRef = useRef<ChatLanguage>(chatLang);
+  const lastAskKeyRef = useRef<{ key: string; at: number }>({ key: "", at: 0 });
+  const recErrorRef = useRef<string | null>(null);
 
   // Sync refs
   useEffect(() => {
@@ -935,24 +937,35 @@ export function CitizenChatPortal({
     if (!callActiveRef.current || callPausedRef.current) return;
 
     if (!text || text.length < 2) {
-      noSpeechRetriesRef.current += 1;
-      if (noSpeechRetriesRef.current >= 2) {
+      // Never nag or loop on aborted/network resets — silently re-listen once, then pause calmly!
+      if (recErrorRef.current === "audio-capture") {
+        recErrorRef.current = null;
+        showToast("warning", "No microphone detected. Check your mic or type your answer below.");
         callPausedRef.current = true;
         setPhaseSafe("paused");
-        const v = VOICE_COPY[chatLangRef.current];
-        const id = appendAssistantMessage(v.heardNothing);
-        speakAndThenListen(v.heardNothing, id, false);
         return;
       }
-      const v = VOICE_COPY[chatLangRef.current];
-      const id = appendAssistantMessage(v.heardNothing);
-      speakAndThenListen(v.heardNothing, id, true);
+      recErrorRef.current = null;
+      noSpeechRetriesRef.current += 1;
+      if (noSpeechRetriesRef.current === 1) {
+        // Quiet first retry without cluttering chat with repeated prompts
+        afterSpeakTimerRef.current = window.setTimeout(() => {
+          afterSpeakTimerRef.current = null;
+          if (callActiveRef.current && !callPausedRef.current && !handlingTurnRef.current) {
+            startListeningRef.current();
+          }
+        }, 300);
+        return;
+      }
+      callPausedRef.current = true;
+      setPhaseSafe("paused");
       return;
     }
 
+    recErrorRef.current = null;
     noSpeechRetriesRef.current = 0;
     void processAnswerRef.current(text);
-  }, [appendAssistantMessage, setPhaseSafe, speakAndThenListen, stopRecognitionOnly]);
+  }, [setPhaseSafe, showToast, stopRecognitionOnly]);
 
   const startMediaFallbackRecording = useCallback(async () => {
     if (
@@ -1035,26 +1048,26 @@ export function CitizenChatPortal({
       rec.interimResults = true;
       rec.maxAlternatives = 1;
 
-      let committedFinal = "";
+      recErrorRef.current = null;
       rec.onresult = (event) => {
+        // Always rebuild from index 0 in continuous mode so Chrome never duplicates prior final words!
+        let finalText = "";
         let interim = "";
-        let finalChunk = "";
-        const start = event.resultIndex ?? 0;
-        for (let i = start; i < event.results.length; i += 1) {
+        for (let i = 0; i < event.results.length; i += 1) {
           const item = event.results[i];
           const text = item?.[0]?.transcript ?? "";
+          if (!text.trim()) continue;
           if (item?.isFinal) {
-            finalChunk += ` ${text}`;
+            finalText += ` ${text}`;
           } else {
             interim += ` ${text}`;
           }
         }
-        if (finalChunk.trim()) {
-          committedFinal = `${committedFinal} ${finalChunk}`.replace(/\s+/g, " ").trim();
-        }
-        const combined = `${committedFinal} ${interim}`.replace(/\s+/g, " ").trim();
-        // Ignore ultra-short speaker-tail echo within the first 300ms after opening the mic
-        if (Date.now() - listeningOpenedAtRef.current < 300 && combined.length < 10) {
+        const combined = `${finalText} ${interim}`.replace(/\s+/g, " ").trim();
+        // Never arm the silence timer on blank interim events!
+        if (!combined) return;
+        // Ignore ultra-short speaker-tail echo within the first 350ms after opening the mic
+        if (Date.now() - listeningOpenedAtRef.current < 350 && combined.length < 10) {
           return;
         }
         capturedTranscriptRef.current = combined;
@@ -1069,13 +1082,17 @@ export function CitizenChatPortal({
       };
 
       rec.onerror = (ev) => {
+        recErrorRef.current = ev.error ?? null;
         if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
           showToast("warning", "Microphone permission denied. Allow mic access or type below.");
           stopRecognitionOnly();
           callPausedRef.current = true;
           setPhaseSafe("paused");
-        } else if (ev.error === "no-speech") {
-          // Handled cleanly in onend
+        } else if (ev.error === "audio-capture") {
+          showToast("warning", "No microphone detected. Check your mic or type below.");
+          stopRecognitionOnly();
+          callPausedRef.current = true;
+          setPhaseSafe("paused");
         }
       };
 
@@ -1266,6 +1283,13 @@ export function CitizenChatPortal({
         body = v.questions[step];
       }
       const fullText = prefix ? `${prefix} ${body}` : body;
+      const askKey = `${step}|${fullText}`;
+      const now = Date.now();
+      // Hard guard: never emit/speak the exact same question twice within 1.2s
+      if (lastAskKeyRef.current.key === askKey && now - lastAskKeyRef.current.at < 1200) {
+        return;
+      }
+      lastAskKeyRef.current = { key: askKey, at: now };
       if (step === "confirm") {
         // Show one clean, live Review & Submit card right inside the chat stream (just like chatting!)
         const msgId = `vr-${Date.now()}`;
@@ -1565,11 +1589,14 @@ export function CitizenChatPortal({
     stopSpeaking();
     noSpeechRetriesRef.current = 0;
     hasIntroducedInCallRef.current = false;
+    lastAskKeyRef.current = { key: "", at: 0 };
     callPausedRef.current = false;
     callActiveRef.current = true;
     setCallActive(true);
     setVoiceEnabled(true);
     setSubmittedVoiceRef(null);
+    // Clear pre-filled "Hi"/"नमस्ते"/"नमस्कार"/"Namaste" so the composer shows cleanly during the call!
+    setInput((prev) => (AUTO_GREET_WORDS.has(prev.trim()) ? "" : prev));
     const nextStep = findNextMissingStep(fieldsRef.current, isLoggedInRef.current);
     askStepQuestion(nextStep, fieldsRef.current);
   }, [askStepQuestion, clearTimers, stopMediaCapture, stopRecognitionOnly, stopSpeaking]);
@@ -1637,6 +1664,7 @@ export function CitizenChatPortal({
     );
     noSpeechRetriesRef.current = 0;
     hasIntroducedInCallRef.current = false;
+    lastAskKeyRef.current = { key: "", at: 0 };
     callPausedRef.current = false;
     callActiveRef.current = true;
     setCallActive(true);
