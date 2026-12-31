@@ -776,12 +776,7 @@ async def synthesize_speech_tts(payload: SpeakTtsRequest) -> Response:
         )
 
     # Prabhat speaks English & Hinglish cleanly; Devanagari automatically uses matching warm Indian male Madhur.
-    voice = (
-        "hi-IN-MadhurNeural"
-        if _DEVANAGARI_RE.search(clean_text) or payload.language in {"hi", "mr"}
-        and _DEVANAGARI_RE.search(clean_text)
-        else "en-IN-PrabhatNeural"
-    )
+    voice = "hi-IN-MadhurNeural" if _DEVANAGARI_RE.search(clean_text) else "en-IN-PrabhatNeural"
     cache_key = (voice, clean_text)
     cached = _TTS_CACHE.get(cache_key)
     if cached:
@@ -799,7 +794,7 @@ async def synthesize_speech_tts(payload: SpeakTtsRequest) -> Response:
     try:
         audio = bytearray()
         async for chunk in edge_tts.Communicate(
-            clean_text, voice, rate="-4%", pitch="-1Hz"
+            clean_text, voice, rate="+0%", pitch="+0Hz"
         ).stream():
             if chunk.get("type") == "audio" and chunk.get("data"):
                 audio.extend(chunk["data"])

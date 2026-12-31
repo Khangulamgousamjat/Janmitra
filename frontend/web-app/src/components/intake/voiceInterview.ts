@@ -442,7 +442,7 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
     skippedLabel: "Skipped",
     questions: {
       issue:
-        "Namaste! I am JanMitra AI. Let us file your complaint step by step. First, what is your grievance or problem?",
+        "Hi! Let's file your complaint step by step. First, what is your problem?",
       location: "Got it. Which taluka, ward, colony, or area is this problem in?",
       landmark:
         "Is there any nearby landmark like a school, temple, bus stand, or chowk? You can also say skip.",
@@ -533,7 +533,7 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
     skippedLabel: "छोड़ा गया",
     questions: {
       issue:
-        "नमस्ते! मैं जनमित्र हूँ। हम एक-एक करके आपकी शिकायत दर्ज करेंगे। सबसे पहले बताइए, आपकी क्या समस्या है?",
+        "नमस्ते! हम एक-एक करके आपकी शिकायत दर्ज करेंगे। सबसे पहले बताइए, आपकी क्या समस्या है?",
       location: "समझ गया। यह समस्या किस तालुका, वार्ड, कॉलोनी या इलाके में है?",
       landmark:
         "क्या पास में कोई पहचान की जगह है, जैसे स्कूल, मंदिर, बस स्टैंड या चौक? न हो तो 'स्किप' बोलें।",
@@ -623,7 +623,7 @@ export const VOICE_COPY: Record<VoiceLang, VoiceCopyPack> = {
     skippedLabel: "वगळले",
     questions: {
       issue:
-        "नमस्कार! मी जनमित्र आहे. आपण एक-एक करून तुमची तक्रार नोंदवूया. पहिले सांगा, तुमची तक्रार काय आहे?",
+        "नमस्कार! आपण एक-एक करून तुमची तक्रार नोंदवूया. पहिले सांगा, तुमची तक्रार काय आहे?",
       location: "समजले. ही समस्या कोणत्या तालुक्यात, प्रभागात किंवा भागात आहे?",
       landmark:
         "जवळ एखादी ओळखीची जागा आहे का, जसे शाळा, मंदिर, बस स्टँड किंवा चौक? नसेल तर 'स्किप' बोला.",

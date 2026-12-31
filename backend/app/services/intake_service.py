@@ -589,7 +589,7 @@ _CHAT_INJECTION_RE = re.compile(
 
 _CHAT_REPLIES: dict[str, dict[str, str]] = {
     "en": {
-        "greeting": "Namaste! I am JanMitra AI. What is your grievance today? Tell me your problem in simple words.",
+        "greeting": "Hi! I am JanMitra AI. What is your grievance today? Tell me your problem in simple words.",
         "smalltalk": "I am doing great and ready to help you! Tell me what civic issue you are facing in your area.",
         "thanks": "You are welcome! If you have any other complaint or want to track a Grievance ID, just tell me.",
         "help": "You can tell me your civic issue like water, road, electricity, or garbage, and I will prepare your complaint. Or send a Grievance ID to check status.",

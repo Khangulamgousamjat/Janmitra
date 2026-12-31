@@ -294,6 +294,27 @@ type ChatMessage =
 
 const GRV_REF_RE = /\b(GRV-\d{4}-[A-Z0-9]{4,12})\b/i;
 const AUTO_GREET_WORDS = new Set(Object.values(CHAT_COPY).map((entry) => entry.greetWord));
+const SHORT_ISSUE_PROMPT: Record<ChatLanguage, string> = {
+  en: "What is your grievance or problem?",
+  hi: "आपकी क्या समस्या है?",
+  mr: "तुमची तक्रार काय आहे?",
+  hinglish: "Aapki kya problem hai?",
+};
+const INCOMPLETE_END_WORDS = new Set([
+  "is", "am", "are", "was", "were", "about", "the", "a", "an", "to", "in", "at", "on",
+  "for", "of", "with", "and", "or", "but", "near", "from", "because", "my", "our", "your",
+  "not", "no", "this", "that", "there", "here", "very", "having", "facing", "like", "want",
+  "hai", "hain", "tha", "thi", "ka", "ki", "ke", "ko", "mein", "me", "par", "pe", "aur",
+  "ya", "se", "nahi", "mera", "mere", "meri", "aahe", "ahe", "chya", "madhe", "ani", "pan",
+  "आहे", "नाही", "आणि", "पण", "मध्ये", "है", "हैं", "का", "की", "के", "को", "में", "और", "नहीं",
+]);
+
+function isLikelyIncompleteSpeech(text: string): boolean {
+  const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length <= 4) return true;
+  const last = (words[words.length - 1] ?? "").replace(/[.,!?;:।]+$/g, "");
+  return INCOMPLETE_END_WORDS.has(last);
+}
 
 function sanitizeForSpeech(raw: string): string {
   return raw
@@ -488,6 +509,12 @@ export function CitizenChatPortal({
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const ttsBlobCacheRef = useRef<Map<string, string>>(new Map());
+  const speechGenRef = useRef(0);
+  const activeUtterRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const speechSpeakDelayRef = useRef<number | null>(null);
+  const listeningOpenedAtRef = useRef(0);
+  const hasIntroducedInCallRef = useRef(false);
+  const prevChatLangRef = useRef<ChatLanguage>(chatLang);
 
   // Sync refs
   useEffect(() => {
@@ -563,6 +590,8 @@ export function CitizenChatPortal({
   }, []);
 
   const stopSpeaking = useCallback(() => {
+    // Advance generation token so NO stale fetch/audio/timer can ever resume, overlap, or reopen mic!
+    speechGenRef.current += 1;
     if (ttsFallbackTimerRef.current !== null) {
       window.clearTimeout(ttsFallbackTimerRef.current);
       ttsFallbackTimerRef.current = null;
@@ -570,6 +599,10 @@ export function CitizenChatPortal({
     if (afterSpeakTimerRef.current !== null) {
       window.clearTimeout(afterSpeakTimerRef.current);
       afterSpeakTimerRef.current = null;
+    }
+    if (speechSpeakDelayRef.current !== null) {
+      window.clearTimeout(speechSpeakDelayRef.current);
+      speechSpeakDelayRef.current = null;
     }
     if (ttsAbortRef.current) {
       try {
@@ -581,6 +614,8 @@ export function CitizenChatPortal({
     }
     if (ttsAudioRef.current) {
       try {
+        ttsAudioRef.current.onloadedmetadata = null;
+        ttsAudioRef.current.onplaying = null;
         ttsAudioRef.current.onended = null;
         ttsAudioRef.current.onerror = null;
         ttsAudioRef.current.pause();
@@ -590,6 +625,7 @@ export function CitizenChatPortal({
       }
       ttsAudioRef.current = null;
     }
+    activeUtterRef.current = null;
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();
@@ -611,34 +647,60 @@ export function CitizenChatPortal({
   }, []);
 
   const playBrowserSpeechFallback = useCallback(
-    (cleaned: string, msgId: string, onDone: () => void, inCall: boolean) => {
+    (cleaned: string, msgId: string, onDone: () => void, inCall: boolean, myGen: number) => {
+      if (speechGenRef.current !== myGen) return;
       if (typeof window === "undefined" || !("speechSynthesis" in window)) {
         onDone();
         return;
       }
       try {
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(cleaned);
-        const { voice, langTag } = pickBestVoice(chatLangRef.current);
-        if (voice) utter.voice = voice;
-        utter.lang = langTag;
-        // Soft, natural, calm pace & comfortable volume
-        utter.rate = 0.96;
-        utter.pitch = 0.98;
-        utter.volume = 0.85;
-        utter.onstart = () => {
-          setSpeakingMsgId(msgId);
-          if (inCall && callActiveRef.current) setPhaseSafe("speaking");
-        };
-        utter.onend = onDone;
-        utter.onerror = onDone;
-        setSpeakingMsgId(msgId);
-        if (inCall && callActiveRef.current) setPhaseSafe("speaking");
-        window.speechSynthesis.speak(utter);
-        const estMs = Math.min(Math.max(cleaned.length * 72, 2200), 15000);
-        ttsFallbackTimerRef.current = window.setTimeout(onDone, estMs);
+        // Wait 80ms after cancel() so Chromium doesn't silently truncate or drop onend mid-sentence!
+        speechSpeakDelayRef.current = window.setTimeout(() => {
+          speechSpeakDelayRef.current = null;
+          if (speechGenRef.current !== myGen) return;
+          try {
+            const utter = new SpeechSynthesisUtterance(cleaned);
+            const { voice, langTag } = pickBestVoice(chatLangRef.current);
+            if (voice) utter.voice = voice;
+            utter.lang = langTag;
+            utter.rate = 0.98;
+            utter.pitch = 1.0;
+            utter.volume = 0.85;
+            // Hold a live ref so Chromium GC never kills the utterance mid-sentence!
+            activeUtterRef.current = utter;
+            utter.onstart = () => {
+              if (speechGenRef.current !== myGen) return;
+              setSpeakingMsgId(msgId);
+              if (inCall && callActiveRef.current) setPhaseSafe("speaking");
+            };
+            utter.onend = () => {
+              if (speechGenRef.current !== myGen) return;
+              activeUtterRef.current = null;
+              onDone();
+            };
+            utter.onerror = () => {
+              if (speechGenRef.current !== myGen) return;
+              activeUtterRef.current = null;
+              onDone();
+            };
+            setSpeakingMsgId(msgId);
+            if (inCall && callActiveRef.current) setPhaseSafe("speaking");
+            window.speechSynthesis.speak(utter);
+            // Generous safety net (never truncates long natural sentences!)
+            const estMs = Math.max(cleaned.length * 170, 14000);
+            if (ttsFallbackTimerRef.current !== null) window.clearTimeout(ttsFallbackTimerRef.current);
+            ttsFallbackTimerRef.current = window.setTimeout(() => {
+              if (speechGenRef.current !== myGen) return;
+              activeUtterRef.current = null;
+              onDone();
+            }, estMs);
+          } catch {
+            if (speechGenRef.current === myGen) onDone();
+          }
+        }, 80);
       } catch {
-        onDone();
+        if (speechGenRef.current === myGen) onDone();
       }
     },
     [setPhaseSafe],
@@ -646,33 +708,54 @@ export function CitizenChatPortal({
 
   const playPrabhatOrFallback = useCallback(
     (cleaned: string, msgId: string, onDone: () => void, inCall: boolean) => {
+      const myGen = speechGenRef.current;
       const lang = chatLangRef.current;
       const cacheKey = `${lang}:${cleaned}`;
       const cachedUrl = ttsBlobCacheRef.current.get(cacheKey);
 
+      const safeOnDone = () => {
+        if (speechGenRef.current !== myGen) return;
+        onDone();
+      };
+
       const startAudioEl = (url: string) => {
+        if (speechGenRef.current !== myGen) return;
         try {
           const audio = new Audio(url);
-          audio.volume = 0.82; // Soft, soothing listening level
+          audio.volume = 0.85; // Clean, soft, natural Prabhat level
           ttsAudioRef.current = audio;
+
+          const armTimerFromDuration = () => {
+            if (speechGenRef.current !== myGen) return;
+            if (ttsFallbackTimerRef.current !== null) window.clearTimeout(ttsFallbackTimerRef.current);
+            const durSec = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+            // Always allow the FULL real MP3 duration + 4.5s cushion — NEVER cut off mid-sentence!
+            const safeMs = durSec > 0 ? durSec * 1000 + 4500 : Math.max(cleaned.length * 180, 18000);
+            ttsFallbackTimerRef.current = window.setTimeout(safeOnDone, safeMs);
+          };
+
+          audio.onloadedmetadata = armTimerFromDuration;
+          audio.onplaying = armTimerFromDuration;
           audio.onended = () => {
             if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
-            onDone();
+            safeOnDone();
           };
           audio.onerror = () => {
             if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
-            playBrowserSpeechFallback(cleaned, msgId, onDone, inCall);
+            if (speechGenRef.current !== myGen) return;
+            playBrowserSpeechFallback(cleaned, msgId, safeOnDone, inCall, myGen);
           };
+
           setSpeakingMsgId(msgId);
           if (inCall && callActiveRef.current) setPhaseSafe("speaking");
-          const estMs = Math.min(Math.max(cleaned.length * 85, 3000), 20000);
-          ttsFallbackTimerRef.current = window.setTimeout(onDone, estMs);
+          armTimerFromDuration();
           void audio.play().catch(() => {
             if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
-            playBrowserSpeechFallback(cleaned, msgId, onDone, inCall);
+            if (speechGenRef.current !== myGen) return;
+            playBrowserSpeechFallback(cleaned, msgId, safeOnDone, inCall, myGen);
           });
         } catch {
-          playBrowserSpeechFallback(cleaned, msgId, onDone, inCall);
+          playBrowserSpeechFallback(cleaned, msgId, safeOnDone, inCall, myGen);
         }
       };
 
@@ -683,7 +766,7 @@ export function CitizenChatPortal({
 
       const controller = new AbortController();
       ttsAbortRef.current = controller;
-      const reqTimer = window.setTimeout(() => controller.abort(), 4500);
+      const reqTimer = window.setTimeout(() => controller.abort(), 8500);
       setSpeakingMsgId(msgId);
       if (inCall && callActiveRef.current) setPhaseSafe("speaking");
 
@@ -696,15 +779,16 @@ export function CitizenChatPortal({
       })
         .then(async (resp) => {
           window.clearTimeout(reqTimer);
-          if (ttsAbortRef.current !== controller) return; // Cancelled while loading
+          if (speechGenRef.current !== myGen || ttsAbortRef.current !== controller) return;
           ttsAbortRef.current = null;
           if (!resp.ok) {
-            playBrowserSpeechFallback(cleaned, msgId, onDone, inCall);
+            playBrowserSpeechFallback(cleaned, msgId, safeOnDone, inCall, myGen);
             return;
           }
           const blob = await resp.blob();
+          if (speechGenRef.current !== myGen) return;
           if (!blob || blob.size < 200) {
-            playBrowserSpeechFallback(cleaned, msgId, onDone, inCall);
+            playBrowserSpeechFallback(cleaned, msgId, safeOnDone, inCall, myGen);
             return;
           }
           const objUrl = URL.createObjectURL(blob);
@@ -713,9 +797,9 @@ export function CitizenChatPortal({
         })
         .catch(() => {
           window.clearTimeout(reqTimer);
-          if (controller.signal.aborted && ttsAbortRef.current !== controller) return;
+          if (speechGenRef.current !== myGen) return;
           if (ttsAbortRef.current === controller) ttsAbortRef.current = null;
-          playBrowserSpeechFallback(cleaned, msgId, onDone, inCall);
+          playBrowserSpeechFallback(cleaned, msgId, safeOnDone, inCall, myGen);
         });
     },
     [playBrowserSpeechFallback, setPhaseSafe],
@@ -800,12 +884,13 @@ export function CitizenChatPortal({
         }
         setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
         if (shouldListenAfter && callActiveRef.current && !callPausedRef.current) {
-          // 120ms crisp gap after speaker stops so turn-taking feels live & echo-free
+          // 550ms crisp gap after speaker stops so laptop speakers finish echoing before mic opens!
           afterSpeakTimerRef.current = window.setTimeout(() => {
+            afterSpeakTimerRef.current = null;
             if (callActiveRef.current && !callPausedRef.current) {
               startListeningRef.current();
             }
-          }, 120);
+          }, 550);
         }
       };
 
@@ -822,7 +907,7 @@ export function CitizenChatPortal({
 
     if (!callActiveRef.current || callPausedRef.current) return;
 
-    if (!text) {
+    if (!text || text.length < 2) {
       noSpeechRetriesRef.current += 1;
       if (noSpeechRetriesRef.current >= 2) {
         callPausedRef.current = true;
@@ -941,14 +1026,19 @@ export function CitizenChatPortal({
           committedFinal = `${committedFinal} ${finalChunk}`.replace(/\s+/g, " ").trim();
         }
         const combined = `${committedFinal} ${interim}`.replace(/\s+/g, " ").trim();
+        // Ignore ultra-short speaker-tail echo within the first 300ms after opening the mic
+        if (Date.now() - listeningOpenedAtRef.current < 300 && combined.length < 10) {
+          return;
+        }
         capturedTranscriptRef.current = combined;
         setInterimTranscript(combined);
 
         if (silenceTimerRef.current !== null) window.clearTimeout(silenceTimerRef.current);
-        // Snappy 950ms pause auto-submit for ultra-fast live voice replies
+        // Natural human pause: 2.4s normally, or 3.8s if sentence looks incomplete ("my problem is about...")!
+        const pauseMs = isLikelyIncompleteSpeech(combined) ? 3800 : 2400;
         silenceTimerRef.current = window.setTimeout(() => {
           finalizeListeningCapture();
-        }, 950);
+        }, pauseMs);
       };
 
       rec.onerror = (ev) => {
@@ -971,6 +1061,7 @@ export function CitizenChatPortal({
       };
 
       recognitionRef.current = rec;
+      listeningOpenedAtRef.current = Date.now();
       setPhaseSafe("listening");
       rec.start();
     } catch {
@@ -1104,10 +1195,16 @@ export function CitizenChatPortal({
       const lang = chatLangRef.current;
       const v = VOICE_COPY[lang];
       setStepSafe(step);
-      const body =
-        step === "confirm"
-          ? v.confirmReadout(updatedFields, isLoggedInRef.current)
-          : v.questions[step];
+      let body: string;
+      if (step === "confirm") {
+        body = v.confirmReadout(updatedFields, isLoggedInRef.current);
+      } else if (step === "issue") {
+        // Play the friendly call intro strictly ONCE per call — never repeat on resume/retry/edit!
+        body = hasIntroducedInCallRef.current ? SHORT_ISSUE_PROMPT[lang] : v.questions.issue;
+        hasIntroducedInCallRef.current = true;
+      } else {
+        body = v.questions[step];
+      }
       const fullText = prefix ? `${prefix} ${body}` : body;
       const msgId = appendAssistantMessage(fullText);
       speakAndThenListen(fullText, msgId, true);
@@ -1392,6 +1489,7 @@ export function CitizenChatPortal({
     stopMediaCapture();
     stopSpeaking();
     noSpeechRetriesRef.current = 0;
+    hasIntroducedInCallRef.current = false;
     callPausedRef.current = false;
     callActiveRef.current = true;
     setCallActive(true);
@@ -1464,6 +1562,7 @@ export function CitizenChatPortal({
     setSubmittedVoiceDept("");
     setSubmittedVoiceSla(null);
     noSpeechRetriesRef.current = 0;
+    hasIntroducedInCallRef.current = false;
     callPausedRef.current = false;
     callActiveRef.current = true;
     setCallActive(true);
@@ -1504,7 +1603,13 @@ export function CitizenChatPortal({
   }, [messages.length]);
 
   useEffect(() => {
-    stopSpeaking();
+    // Only stop speech when the user actually CHANGES chat language (never on initial mount / hydration!)
+    if (prevChatLangRef.current !== chatLang) {
+      prevChatLangRef.current = chatLang;
+      if (!callActiveRef.current) {
+        stopSpeaking();
+      }
+    }
     const nextCopy = CHAT_COPY[chatLang];
     setMessages((prev) =>
       prev.map((m) => (m.id === "welcome" ? { ...m, text: nextCopy.greeting } : m)),
